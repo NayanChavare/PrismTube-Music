@@ -13,7 +13,7 @@ import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.TrendingRegion
 import com.music.bitchord.data.canvas.SpotifyToken
-import com.music.bitchord.data.innertube.MorpheSpoofResolver
+import com.music.bitchord.data.innertube.MorpheClientType
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.playback.EqLayout
@@ -468,11 +468,11 @@ object AppSettings {
     /** Drops haze blur (status bar, mini player, bottom fade, lyrics focus) for a solid-fill look. */
     val reduceDynamicBlur = MutableStateFlow(false)
 
-    /** Uses Morphe's YouTube Music client spoofing to avoid stream blocks and SABR throttling. */
+    /** Uses Morphe's signed-in client spoofing to avoid stream blocks and SABR throttling. */
     val spoofVideoStreams = MutableStateFlow(true)
 
-    /** Specific Morphe YouTube Music client, or Auto to try recommended Morphe clients in order. */
-    val spoofClientType = MutableStateFlow(MorpheSpoofResolver.SpoofClientPreference.AUTO)
+    /** Specific Morphe spoof client (`TV_SABR` by default). */
+    val spoofClientType = MutableStateFlow(MorpheClientType.TV_SABR)
 
     /** Preferred region for Home Trending and Charts shelves, or Auto to follow listener taste. */
     val trendingRegion = MutableStateFlow(TrendingRegion.AUTO)
@@ -930,7 +930,7 @@ object AppSettings {
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
         spoofVideoStreams.value = prefs.getBoolean(KEY_SPOOF_VIDEO_STREAMS, true)
-        spoofClientType.value = MorpheSpoofResolver.SpoofClientPreference.fromKey(
+        spoofClientType.value = MorpheClientType.fromStorageKey(
             prefs.getString(KEY_SPOOF_CLIENT_TYPE, null),
         )
         trendingRegion.value = TrendingRegion.fromKey(
@@ -1335,10 +1335,10 @@ object AppSettings {
         StreamResolver.forgetResolved()
     }
 
-    fun setSpoofClientType(value: MorpheSpoofResolver.SpoofClientPreference) {
+    fun setSpoofClientType(value: MorpheClientType) {
         if (spoofClientType.value == value) return
         spoofClientType.value = value
-        prefs.edit().putString(KEY_SPOOF_CLIENT_TYPE, value.key).apply()
+        prefs.edit().putString(KEY_SPOOF_CLIENT_TYPE, value.name).apply()
         StreamResolver.forgetResolved()
     }
 

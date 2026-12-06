@@ -1629,4 +1629,5 @@
     <string name="playlist_order_saved_ytm">บันทึกลำดับเพลย์ลิสต์ไปยัง YouTube Music แล้ว</string>
     <string name="refresh_playlist">รีเฟรช</string>
     <string name="refreshing_playlist">กำลังรีเฟรช…</string>
+    <string name="morphe_spoof_client_footer">แนะนำ TV (SABR) และจะสลับไปใช้ไคลเอ็นต์สำรองอัตโนมัติหากวิดีโอปฏิเสธไคลเอ็นต์หลัก</string>
 </resources>

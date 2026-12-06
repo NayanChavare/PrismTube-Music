@@ -796,3 +796,11 @@ sealed interface UiState<out T> {
     data class Success<T>(val data: T) : UiState<T>
     data class Error(val message: String) : UiState<Nothing>
 }
+
+/** Selectable audio track (original or dubbed language) for a multi-audio stream. */
+data class AudioTrackOption(
+    val trackId: String,
+    val displayName: String,
+    val isOriginal: Boolean = false,
+    val isDefault: Boolean = false,
+)

@@ -1652,4 +1652,5 @@
     <string name="playlist_order_saved_ytm">प्लेलिस्ट क्रम YouTube Music में सहेजा गया</string>
     <string name="refresh_playlist">रिफ़्रेश करें</string>
     <string name="refreshing_playlist">रिफ़्रेश हो रहा है…</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) अनुशंसित है और यदि कोई वीडियो मुख्य क्लाइंट को अस्वीकार करता है तो अपने आप फ़ॉलबैक पर जाता है।</string>
 </resources>

@@ -1,8 +1,5 @@
 package com.music.bitchord.data.innertube.potoken
 
-import com.metrolist.innertubex.extraction.TokenProvider
-import com.metrolist.innertubex.extraction.TokenProviderCapabilities
-import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
 import com.music.bitchord.data.TrackLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -51,8 +48,7 @@ class PoTokenGenerator(
     private var webViewBadImpl = false // whether the platform's browser turned out to be unusable
 
     private val webPoTokenGenLock = Mutex()
-    private var webPoTokenSessionId: String? = null
-    private var webPoTokenStreamingPot: String? = null
+    private val streamingPotBySession = HashMap<String, String>()
     private var webPoTokenGenerator: PoTokenMinter? = null
 
     suspend fun getWebClientPoToken(videoId: String, sessionId: String): PoTokenResult? {
@@ -94,8 +90,7 @@ class PoTokenGenerator(
                 TrackLog.e(TAG, "PO token WebView cleanup failed type=${error::class.simpleName ?: "unknown"}")
             }
             webPoTokenGenerator = null
-            webPoTokenStreamingPot = null
-            webPoTokenSessionId = null
+            streamingPotBySession.clear()
         }
     }
 
@@ -108,27 +103,30 @@ class PoTokenGenerator(
             webPoTokenGenLock.withLock {
                 val shouldRecreate =
                     forceRecreate || webPoTokenGenerator == null || webPoTokenGenerator!!.isExpired ||
-                        webPoTokenGenerator!!.isDead ||
-                        webPoTokenSessionId != sessionId
+                        webPoTokenGenerator!!.isDead
                 if (shouldRecreate) {
                     TrackLog.d(TAG, "Creating new PoTokenWebView (forceRecreate=$forceRecreate)")
                     webPoTokenGenerator?.close()
                     webPoTokenGenerator = null
-                    webPoTokenStreamingPot = null
-                    webPoTokenSessionId = null
+                    streamingPotBySession.clear()
                     val newGenerator = createMinter()
-                    val newStreamingPot = try {
-                        newGenerator.generatePoToken(sessionId)
-                    } catch (t: Throwable) {
-                        runCatching { newGenerator.close() }
-                        throw t
-                    }
                     webPoTokenGenerator = newGenerator
-                    webPoTokenStreamingPot = newStreamingPot
-                    webPoTokenSessionId = sessionId
-                    TrackLog.d(TAG, "Streaming PO token generated")
                 }
-                Triple(webPoTokenGenerator!!, webPoTokenStreamingPot!!, shouldRecreate)
+                val generator = webPoTokenGenerator!!
+                val cachedStreamingPot = streamingPotBySession[sessionId] ?: try {
+                    generator.generatePoToken(sessionId).also { pot ->
+                        if (streamingPotBySession.size >= 16) streamingPotBySession.clear()
+                        streamingPotBySession[sessionId] = pot
+                        TrackLog.d(TAG, "Streaming PO token generated")
+                    }
+                } catch (t: Throwable) {
+                    if (shouldRecreate) {
+                        runCatching { generator.close() }
+                        webPoTokenGenerator = null
+                    }
+                    throw t
+                }
+                Triple(generator, cachedStreamingPot, shouldRecreate)
             }
         val playerPot = try {
             poTokenGenerator.generatePoToken(videoId)
@@ -145,30 +143,5 @@ class PoTokenGenerator(
             playerRequestPoToken = streamingPot,
             streamingDataPoToken = playerPot,
         )
-    }
-
-    /** This generator as InnerTubeX's token provider, for WEB_REMIX and the other BotGuard clients. */
-    fun asTokenProvider(): TokenProvider = object : TokenProvider {
-        override val capabilities = TokenProviderCapabilities(
-            providers = setOf(PoTokenProviderKind.WEB_BOTGUARD),
-            usesWebView = true,
-        )
-
-        override suspend fun getPoToken(
-            videoId: String,
-            visitorData: String,
-            cookie: String?,
-        ): com.metrolist.innertubex.extraction.PoTokenResult? =
-            getWebClientPoToken(videoId, visitorData)?.let { token ->
-                com.metrolist.innertubex.extraction.PoTokenResult(
-                    playerRequestToken = token.playerRequestPoToken,
-                    streamingDataToken = token.streamingDataPoToken,
-                    visitorData = visitorData,
-                )
-            }
-
-        override suspend fun close() {
-            this@PoTokenGenerator.close()
-        }
     }
 }

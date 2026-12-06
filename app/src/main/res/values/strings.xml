@@ -1501,7 +1501,8 @@
 
     <!-- Morphe spoofing & Trending personalization -->
     <string name="spoof_video_streams">Spoof video streams</string>
-    <string name="spoof_video_streams_subtitle">Use Morphe YouTube Music client spoofing for direct playable streams</string>
+    <string name="spoof_video_streams_subtitle">Use Morphe client spoofing for signed-in SABR/direct streams</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) is recommended and signs in with your session, falling back automatically if a track refuses the primary client.</string>
     <string name="client_spoofing">Client spoofing</string>
     <string name="client_spoofing_footer">Selects which Morphe YouTube Music client handles player requests. Auto tries recommended non-SABR clients in order.</string>
     <string name="spoof_client_auto">Auto (Morphe YouTube Music)</string>

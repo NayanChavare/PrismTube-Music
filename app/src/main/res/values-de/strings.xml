@@ -1652,4 +1652,5 @@
     <string name="playlist_order_saved_ytm">Playlist-Reihenfolge auf YouTube Music gespeichert</string>
     <string name="refresh_playlist">Aktualisieren</string>
     <string name="refreshing_playlist">Wird aktualisiert…</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) wird empfohlen und fällt automatisch zurück, wenn ein Video den primären Client ablehnt.</string>
 </resources>

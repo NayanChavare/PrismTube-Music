@@ -1624,4 +1624,5 @@
     <string name="playlist_order_saved_ytm">プレイリストの並び順を YouTube Music に保存しました</string>
     <string name="refresh_playlist">更新</string>
     <string name="refreshing_playlist">更新中…</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) が推奨されます。動画がメインクライアントを拒否した場合は自動的にフォールバックします。</string>
 </resources>

@@ -1499,4 +1499,5 @@
     <string name="playlist_order_saved_ytm">재생목록 순서가 YouTube Music에 저장되었습니다</string>
     <string name="refresh_playlist">새로고침</string>
     <string name="refreshing_playlist">새로고침 중…</string>
+    <string name="morphe_spoof_client_footer">TV (SABR)를 권장하며 동영상이 기본 클라이언트를 거부하면 자동으로 대체 클라이언트로 전환됩니다.</string>
 </resources>

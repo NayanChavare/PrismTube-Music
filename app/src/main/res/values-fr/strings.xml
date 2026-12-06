@@ -1658,4 +1658,5 @@
     <string name="playlist_order_saved_ytm">Ordre de la playlist enregistré sur YouTube Music</string>
     <string name="refresh_playlist">Actualiser</string>
     <string name="refreshing_playlist">Actualisation…</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) est recommandé et bascule automatiquement si une vidéo refuse le client principal.</string>
 </resources>

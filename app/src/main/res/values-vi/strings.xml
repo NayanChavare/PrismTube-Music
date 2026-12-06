@@ -1563,4 +1563,5 @@
     <string name="playlist_order_saved_ytm">Đã lưu thứ tự danh sách phát lên YouTube Music</string>
     <string name="refresh_playlist">Làm mới</string>
     <string name="refreshing_playlist">Đang làm mới…</string>
+    <string name="morphe_spoof_client_footer">Khuyên dùng TV (SABR) và tự động chuyển dự phòng nếu video từ chối ứng dụng khách chính.</string>
 </resources>

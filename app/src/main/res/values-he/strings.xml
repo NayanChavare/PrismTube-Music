@@ -1662,4 +1662,5 @@
     <string name="playlist_order_saved_ytm">סדר הפלייליסט נשמר ב-YouTube Music</string>
     <string name="refresh_playlist">רענן</string>
     <string name="refreshing_playlist">מרענן…</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) מומלץ ועובר אוטומטית לחלופה אם סרטון דוחה את הלקוח הראשי.</string>
 </resources>

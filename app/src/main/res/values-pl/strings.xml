@@ -1704,4 +1704,5 @@
     <string name="playlist_order_saved_ytm">Kolejność playlisty zapisana w YouTube Music</string>
     <string name="refresh_playlist">Odśwież</string>
     <string name="refreshing_playlist">Odświeżanie…</string>
+    <string name="morphe_spoof_client_footer">Zalecany jest TV (SABR); jeśli wideo odrzuci główny klient, nastąpi automatyczne przełączenie awaryjne.</string>
 </resources>

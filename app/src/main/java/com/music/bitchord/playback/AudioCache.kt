@@ -1243,20 +1243,24 @@ object AudioCache {
         android.util.Log.d("BCFetchDebug", "prefetchQueue: head ${pendingQueue.firstOrNull()} -> ${mediaIds.firstOrNull()}")
         pendingQueue = mediaIds
         job?.cancel()
-        val videoIds = mediaIds.filter { it !in Downloads.saved.value }
+        val videoIds = mediaIds.filter { it !in Downloads.saved.value && !isComplete(it) }
         job = videoIds.firstOrNull()?.let { next ->
             scope.launch {
                 launch(TrackLog.about(next)) {
                     delay(PREFETCH_DELAY_MS)
-                    fetch(next, 0, PRELOAD_BYTES)
-                    fetchWhole(next)
+                    if (!isComplete(next)) {
+                        fetch(next, 0, PRELOAD_BYTES)
+                        fetchWhole(next)
+                    }
                 }
                 launch {
                     delay(PREFETCH_DELAY_MS)
                     for (id in videoIds.take(QUEUE_LOOKAHEAD + 1).drop(1)) {
-                        runCatching { StreamResolver.resolve(id) }
-                            .onFailure { TrackLog.d(TAG, "queue warm-up skipped $id: ${it.message}", about = id) }
-                        delay(QUEUE_RESOLVE_STAGGER_MS)
+                        if (!isComplete(id)) {
+                            runCatching { StreamResolver.resolve(id) }
+                                .onFailure { TrackLog.d(TAG, "queue warm-up skipped $id: ${it.message}", about = id) }
+                            delay(QUEUE_RESOLVE_STAGGER_MS)
+                        }
                     }
                 }
             }

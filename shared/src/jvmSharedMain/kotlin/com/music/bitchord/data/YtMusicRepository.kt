@@ -49,20 +49,13 @@ object YtMusicRepository {
     // answer makes the eventual player switch use the exact rendition whose
     // bytes were warmed, without repeating a 10–30 second catalogue search.
     private val audioVersionCache = ConcurrentHashMap<String, Song>()
-    // Cache for video version lookups from audio tracks (null means no video found).
-    private val videoVersionCache = ConcurrentHashMap<String, Song?>()
+    private val trackLinksCache = ConcurrentHashMap<String, Song>()
 
     // (from, to) -> YouTube's own alignment between two versions, kept for
     // both directions so switching back lines up without asking again.
     private val versionTimeMaps = ConcurrentHashMap<Pair<String, String>, VersionTimeMap>()
 
     fun cachedAudioVersion(videoId: String): Song? = audioVersionCache[videoId]
-    fun cachedVideoVersion(videoId: String): Song? = videoVersionCache[videoId]
-
-    /** Switching [audioId] back to video returns to [video], the row it was converted from. */
-    fun rememberVideoVersion(audioId: String, video: Song) {
-        videoVersionCache[audioId] = video
-    }
 
     /**
      * How a position in [fromId] maps into [toId], when YouTube Music paired
@@ -467,7 +460,6 @@ object YtMusicRepository {
                 val match = raw.copy(isVideo = false)
                 Log.d(TAG, "audio switch: '${song.title}' -> '${match.title}' ($query)")
                 audioVersionCache[song.videoId] = match
-                videoVersionCache.putIfAbsent(match.videoId, song)
                 return match
             }
             // Music-video timing is visual timing, not the audio release's
@@ -477,48 +469,12 @@ object YtMusicRepository {
                 val match = raw.copy(isVideo = false)
                 Log.d(TAG, "audio switch: accepted video/runtime drift '${song.title}' -> '${match.title}' ($query)")
                 audioVersionCache[song.videoId] = match
-                videoVersionCache.putIfAbsent(match.videoId, song)
                 return match
             }
         }
         Log.w(TAG, "audio switch: no official song match for '${song.title}' by '${song.artist}'")
         if (!searchFailed) audioVersionCache[song.videoId] = song
         return song
-    }
-
-    /**
-     * The inverse of [resolveAudio]: finds the video/music-video version of an
-     * audio-only track, used when switching back from audio to video.
-     * Resolves an audio-only track to its video version.
-     *
-     * This is the inverse of [resolveAudio] - it finds the music video
-     * for a catalogue track. Returns null when no video version is found.
-     */
-    suspend fun resolveVideo(song: Song): Song? {
-        if (song.isVideo) return null
-        videoVersionCache[song.videoId]?.let { return it }
-        officialVersion(song, wantAudio = false)?.let { video ->
-            videoVersionCache[song.videoId] = video
-            return video
-        }
-        val target = TrackMatcher.targetOf(song)
-        for (query in TrackMatcher.queries(target)) {
-            val candidates = search(query, SearchFilter.VIDEOS)
-                .getOrNull()
-                ?.filterIsInstance<SearchResult.Track>()
-                ?.map { it.song }
-                .orEmpty()
-            TrackMatcher.best(candidates, target)?.let { raw ->
-                val match = raw.copy(isVideo = true)
-                Log.d(TAG, "video switch: '${song.title}' -> '${match.title}' ($query)")
-                videoVersionCache[song.videoId] = match
-                audioVersionCache.putIfAbsent(match.videoId, song)
-                return match
-            }
-        }
-        Log.w(TAG, "video switch: no video match for '${song.title}' by '${song.artist}'")
-        videoVersionCache[song.videoId] = null
-        return null
     }
 
     /**
@@ -705,10 +661,17 @@ object YtMusicRepository {
      * queue often don't — and the credits in the player have to lead somewhere
      * either way. A track's own watch queue entry always names both.
      */
-    suspend fun trackLinks(videoId: String): Result<Song> = call("links:$videoId") {
-        InnertubeParser.parseWatchQueue(Innertube.next(videoId))
-            .firstOrNull { it.videoId == videoId }
-            ?: error("no watch entry for $videoId")
+    suspend fun trackLinks(videoId: String): Result<Song> {
+        trackLinksCache[videoId]?.let { return Result.success(it) }
+        return call("links:$videoId") {
+            InnertubeParser.parseWatchQueue(Innertube.next(videoId))
+                .firstOrNull { it.videoId == videoId }
+                ?.also { song ->
+                    if (trackLinksCache.size >= 128) trackLinksCache.clear()
+                    trackLinksCache[videoId] = song
+                }
+                ?: error("no watch entry for $videoId")
+        }
     }
 
     /**

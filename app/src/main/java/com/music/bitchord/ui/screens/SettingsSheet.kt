@@ -83,7 +83,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import com.music.bitchord.data.TrendingRegion
-import com.music.bitchord.data.innertube.MorpheSpoofResolver
+import com.music.bitchord.data.innertube.MorpheClientType
 import com.music.bitchord.data.lyrics.translationLanguageName
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1345,7 +1345,7 @@ fun SettingsScreen(
                     SettingsRow(
                         icon = SfIcons.Phone,
                         title = clientSpoofingTitle,
-                        value = spoofClientType.localizedLabel(),
+                        value = spoofClientType.displayName,
                         onClick = { onOpenChoice(SettingsChoiceKind.SPOOF_CLIENT) },
                     )
                 }
@@ -2454,11 +2454,20 @@ fun SettingsChoicePage(
             SettingsChoiceKind.SPOOF_CLIENT -> {
                 val selected by AppSettings.spoofClientType.collectAsStateWithLifecycle()
                 ChoiceGroup(
-                    options = MorpheSpoofResolver.SpoofClientPreference.entries,
+                    options = MorpheClientType.SELECTABLE_CLIENTS,
                     selected = selected,
-                    label = { it.localizedLabel() },
-                    detail = { it.description() },
-                    footer = stringResource(R.string.client_spoofing_footer),
+                    label = { it.displayName },
+                    detail = {
+                        when {
+                            it == MorpheClientType.TV_SABR -> "SABR protocol (Morphe default, signed-in)"
+                            it.canLogin && it.requireSABR -> "SABR web stream (signed-in)"
+                            it.canLogin && it.requireJS -> "Direct stream (JS deciphered, signed-in)"
+                            it.requireSABR -> "SABR web stream"
+                            it.requireJS -> "Direct stream (JS deciphered)"
+                            else -> "Direct adaptive stream"
+                        }
+                    },
+                    footer = stringResource(R.string.morphe_spoof_client_footer),
                 ) { client ->
                     AppSettings.setSpoofClientType(client)
                     onChosen()
@@ -2551,26 +2560,6 @@ internal fun <T> ChoiceGroup(
             }
         }
     }
-}
-
-@Composable
-private fun MorpheSpoofResolver.SpoofClientPreference.localizedLabel(): String = when (this) {
-    MorpheSpoofResolver.SpoofClientPreference.AUTO -> stringResource(R.string.spoof_client_auto)
-    MorpheSpoofResolver.SpoofClientPreference.ANDROID_MUSIC_REEL -> stringResource(R.string.spoof_client_android_music_reel)
-    MorpheSpoofResolver.SpoofClientPreference.ANDROID_MUSIC_NO_SDK -> stringResource(R.string.spoof_client_android_music_no_sdk)
-    MorpheSpoofResolver.SpoofClientPreference.VISIONOS_1_02 -> stringResource(R.string.spoof_client_visionos_1_02)
-    MorpheSpoofResolver.SpoofClientPreference.VISIONOS_1_06 -> stringResource(R.string.spoof_client_visionos_1_06)
-    MorpheSpoofResolver.SpoofClientPreference.ANDROID_VR_1_64 -> stringResource(R.string.spoof_client_android_vr_1_64)
-}
-
-@Composable
-private fun MorpheSpoofResolver.SpoofClientPreference.description(): String = when (this) {
-    MorpheSpoofResolver.SpoofClientPreference.AUTO -> stringResource(R.string.spoof_client_auto_detail)
-    MorpheSpoofResolver.SpoofClientPreference.ANDROID_MUSIC_REEL -> stringResource(R.string.spoof_client_android_music_reel_detail)
-    MorpheSpoofResolver.SpoofClientPreference.ANDROID_MUSIC_NO_SDK -> stringResource(R.string.spoof_client_android_music_no_sdk_detail)
-    MorpheSpoofResolver.SpoofClientPreference.VISIONOS_1_02 -> stringResource(R.string.spoof_client_visionos_1_02_detail)
-    MorpheSpoofResolver.SpoofClientPreference.VISIONOS_1_06 -> stringResource(R.string.spoof_client_visionos_1_06_detail)
-    MorpheSpoofResolver.SpoofClientPreference.ANDROID_VR_1_64 -> stringResource(R.string.spoof_client_android_vr_1_64_detail)
 }
 
 @Composable

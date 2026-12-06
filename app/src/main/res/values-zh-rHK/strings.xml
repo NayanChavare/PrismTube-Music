@@ -1623,4 +1623,5 @@
     <string name="playlist_order_saved_ytm">播放清單排序已儲存至 YouTube Music</string>
     <string name="refresh_playlist">重新整理</string>
     <string name="refreshing_playlist">正在重新整理…</string>
+    <string name="morphe_spoof_client_footer">建議使用 TV (SABR)，若影片拒絕主用戶端將自動切換至備援用戶端。</string>
 </resources>

@@ -27,17 +27,12 @@
 }
 
 # ---- Script engines and extractors ------------------------------------------
-# Rhino compiles and runs YouTube's player JavaScript and binds Java classes into
-# it reflectively; NewPipe and InnerTubeX drive it and parse with nanojson/jsoup.
--keep class org.mozilla.javascript.** { *; }
--keep class org.mozilla.classfile.** { *; }
--keep class org.schabi.newpipe.** { *; }
--keep class com.grack.nanojson.** { *; }
 -keep class org.jsoup.** { *; }
--keep class com.metrolist.** { *; }
+-keep class com.dokar.quickjs.** { *; }
 
 # ---- Native and crypto --------------------------------------------------------
-# SMBJ picks its authenticators and event bus handlers reflectively.
+# QuickJS is called from JNI, which R8 cannot see. SMBJ picks
+# its authenticators and event bus handlers reflectively.
 -keep class com.hierynomus.** { *; }
 -keep class net.engio.mbassy.** { *; }
 # BouncyCastle needs no keep rule: SMBJ (BCSecurityProvider), libadb (pairing's

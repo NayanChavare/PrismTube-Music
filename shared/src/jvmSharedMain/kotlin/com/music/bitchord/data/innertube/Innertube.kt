@@ -358,6 +358,10 @@ object Innertube {
     private fun authUserFor(session: SessionScope?): String =
         channelOverride?.authUser ?: session?.authUser ?: "0"
 
+    fun currentAuthUser(): String = authUserFor(scope)
+
+    fun currentPageId(): String? = pageIdFor(scope)
+
     /**
      * The WEB_REMIX version to claim, live if the shell has been read.
      *
@@ -1394,5 +1398,5 @@ object Innertube {
         }
     }
 
-    internal fun currentDataSyncId(): String? = dataSyncIdFor(scope)
+    fun currentDataSyncId(): String? = dataSyncIdFor(scope)
 }

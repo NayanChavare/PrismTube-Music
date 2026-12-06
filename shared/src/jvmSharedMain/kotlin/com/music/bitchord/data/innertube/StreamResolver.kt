@@ -2,7 +2,6 @@ package com.music.bitchord.data.innertube
 
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.MonotonicClock
-import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -11,40 +10,29 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Turns a videoId into a stream URL using **pure Morphe YouTube Music spoofing**
- * ([MorpheSpoofResolver]), followed by a range probe ([probe]) to verify the
- * returned googlevideo URL actually delivers audio bytes before caching or handing
- * it to ExoPlayer.
+ * Turns a YouTube `videoId` into a streamable URL (`sabr://` UMP or direct `googlevideo.com` URL)
+ * using pure Morphe spoofing ([MorpheStreamResolver]).
  */
 object StreamResolver {
-    /** The bitrate ceiling in force — the phone's quality setting for the connection it is on. */
+
     @Volatile
     var maxKbps: () -> Int = { Int.MAX_VALUE }
 
     @Volatile
     var premiumAudio: () -> Boolean = { false }
 
-    /** Drops remembered stream URLs so the next play resolves fresh under updated settings. */
-    fun forgetResolved() {
-        recent.clear()
-        MorpheSpoofResolver.onSessionOrSettingsChanged()
+    fun forgetResolved(videoId: String? = null) {
+        if (videoId == null) recent.clear() else recent.remove(videoId)
     }
 
     private const val TAG = "BitChord"
-    private const val MORPHE_ATTEMPTS = 4
 
-    /**
-     * @return a directly streamable URL that has been proven to serve bytes,
-     *   or throws with a reason worth showing.
-     */
     suspend fun resolve(videoId: String): String {
         recent[videoId]
             ?.takeIf { MonotonicClock.nowMs() - it.at < URL_TTL_MS }
@@ -53,8 +41,6 @@ object StreamResolver {
         unplayableReason(videoId)?.let { throw PermanentlyUnplayableException(it) }
 
         val stream = coalescedResolve(videoId)
-
-        NerdStats.onStreamPicked(videoId, stream.kbps)
         stream.loudnessDb?.let { loudness[videoId] = it }
         remember(videoId, stream.url)
         return stream.url
@@ -83,13 +69,16 @@ object StreamResolver {
     }
 
     fun onSessionChanged() {
-        MorpheSpoofResolver.onSessionOrSettingsChanged()
+        MorpheStreamResolver.onSessionChanged()
         recent.clear()
         unplayable.clear()
         UploadedTracks.clear()
     }
 
     private const val UNPLAYABLE_TTL_MS = 10 * 60 * 1000L
+
+    private val inFlight = ConcurrentHashMap<String, Deferred<Stream>>()
+    private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private suspend fun coalescedResolve(videoId: String): Stream {
         inFlight[videoId]?.let { return it.await() }
@@ -106,93 +95,60 @@ object StreamResolver {
         return walk.await()
     }
 
-    private val inFlight = ConcurrentHashMap<String, Deferred<Stream>>()
-
-    private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     private suspend fun resolveUncached(videoId: String): Stream {
-        val resolveStart = MonotonicClock.nowMs()
-        val (stream, permanentFailure) = try {
-            timed("$videoId MorpheSpoof") {
-                morpheStreamWithReason(videoId, maxKbps(), requireM4a = false)
-            }
+        val start = MonotonicClock.nowMs()
+        val found = try {
+            MorpheStreamResolver.extractAudio(
+                videoId = videoId,
+                maxKbps = maxKbps(),
+                skipClients = emptySet(),
+                requireM4a = false,
+                allowSabr = true,
+            )
         } catch (e: CancellationException) {
             throw e
+        } catch (e: PermanentlyUnplayableException) {
+            rememberUnplayable(videoId, e.message ?: "This track cannot be played")
+            throw e
         } catch (e: Exception) {
-            TrackLog.w(
-                TAG,
-                "resolve failed for $videoId after ${MonotonicClock.nowMs() - resolveStart}ms: " +
-                    "${e.javaClass.simpleName}: ${e.message}",
-                e,
-            )
+            TrackLog.w(TAG, "Morphe audio resolve failed for $videoId: ${e.message}", e)
             throw e
         }
-        if (stream != null) {
-            TrackLog.d(TAG, "TIMING $videoId total resolve: ${MonotonicClock.nowMs() - resolveStart}ms")
-            return stream
+
+        if (found == null) {
+            val hls = MorpheStreamResolver.resolveLiveHlsStream(videoId)
+            if (hls != null) {
+                return Stream(
+                    url = hls.url,
+                    kbps = 0,
+                    mimeType = hls.mimeType,
+                    loudnessDb = hls.loudnessDb,
+                )
+            }
+            if (MorpheStreamResolver.lastBotBlocked.value) {
+                throw IOException("YouTube blocked anonymous playback. Sign in or switch client in Settings.")
+            }
+            throw IOException("No Morphe stream available for $videoId")
         }
-        val reason = permanentFailure ?: "Could not resolve stream via Morphe clients"
-        if (permanentFailure != null && isHardUnplayableMessage(permanentFailure)) {
-            rememberUnplayable(videoId, permanentFailure)
-            throw PermanentlyUnplayableException(permanentFailure)
-        }
-        throw IOException(reason)
+
+        TrackLog.d(TAG, "Morphe resolved $videoId in ${MonotonicClock.nowMs() - start}ms")
+        return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
     }
 
-    private suspend fun morpheStreamWithReason(
-        videoId: String,
-        maxKbps: Int,
-        requireM4a: Boolean = false,
-    ): Pair<Stream?, String?> {
-        val skip = mutableSetOf<MorpheSpoofResolver.SpoofClient>()
-        var lastReason: String? = null
-        repeat(MORPHE_ATTEMPTS) {
-            val (candidate, unplayableReason) = try {
-                MorpheSpoofResolver.resolveDetailed(videoId, maxKbps, requireM4a, skip)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                TrackLog.w(TAG, "Morphe spoof resolve failed for $videoId: ${e.message}")
-                return null to lastReason
-            }
-            if (candidate == null) {
-                if (unplayableReason != null && lastReason == null) lastReason = unplayableReason
-                return null to lastReason
-            }
-            val (client, format) = candidate
-            val verdict = timed("$videoId Morphe ${client.id} probe") { probe(format.url) }
-            if (verdict == Probe.OK) {
-                TrackLog.d(TAG, "resolved $videoId via Morphe ${client.id} @ ${format.kbps}kbps")
-                return Stream(format.url, format.kbps, format.mimeType, format.loudnessDb) to null
-            }
-            TrackLog.w(TAG, "Morphe ${client.id} minted an unusable URL for $videoId: $verdict")
-            if (verdict == Probe.REFUSED) MorpheSpoofResolver.demote(client)
-            skip += client
-        }
-        return null to lastReason
-    }
-
-    private fun isHardUnplayableMessage(reason: String): Boolean {
-        val lower = reason.lowercase()
-        return "private" in lower ||
-            "age" in lower ||
-            "country" in lower ||
-            "terminated" in lower ||
-            "removed" in lower ||
-            "copyright" in lower ||
-            "members" in lower ||
-            "payment" in lower ||
-            "sign in" in lower
-    }
-
-    /** The headers a media fetch for [url] must carry to match whoever minted it. */
     fun mediaHeadersFor(url: String): Map<String, String> =
-        MorpheSpoofResolver.headersFor(url)
+        MorpheStreamResolver.headersFor(url)
+            ?: extractVideoIdFromGoogleVideoUrl(url)?.let { MorpheStreamResolver.liveHeadersFor(it) }
             ?: PlayerClient.forStreamUrl(url).mediaHeaders()
 
-    private suspend inline fun <T> timed(label: String, block: suspend () -> T): T {
-        val start = MonotonicClock.nowMs()
-        return block().also { TrackLog.d(TAG, "TIMING $label: ${MonotonicClock.nowMs() - start}ms") }
+    private fun extractVideoIdFromGoogleVideoUrl(url: String): String? {
+        val parsed = url.toHttpUrlOrNull() ?: return null
+        if (parsed.host.endsWith("googlevideo.com") != true) return null
+        val segments = parsed.pathSegments
+        val idIdx = segments.indexOf("id")
+        if (idIdx >= 0 && idIdx + 1 < segments.size) {
+            return segments[idIdx + 1].substringBefore('.').takeIf { it.isNotBlank() }
+        }
+        return parsed.queryParameter("id")?.substringBefore('.')?.takeIf { it.isNotBlank() }
     }
 
     class Stream(val url: String, val kbps: Int, val mimeType: String, val loudnessDb: Double? = null) {
@@ -211,7 +167,14 @@ object StreamResolver {
         maxKbps: Int,
         requireM4a: Boolean = false,
     ): Stream {
-        val stream = downloadStream(videoId, maxKbps, requireM4a)
+        val found = MorpheStreamResolver.extractAudio(
+            videoId = videoId,
+            maxKbps = maxKbps,
+            skipClients = emptySet(),
+            requireM4a = requireM4a,
+            allowSabr = false,
+        ) ?: error("No downloadable audio for this track")
+        val stream = Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
         val allowed = if (requireM4a) setOf("m4a") else setOf("m4a", "webm")
         check(stream.downloadExtension in allowed) {
             "Can't save ${stream.mimeType} — try again"
@@ -219,51 +182,8 @@ object StreamResolver {
         return stream
     }
 
-    private suspend fun downloadStream(videoId: String, maxKbps: Int, requireM4a: Boolean): Stream =
-        withContext(TrackLog.about(videoId)) {
-            val (found, reason) = morpheStreamWithReason(videoId, maxKbps, requireM4a)
-            if (found != null) return@withContext found
-            error(reason ?: "No downloadable audio from Morphe clients")
-        }
-
-    /** Reads current YouTube `signatureTimestamp` (`STS`) directly from music.youtube.com shell/player JS. */
-    suspend fun signatureTimestamp(videoId: String): Int? {
-        cachedSignatureTimestamp?.let { return it }
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                val req = Request.Builder()
-                    .url("https://music.youtube.com/")
-                    .header(
-                        "User-Agent",
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                            "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
-                    )
-                    .build()
-                val html = Http.client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) null else resp.body?.string()
-                } ?: return@runCatching null
-
-                STS_IN_HTML_REGEX.find(html)?.groupValues?.getOrNull(1)?.toIntOrNull()?.also { return@runCatching it }
-
-                val jsPath = PLAYER_JS_PATH_REGEX.find(html)?.groupValues?.getOrNull(1) ?: return@runCatching null
-                val jsUrl = if (jsPath.startsWith("http")) jsPath else "https://music.youtube.com$jsPath"
-                val jsBody = Http.client.newCall(Request.Builder().url(jsUrl).build()).execute().use { resp ->
-                    if (!resp.isSuccessful) null else resp.body?.string()
-                } ?: return@runCatching null
-                STS_IN_JS_REGEX.find(jsBody)?.groupValues?.getOrNull(1)?.toIntOrNull()
-            }
-                .onFailure { TrackLog.w(TAG, "no signature timestamp: ${it.message}") }
-                .getOrNull()
-                ?.also { cachedSignatureTimestamp = it }
-        }
-    }
-
-    private val STS_IN_HTML_REGEX = Regex(""""STS"\s*:\s*(\d+)""")
-    private val PLAYER_JS_PATH_REGEX = Regex("""(/s/player/[A-Za-z0-9_-]+/[^"'\s]+/base\.js)""")
-    private val STS_IN_JS_REGEX = Regex("""signatureTimestamp\s*:\s*(\d+)""")
-
-    @Volatile
-    private var cachedSignatureTimestamp: Int? = null
+    suspend fun signatureTimestamp(videoId: String): Int? =
+        MorpheStreamResolver.signatureTimestamp()
 
     private enum class Probe {
         OK,
@@ -271,7 +191,96 @@ object StreamResolver {
         UNREACHABLE,
     }
 
-    private fun probe(url: String): Probe {
+    internal fun probeVideoStream(url: String, headers: Map<String, String>): Boolean {
+        if (SabrProtocol.isSabrUri(url)) return true
+        return probe(url, sentHeaders = headers, expectedContentPrefix = "video/") == Probe.OK
+    }
+
+    internal fun probeAudioStream(url: String, headers: Map<String, String>): Boolean {
+        if (SabrProtocol.isSabrUri(url)) return true
+        return probe(url, sentHeaders = headers, expectedContentPrefix = "audio/") == Probe.OK
+    }
+
+    internal fun probeDashManifest(url: String, headers: Map<String, String>): Boolean {
+        val builder = okhttp3.Request.Builder().url(url)
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        return try {
+            prober.newCall(builder.build()).execute().use { response ->
+                if (response.code !in 200..299) {
+                    TrackLog.w(TAG, "DASH probe HTTP ${response.code} for ${url.toHttpUrlOrNull()?.host}")
+                    return false
+                }
+                val preview = response.body.source().let { src ->
+                    src.request(4096)
+                    src.buffer.clone().readUtf8(minOf(src.buffer.size, 4096L))
+                }
+                "<MPD" in preview
+            }
+        } catch (e: Exception) {
+            TrackLog.w(TAG, "DASH probe error: ${e.message}")
+            false
+        }
+    }
+
+    internal fun probeHlsManifest(url: String, headers: Map<String, String>): Boolean {
+        val master = fetchHlsPreview(url, headers, "master") ?: return false
+        val variants = master.lineSequence()
+            .map { it.trim() }
+            .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .toList()
+        if (variants.isEmpty()) return true
+        val variantText = fetchHlsPreview(variants.last(), headers, "variant") ?: return false
+        val lastSeg = variantText.lineSequence()
+            .map { it.trim() }
+            .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .lastOrNull()
+            ?: return true
+        return probeHlsSegment(lastSeg, headers)
+    }
+
+    private fun fetchHlsPreview(url: String, headers: Map<String, String>, stage: String): String? {
+        val builder = okhttp3.Request.Builder().url(url)
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        return try {
+            prober.newCall(builder.build()).execute().use { response ->
+                if (response.code !in 200..299) {
+                    TrackLog.w(TAG, "HLS $stage probe HTTP ${response.code} for ${url.toHttpUrlOrNull()?.host}")
+                    return null
+                }
+                val preview = response.body.source().let { src ->
+                    src.request(16_384)
+                    src.buffer.clone().readUtf8(minOf(src.buffer.size, 16_384L))
+                }
+                preview.takeIf { "#EXTM3U" in it }
+            }
+        } catch (e: Exception) {
+            TrackLog.w(TAG, "HLS $stage probe error: ${e.message}")
+            null
+        }
+    }
+
+    private fun probeHlsSegment(url: String, headers: Map<String, String>): Boolean {
+        val builder = okhttp3.Request.Builder().url(url)
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        return try {
+            prober.newCall(builder.build()).execute().use { response ->
+                val ok = response.code in 200..299 && response.body.source().request(1)
+                if (!ok) {
+                    TrackLog.w(TAG, "HLS segment probe HTTP ${response.code} for ${url.toHttpUrlOrNull()?.host}")
+                }
+                ok
+            }
+        } catch (e: Exception) {
+            TrackLog.w(TAG, "HLS segment probe error: ${e.message}")
+            false
+        }
+    }
+
+    private fun probe(
+        url: String,
+        sentHeaders: Map<String, String> = mediaHeadersFor(url),
+        expectedContentPrefix: String = "audio/",
+    ): Probe {
         val length = url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
         val start = if (length != null && length > AUTH_BOUNDARY_BYTES + PROBE_READ_BYTES) AUTH_BOUNDARY_BYTES else 0L
         val window = PlayerClient.rangeBytesFor(url)
@@ -280,41 +289,25 @@ object StreamResolver {
             length != null -> "bytes=$start-${length - 1}"
             else -> "bytes=$start-"
         }
-        val builder = Request.Builder().url(url).header("Range", range)
-        val sentHeaders = mediaHeadersFor(url)
+        val builder = okhttp3.Request.Builder().url(url).header("Range", range)
         sentHeaders.forEach { (name, value) -> builder.header(name, value) }
         return try {
             prober.newCall(builder.build()).execute().use { response ->
                 val contentType = response.header("Content-Type")
-                val verdict = when {
+                when {
                     response.code in REFUSAL_CODES -> Probe.REFUSED
                     response.code !in 200..299 && response.code != 416 -> Probe.UNREACHABLE
-                    contentType?.startsWith("audio/") != true -> Probe.REFUSED
+                    contentType?.startsWith(expectedContentPrefix) != true -> Probe.REFUSED
                     response.body?.source()?.request(PROBE_READ_BYTES) != true -> Probe.UNREACHABLE
                     else -> Probe.OK
                 }
-                if (verdict != Probe.OK) {
-                    TrackLog.w(
-                        TAG,
-                        "probe $verdict: HTTP ${response.code} type=$contentType range=$range ${describeMediaUrl(url)}",
-                    )
-                }
-                verdict
             }
-        } catch (e: Exception) {
-            TrackLog.w(TAG, "probe failed: ${e.message}")
+        } catch (_: Exception) {
             Probe.UNREACHABLE
         }
     }
 
     private val REFUSAL_CODES = setOf(403, 404, 410)
-
-    private fun describeMediaUrl(url: String): String {
-        val parsed = url.toHttpUrlOrNull() ?: return "url=unparseable"
-        return "host=${parsed.host} path=${parsed.encodedPath} " +
-            "c=${parsed.queryParameter("c")} itag=${parsed.queryParameter("itag")} " +
-            "mime=${parsed.queryParameter("mime")} clen=${parsed.queryParameter("clen")}"
-    }
 
     private val prober by lazy {
         Http.client.newBuilder()
@@ -328,9 +321,11 @@ object StreamResolver {
 
     fun onPlaybackRefused(url: String, responseCode: Int) {
         if (responseCode !in REFUSAL_CODES) return
-        if (url.toHttpUrlOrNull()?.host?.endsWith("googlevideo.com") != true) return
-        val videoId = MorpheSpoofResolver.onRefused(url)
+        val host = url.toHttpUrlOrNull()?.host
+        if (!SabrProtocol.isSabrUri(url) && host?.endsWith("googlevideo.com") != true) return
+        val videoId = MorpheStreamResolver.onRefused(url)
             ?: recent.entries.firstOrNull { it.value.url == url }?.key
+            ?: extractVideoIdFromGoogleVideoUrl(url)?.also { MorpheStreamResolver.onRefusedLiveVideo(it) }
             ?: return
         recent.remove(videoId)
     }
@@ -341,8 +336,11 @@ object StreamResolver {
             parsed.queryParameter("source") == "yt_live_broadcast"
     }
 
-    suspend fun contentLength(videoId: String): Long? =
-        resolve(videoId).toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
+    suspend fun contentLength(videoId: String): Long? {
+        val url = resolve(videoId)
+        SabrProtocol.handleForUri(url)?.let { return it.format.contentLength }
+        return url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
+    }
 
     private class Resolved(val url: String, val at: Long)
 
