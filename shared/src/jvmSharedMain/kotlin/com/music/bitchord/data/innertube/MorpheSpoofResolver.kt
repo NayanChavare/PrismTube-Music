@@ -24,6 +24,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Pure Morphe YouTube Music stream-spoofing resolver adapted directly from
@@ -301,6 +302,65 @@ object MorpheSpoofResolver {
     ): Pair<SpoofClient, ExtractedFormat>? =
         resolveDetailed(videoId, maxKbps, requireM4a, skipClients).first
 
+    private class VisitorSessionState(var visitorData: String?, var refreshed: Boolean = false)
+
+    private val PCM2_YES_REGEX = Regex("(?:^|[?&])pcm2=yes(?:&|$)")
+
+    internal fun hasPcm2Attestation(urls: Iterable<String>): Boolean =
+        urls.any { url -> "pcm2=yes" in url && PCM2_YES_REGEX.containsMatchIn(url) }
+
+    private fun ParseOutcome.Ok.hasPcm2Attestation(): Boolean =
+        hasPcm2Attestation(formats.asSequence().map { it.url }.asIterable()) ||
+            hasPcm2Attestation(videoFormats.asSequence().map { it.url }.asIterable())
+
+    private suspend fun fetchOutcomeGuardingPcm2(
+        videoId: String,
+        client: SpoofClient,
+        visitorState: VisitorSessionState,
+    ): ParseOutcome? {
+        var outcome = runCatching { fetchFormats(videoId, client, visitorState.visitorData) }
+            .onFailure {
+                if (it is CancellationException) throw it
+                TrackLog.w(TAG, "Morphe ${client.id} failed for $videoId: ${it.message}")
+            }
+            .getOrNull() ?: return null
+
+        // Morphe StreamingDataRequest: visionOS streams with `pcm2=yes` belong to an
+        // attestation A/B test where playback stops after ~60s; rotate visitorData once
+        // or demote the attested visionOS client so another healthy client serves the track.
+        if ((client == SpoofClient.VISIONOS_1_02 || client == SpoofClient.VISIONOS_1_06) &&
+            outcome is ParseOutcome.Ok &&
+            outcome.hasPcm2Attestation()
+        ) {
+            TrackLog.w(
+                TAG,
+                "Morphe ${client.id} returned pcm2=yes attestation stream for $videoId; refreshing visitorData",
+            )
+            if (!visitorState.refreshed) {
+                visitorState.refreshed = true
+                val fresh = runCatching { Innertube.ensureVisitorData(refresh = true) }.getOrNull()
+                if (!fresh.isNullOrBlank() && fresh != visitorState.visitorData) {
+                    visitorState.visitorData = fresh
+                    val retried = runCatching { fetchFormats(videoId, client, fresh) }
+                        .onFailure {
+                            if (it is CancellationException) throw it
+                            TrackLog.w(TAG, "Morphe ${client.id} retry failed for $videoId: ${it.message}")
+                        }
+                        .getOrNull()
+                    if (retried is ParseOutcome.Ok && !retried.hasPcm2Attestation()) {
+                        return retried
+                    }
+                    outcome = retried ?: outcome
+                }
+            }
+            if (outcome is ParseOutcome.Ok && outcome.hasPcm2Attestation()) {
+                demote(client)
+                return null
+            }
+        }
+        return outcome
+    }
+
     internal suspend fun resolveDetailed(
         videoId: String,
         maxKbps: Int,
@@ -308,15 +368,12 @@ object MorpheSpoofResolver {
         skipClients: Set<SpoofClient> = emptySet(),
     ): Pair<Pair<SpoofClient, ExtractedFormat>?, String?> {
         val signedIn = !Innertube.cookie.isNullOrBlank()
-        val visitorData = runCatching { Innertube.ensureVisitorData() }.getOrNull()
+        val visitorState = VisitorSessionState(runCatching { Innertube.ensureVisitorData() }.getOrNull())
         val clients = orderedClients(preferAuthenticated = signedIn).filter { it !in skipClients }
         var lastPermanentReason: String? = null
 
         for (client in clients) {
-            val outcome = runCatching { fetchFormats(videoId, client, visitorData) }
-                .onFailure { TrackLog.w(TAG, "Morphe ${client.id} failed for $videoId: ${it.message}") }
-                .getOrNull()
-                ?: continue
+            val outcome = fetchOutcomeGuardingPcm2(videoId, client, visitorState) ?: continue
             when (outcome) {
                 is ParseOutcome.Ok -> {
                     val chosen = selectFormat(outcome.formats, maxKbps, requireM4a) ?: continue
@@ -344,7 +401,7 @@ object MorpheSpoofResolver {
         maxHeight: Int,
         skipProfileIds: Set<String> = emptySet(),
     ): VideoStream? {
-        val visitorData = runCatching { Innertube.ensureVisitorData() }.getOrNull()
+        val visitorState = VisitorSessionState(runCatching { Innertube.ensureVisitorData() }.getOrNull())
         // For video playback, Android VR reliably provides progressive/adaptive H.264 MP4
         // streams alongside signed-in Android Music Reel and visionOS fallbacks.
         val chosen = preferredClient().toSpoofClient()
@@ -358,7 +415,7 @@ object MorpheSpoofResolver {
         val clients = (if (chosen != null) listOf(chosen) + videoOrder.filter { it != chosen } else videoOrder)
             .filter { it.id !in skipProfileIds }
         for (client in clients) {
-            val outcome = runCatching { fetchFormats(videoId, client, visitorData) }.getOrNull() ?: continue
+            val outcome = fetchOutcomeGuardingPcm2(videoId, client, visitorState) ?: continue
             if (outcome !is ParseOutcome.Ok || outcome.videoFormats.isEmpty()) continue
             val (picked, heights) = pickBestVideoFormat(outcome.videoFormats, maxHeight) ?: continue
 

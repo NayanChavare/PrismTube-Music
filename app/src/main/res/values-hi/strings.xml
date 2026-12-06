@@ -1647,4 +1647,9 @@
     <string name="trending_region_jp">जापान</string>
     <string name="trending_region_kr">दक्षिण कोरिया</string>
     <string name="trending_region_in">भारत</string>
+    <string name="save_order_to_ytm">क्रम को YouTube Music में सहेजें</string>
+    <string name="saving_order_to_ytm">क्रम सहेजा जा रहा है…</string>
+    <string name="playlist_order_saved_ytm">प्लेलिस्ट क्रम YouTube Music में सहेजा गया</string>
+    <string name="refresh_playlist">रिफ़्रेश करें</string>
+    <string name="refreshing_playlist">रिफ़्रेश हो रहा है…</string>
 </resources>

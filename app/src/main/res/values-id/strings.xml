@@ -1618,4 +1618,9 @@
     <string name="trending_region_jp">Jepang</string>
     <string name="trending_region_kr">Korea Selatan</string>
     <string name="trending_region_in">India</string>
+    <string name="save_order_to_ytm">Simpan urutan ke YouTube Music</string>
+    <string name="saving_order_to_ytm">Menyimpan urutan…</string>
+    <string name="playlist_order_saved_ytm">Urutan playlist disimpan ke YouTube Music</string>
+    <string name="refresh_playlist">Segarkan</string>
+    <string name="refreshing_playlist">Menyegarkan…</string>
 </resources>

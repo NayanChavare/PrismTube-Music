@@ -134,6 +134,7 @@ object BrowserSession {
     private val GOOGLE_ORIGINS = listOf(
         "https://music.youtube.com",
         "https://www.youtube.com",
+        "https://m.youtube.com",
         "https://youtube.com",
         "https://accounts.google.com",
         "https://www.google.com",
@@ -143,6 +144,7 @@ object BrowserSession {
     private val YOUTUBE_ORIGINS = listOf(
         "https://music.youtube.com",
         "https://www.youtube.com",
+        "https://m.youtube.com",
         "https://youtube.com",
     )
 }

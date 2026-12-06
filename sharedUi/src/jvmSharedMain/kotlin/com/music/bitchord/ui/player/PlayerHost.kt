@@ -6,7 +6,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
 import com.music.bitchord.data.canvas.CanvasArtwork
-import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.Song
@@ -99,9 +98,6 @@ interface PlayerHost {
 
     /** The negotiated output format, as the pipeline row and the hi-res shine read it. */
     val outputFormat: StateFlow<OutputFormatUi>
-
-    /** The Listen Together party this device is in, as the player draws it. */
-    val party: StateFlow<PartyUi>
 
     suspend fun translateLyrics(
         trackId: String,
@@ -243,10 +239,7 @@ interface PlayerSettingsSource {
     /** Turns [LocalPlayerChrome] off: glyphs and text over the artwork in plain white. */
     val disableBlendEffects: StateFlow<Boolean>
     val showNerdStats: StateFlow<Boolean>
-    /** Whether the "Best Part" button is offered on the artwork. */
     val showBestPart: StateFlow<Boolean>
-    /** Whether the output / Listen Together pill sits under the transport. */
-    val showListenTogetherButton: StateFlow<Boolean>
     val syncedLyrics: StateFlow<Boolean>
     val translationLanguage: StateFlow<String>
     val versionAlignmentInProgress: StateFlow<Boolean>
@@ -307,14 +300,6 @@ data class OutputFormatUi(
      * it can't take the track's own. As good as this DAC gets, but not bit-perfect.
      */
     val dacLimited: Boolean = false,
-)
-
-data class PartyUi(
-    val inParty: Boolean = false,
-    val controlsLocked: Boolean = false,
-    val members: List<PartyMember> = emptyList(),
-    val you: PartyMember? = null,
-    val code: String? = null,
 )
 
 sealed interface LyricsTranslationResult {

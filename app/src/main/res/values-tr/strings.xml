@@ -1604,4 +1604,9 @@
     <string name="trending_region_jp">Japonya</string>
     <string name="trending_region_kr">Güney Kore</string>
     <string name="trending_region_in">Hindistan</string>
+    <string name="save_order_to_ytm">Sıralamayı YouTube Music’e kaydet</string>
+    <string name="saving_order_to_ytm">Sıralama kaydediliyor…</string>
+    <string name="playlist_order_saved_ytm">Çalma listesi sırası YouTube Music’e kaydedildi</string>
+    <string name="refresh_playlist">Yenile</string>
+    <string name="refreshing_playlist">Yenileniyor…</string>
 </resources>

@@ -22,6 +22,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import com.music.bitchord.data.web.QuietWebChromeClient
 
+private const val YOUTUBE_ORIGIN = "https://www.youtube.com"
+private const val MOBILE_YOUTUBE_ORIGIN = "https://m.youtube.com"
 private const val MUSIC_ORIGIN = "https://music.youtube.com"
 
 private const val LOGIN_URL =
@@ -71,19 +73,29 @@ fun YtMusicLoginScreen(
     onCaptureUnavailable: () -> Unit = {},
     /** True once a signed-in YouTube Music page is available for confirmation. */
     onPageReady: (Boolean) -> Unit = {},
+    /** Called automatically when [mode] is [WebSessionMode.SIGN_IN] and login completes on redirect. */
+    onAutoCaptureStarted: () -> Unit = {},
+    /** Called if silent auto-capture wasn't ready yet so confirmation button re-enables cleanly. */
+    onAutoCaptureCancelled: () -> Unit = {},
     /** For a host that needs the WebView set up differently — the TV app, for its remote. */
     configureWebView: (WebView) -> Unit = {},
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var autoCaptureSubmitted by remember(mode) { mutableStateOf(false) }
     val currentOnCaptured by rememberUpdatedState(onCaptured)
     val currentOnUnavailable by rememberUpdatedState(onCaptureUnavailable)
     val currentOnPageReady by rememberUpdatedState(onPageReady)
+    val currentOnAutoCaptureStarted by rememberUpdatedState(onAutoCaptureStarted)
+    val currentOnAutoCaptureCancelled by rememberUpdatedState(onAutoCaptureCancelled)
 
     LaunchedEffect(captureRequest) {
         if (captureRequest == 0) return@LaunchedEffect
         val view = webView
         if (view == null) currentOnUnavailable()
-        else captureFrom(view, currentOnCaptured, currentOnUnavailable)
+        else captureFrom(view, currentOnCaptured) {
+            autoCaptureSubmitted = false
+            currentOnUnavailable()
+        }
     }
 
     AndroidView(
@@ -100,22 +112,80 @@ fun YtMusicLoginScreen(
                 }
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.databaseEnabled = true
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                // Remove embedded WebView marker (`; wv)`) so Google Login allows modern 2FA/passkeys.
+                settings.userAgentString = settings.userAgentString
+                    .replace("; wv)", ")")
+                    .replace("Version/4.0 ", "")
+                val viewInstance = this
+                runCatching {
+                    val cm = CookieManager.getInstance()
+                    cm.setAcceptCookie(true)
+                    cm.setAcceptThirdPartyCookies(viewInstance, true)
+                }
                 webChromeClient = QuietWebChromeClient()
                 configureWebView(this)
 
                 webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        // Reaching the Music origin only enables confirmation.
-                        // A multi-channel login can still be waiting for the
-                        // listener to choose an identity on this very page.
-                        // Capturing automatically here is the race that used to
-                        // create a fake "Personal" profile and close too soon.
-                        currentOnPageReady(url?.startsWith(MUSIC_ORIGIN) == true)
+                    private fun isYouTubeHostUrl(url: String?): Boolean =
+                        url?.startsWith(MUSIC_ORIGIN) == true ||
+                            url?.startsWith(MOBILE_YOUTUBE_ORIGIN) == true ||
+                            url?.startsWith(YOUTUBE_ORIGIN) == true
+
+                    private fun isInteractiveSwitcherPage(url: String?): Boolean =
+                        url != null && (
+                            url.contains("channel_switcher") ||
+                                url.contains("select_site") ||
+                                url.contains("accounts.google.com") ||
+                                url.contains("/signin")
+                            )
+
+                    private fun updateReady(view: WebView?, url: String?, finished: Boolean) {
+                        val ready = isYouTubeHostUrl(url)
+                        currentOnPageReady(ready)
+                        if (mode == WebSessionMode.SIGN_IN &&
+                            finished &&
+                            ready &&
+                            !autoCaptureSubmitted &&
+                            !isInteractiveSwitcherPage(url) &&
+                            view != null
+                        ) {
+                            val hasSid = runCatching {
+                                val cm = CookieManager.getInstance()
+                                listOfNotNull(url, MUSIC_ORIGIN, MOBILE_YOUTUBE_ORIGIN, YOUTUBE_ORIGIN)
+                                    .mapNotNull { cm.getCookie(it) }
+                                    .any { AuthStore.hasApiSid(it) }
+                            }.getOrDefault(false)
+                            if (hasSid) {
+                                autoCaptureSubmitted = true
+                                currentOnAutoCaptureStarted()
+                                captureFrom(view, currentOnCaptured) {
+                                    // Not ready yet (e.g. brand picker or delayed ytcfg); stay interactive.
+                                    autoCaptureSubmitted = false
+                                    currentOnAutoCaptureCancelled()
+                                }
+                            }
+                        }
                     }
+
+                    override fun onPageFinished(view: WebView?, url: String?) =
+                        updateReady(view, url, finished = true)
+
+                    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) =
+                        updateReady(view, url, finished = false)
                 }
 
                 webView = this
                 loadUrl(if (mode == WebSessionMode.SIGN_IN) LOGIN_URL else "$MUSIC_ORIGIN/")
+            }
+        },
+        onRelease = { view ->
+            if (webView === view) webView = null
+            runCatching {
+                view.stopLoading()
+                view.destroy()
             }
         },
     )
@@ -134,20 +204,30 @@ private fun captureFrom(
     onCaptured: (CapturedSession) -> Unit,
     onUnavailable: () -> Unit,
 ) {
-    val cookies = CookieManager.getInstance().getCookie(MUSIC_ORIGIN)
-    if (cookies == null || !AuthStore.hasApiSid(cookies)) {
+    val cookieManager = CookieManager.getInstance()
+    val candidateOrigins = listOfNotNull(
+        view.url?.takeIf { it.startsWith("https://") },
+        MUSIC_ORIGIN,
+        MOBILE_YOUTUBE_ORIGIN,
+        YOUTUBE_ORIGIN,
+    ).distinct()
+    val cookies = candidateOrigins
+        .mapNotNull { origin -> cookieManager.getCookie(origin) }
+        .firstOrNull { AuthStore.hasApiSid(it) }
+    if (cookies == null) {
+        Log.w(TAG, "confirmation requested without SAPISID cookies for ${candidateOrigins.firstOrNull()}")
         onUnavailable()
         return
     }
     // Flushed here rather than left to the WebView's own schedule: the screen
     // is usually closing in the next frame, and a cookie jar written after
     // that is a jar the next sign-in reads instead of this one.
-    CookieManager.getInstance().flush()
+    cookieManager.flush()
 
     view.evaluateJavascript(YTCFG_PROBE) { raw ->
         val config = raw.parseConfig()
         val loggedIn = config?.get("loggedIn").let {
-            it is JsonPrimitive && it.content == "true"
+            it is JsonPrimitive && it.content.equals("true", ignoreCase = true)
         }
         if (config == null || !loggedIn) {
             Log.w(TAG, "confirmation requested before the page exposed a signed-in identity")
@@ -155,6 +235,13 @@ private fun captureFrom(
             return@evaluateJavascript
         }
         val pageId = config.string("pageId")
+        val clientName = config.string("clientName")
+        val rawVersion = config.string("clientVersion")
+        // www.youtube.com (WEB) / m.youtube.com (MWEB) report 2.x clientVersion; never leak that
+        // into Innertube's WEB_REMIX (1.x) calls or music.youtube.com endpoints return HTTP 404.
+        val remixVersion = rawVersion?.takeIf {
+            clientName == "WEB_REMIX" || it.startsWith("1.")
+        }
         onCaptured(
             CapturedSession(
                 cookie = cookies,
@@ -164,7 +251,7 @@ private fun captureFrom(
                 pageId = pageId,
                 authUser = config.string("authUser"),
                 visitorData = config.string("visitorData"),
-                clientVersion = config.string("clientVersion"),
+                clientVersion = remixVersion,
                 loggedIn = true,
             ),
         )
@@ -182,17 +269,25 @@ private fun captureFrom(
 private const val YTCFG_PROBE = """
 (function () {
   try {
-    if (!window.ytcfg || !window.ytcfg.get) return null;
+    var cfg = window.ytcfg;
+    if (!cfg) return null;
+    var data = cfg.data_ || {};
     var get = function (key) {
-      var value = window.ytcfg.get(key);
+      var value = cfg.get ? cfg.get(key) : undefined;
+      if (value === undefined || value === null || value === '') {
+        value = data[key];
+      }
       return (value === undefined || value === null || value === '') ? null : String(value);
     };
+    var rawLoggedIn = (cfg.get ? cfg.get('LOGGED_IN') : undefined);
+    if (rawLoggedIn === undefined || rawLoggedIn === null) rawLoggedIn = data['LOGGED_IN'];
     return {
-      loggedIn: String(!!window.ytcfg.get('LOGGED_IN')),
+      loggedIn: String(rawLoggedIn === true || rawLoggedIn === 'true'),
       pageId: get('DELEGATED_SESSION_ID'),
       dataSyncId: get('DATASYNC_ID'),
       authUser: get('SESSION_INDEX'),
       visitorData: get('VISITOR_DATA'),
+      clientName: get('INNERTUBE_CLIENT_NAME'),
       clientVersion: get('INNERTUBE_CLIENT_VERSION')
     };
   } catch (e) {

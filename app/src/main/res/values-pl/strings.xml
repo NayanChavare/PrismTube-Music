@@ -1699,4 +1699,9 @@
     <string name="trending_region_jp">Japonia</string>
     <string name="trending_region_kr">Korea Południowa</string>
     <string name="trending_region_in">Indie</string>
+    <string name="save_order_to_ytm">Zapisz kolejność w YouTube Music</string>
+    <string name="saving_order_to_ytm">Zapisywanie kolejności…</string>
+    <string name="playlist_order_saved_ytm">Kolejność playlisty zapisana w YouTube Music</string>
+    <string name="refresh_playlist">Odśwież</string>
+    <string name="refreshing_playlist">Odświeżanie…</string>
 </resources>

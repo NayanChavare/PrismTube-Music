@@ -18,7 +18,6 @@ import com.music.bitchord.ui.screens.SettingsChoiceKind
 sealed interface AppRoute {
     data object Settings : AppRoute
     data object AccountScrobbling : AppRoute
-    data object ListenTogether : AppRoute
     data object Equalizer : AppRoute
     data object History : AppRoute
     data object Discord : AppRoute

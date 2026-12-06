@@ -1558,4 +1558,9 @@
     <string name="trending_region_jp">Nhật Bản</string>
     <string name="trending_region_kr">Hàn Quốc</string>
     <string name="trending_region_in">Ấn Độ</string>
+    <string name="save_order_to_ytm">Lưu thứ tự lên YouTube Music</string>
+    <string name="saving_order_to_ytm">Đang lưu thứ tự…</string>
+    <string name="playlist_order_saved_ytm">Đã lưu thứ tự danh sách phát lên YouTube Music</string>
+    <string name="refresh_playlist">Làm mới</string>
+    <string name="refreshing_playlist">Đang làm mới…</string>
 </resources>

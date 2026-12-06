@@ -173,4 +173,17 @@ class MorpheSpoofResolverTest {
         assertEquals(136, picked.itag)
         assertEquals(listOf(720), heights)
     }
+
+    @Test
+    fun `detects pcm2 attestation query param on visionOS stream urls`() {
+        val attested = listOf(
+            "https://rr1---sn.googlevideo.com/videoplayback?itag=140&pcm2=yes&c=VISIONOS",
+        )
+        val clean = listOf(
+            "https://rr1---sn.googlevideo.com/videoplayback?itag=140&pcm2=no&c=VISIONOS",
+            "https://rr1---sn.googlevideo.com/videoplayback?itag=251&c=ANDROID_MUSIC",
+        )
+        assertTrue(MorpheSpoofResolver.hasPcm2Attestation(attested))
+        assertTrue(!MorpheSpoofResolver.hasPcm2Attestation(clean))
+    }
 }

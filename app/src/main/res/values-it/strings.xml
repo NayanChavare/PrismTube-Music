@@ -1591,4 +1591,9 @@
     <string name="trending_region_jp">Giappone</string>
     <string name="trending_region_kr">Corea del Sud</string>
     <string name="trending_region_in">India</string>
+    <string name="save_order_to_ytm">Salva ordine su YouTube Music</string>
+    <string name="saving_order_to_ytm">Salvataggio ordine…</string>
+    <string name="playlist_order_saved_ytm">Ordine playlist salvato su YouTube Music</string>
+    <string name="refresh_playlist">Aggiorna</string>
+    <string name="refreshing_playlist">Aggiornamento…</string>
 </resources>

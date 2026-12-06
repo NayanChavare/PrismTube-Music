@@ -1657,4 +1657,9 @@
     <string name="trending_region_jp">יפן</string>
     <string name="trending_region_kr">קוריאה הדרומית</string>
     <string name="trending_region_in">הודו</string>
+    <string name="save_order_to_ytm">שמור סדר ב-YouTube Music</string>
+    <string name="saving_order_to_ytm">שומר סדר…</string>
+    <string name="playlist_order_saved_ytm">סדר הפלייליסט נשמר ב-YouTube Music</string>
+    <string name="refresh_playlist">רענן</string>
+    <string name="refreshing_playlist">מרענן…</string>
 </resources>

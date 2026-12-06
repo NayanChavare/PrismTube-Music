@@ -1624,4 +1624,9 @@
     <string name="trending_region_jp">ญี่ปุ่น</string>
     <string name="trending_region_kr">เกาหลีใต้</string>
     <string name="trending_region_in">อินเดีย</string>
+    <string name="save_order_to_ytm">บันทึกลำดับไปยัง YouTube Music</string>
+    <string name="saving_order_to_ytm">กำลังบันทึกลำดับ…</string>
+    <string name="playlist_order_saved_ytm">บันทึกลำดับเพลย์ลิสต์ไปยัง YouTube Music แล้ว</string>
+    <string name="refresh_playlist">รีเฟรช</string>
+    <string name="refreshing_playlist">กำลังรีเฟรช…</string>
 </resources>

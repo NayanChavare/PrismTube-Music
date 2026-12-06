@@ -1533,4 +1533,9 @@
     <string name="trending_region_jp">Japan</string>
     <string name="trending_region_kr">South Korea</string>
     <string name="trending_region_in">India</string>
+    <string name="save_order_to_ytm">Save order to YouTube Music</string>
+    <string name="saving_order_to_ytm">Saving order…</string>
+    <string name="playlist_order_saved_ytm">Playlist order saved to YouTube Music</string>
+    <string name="refresh_playlist">Refresh</string>
+    <string name="refreshing_playlist">Refreshing…</string>
 </resources>

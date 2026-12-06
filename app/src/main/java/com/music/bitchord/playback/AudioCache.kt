@@ -1114,7 +1114,17 @@ object AudioCache {
 
             override fun open(dataSpec: DataSpec): Long {
                 val scheme = dataSpec.uri.scheme
-                activeDs = if (scheme == "file" || scheme == "content") {
+                val urlStr = dataSpec.uri.toString()
+                activeDs = if (
+                    scheme == "file" ||
+                    scheme == "content" ||
+                    scheme == "live-dash" ||
+                    dataSpec.uri.getQueryParameter("manifest_reopen") != null ||
+                    StreamContainer.isManifest(urlStr) ||
+                    urlStr.contains("/source/yt_live_broadcast", ignoreCase = true) ||
+                    urlStr.contains("source=yt_live_broadcast", ignoreCase = true) ||
+                    urlStr.contains("/file/seg.ts", ignoreCase = true)
+                ) {
                     upstreamDs
                 } else {
                     cacheDs

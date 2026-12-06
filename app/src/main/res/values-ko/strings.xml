@@ -1494,4 +1494,9 @@
     <string name="trending_region_jp">일본</string>
     <string name="trending_region_kr">대한민국</string>
     <string name="trending_region_in">인도</string>
+    <string name="save_order_to_ytm">YouTube Music에 순서 저장</string>
+    <string name="saving_order_to_ytm">순서 저장 중…</string>
+    <string name="playlist_order_saved_ytm">재생목록 순서가 YouTube Music에 저장되었습니다</string>
+    <string name="refresh_playlist">새로고침</string>
+    <string name="refreshing_playlist">새로고침 중…</string>
 </resources>

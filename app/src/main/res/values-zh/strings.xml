@@ -1618,4 +1618,9 @@
     <string name="trending_region_jp">日本</string>
     <string name="trending_region_kr">韩国</string>
     <string name="trending_region_in">印度</string>
+    <string name="save_order_to_ytm">将排序保存到 YouTube Music</string>
+    <string name="saving_order_to_ytm">正在保存排序…</string>
+    <string name="playlist_order_saved_ytm">播放列表排序已保存到 YouTube Music</string>
+    <string name="refresh_playlist">刷新</string>
+    <string name="refreshing_playlist">正在刷新…</string>
 </resources>

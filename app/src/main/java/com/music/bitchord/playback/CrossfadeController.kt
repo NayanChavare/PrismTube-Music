@@ -8,7 +8,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import kotlinx.coroutines.CoroutineScope
@@ -235,7 +234,6 @@ class CrossfadeController(
     private fun planAutoTransition(player: ExoPlayer) {
         plannedTransition = null
         if (versionSwapActive()) return
-        if (ListenTogether.state.value.inParty) return
         if (BitPerfectOutput.status.value.active) return
         if (!player.hasNextMediaItem()) return
 
