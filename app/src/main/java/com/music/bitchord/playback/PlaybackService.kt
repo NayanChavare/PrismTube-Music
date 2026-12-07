@@ -3242,16 +3242,8 @@ class PlaybackService : MediaLibraryService() {
         exoPlayer.addMediaItems(restored)
     }
 
-    private fun probeFavoriteStateIfNeeded(videoId: String, item: MediaItem) {
-        favoriteProbeJob?.cancel()
-        if (item.toSong().localUri != null || !SignedIn.state(this).value) return
-        if (LikeState.overrides.value.containsKey(videoId)) return
-        favoriteProbeJob = scope.launch {
-            YtMusicRepository.songMenu(videoId).onSuccess { menu ->
-                LikeState.rememberStated(videoId, menu.likeStatus)
-            }
-        }
-    }
+    // Liked tracks are already seeded into LikeState at launch by syncLikedMusic(), and songMenu()
+    // is fetched on demand when opening the track menu so track transitions stay zero-extra-call.
 
     private fun toggleFavoriteFromNotification(videoId: String) {
         favoriteActionJob?.cancel()
@@ -3488,7 +3480,6 @@ class PlaybackService : MediaLibraryService() {
         scheduleForeignCachePurge()
         mediaItem?.mediaId?.let { id ->
             resolveLocalBitrate(id, mediaItem)
-            probeFavoriteStateIfNeeded(id, mediaItem)
         }
 
         // A crossfade handoff never fires [formatListener] for the entering

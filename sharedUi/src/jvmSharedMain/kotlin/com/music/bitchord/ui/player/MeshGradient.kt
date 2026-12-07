@@ -176,6 +176,15 @@ fun MeshGradientBackground(
     // that is the far side of the window and nobody ever saw it, which is how it
     // went unnoticed; in a pane beside a page it was a hand's width of gradient
     // laid over the feed.
+    val falloffStops = remember {
+        FloatArray(FADE_CURVE_STOPS + 1) { i ->
+            val t = i / FADE_CURVE_STOPS.toFloat()
+            BLOB_ALPHA * (1f - smootherStep(t))
+        }
+    }
+    val cachedStops = remember { arrayOfNulls<Array<Pair<Float, Color>>>(4) }
+    val cachedStopColors = remember { Array(4) { Color.Unspecified } }
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
@@ -187,17 +196,22 @@ fun MeshGradientBackground(
             .background(baseColor.value)
             .blur(blurRadius),
     ) {
-        val anchors = listOf(
-            Offset(0.20f, 0.25f),
-            Offset(0.80f, 0.20f),
-            Offset(0.75f, 0.80f),
-            Offset(0.25f, 0.75f),
-        )
-        val speeds = listOf(1f, -0.7f, 0.85f, -1.15f)
+        val anchors = MESH_ANCHORS
+        val speeds = MESH_SPEEDS
         val drift = phase.value
 
         animatedColors.forEachIndexed { index, colorState ->
             val color = colorState.value
+            val stops = if (cachedStopColors[index] == color && cachedStops[index] != null) {
+                cachedStops[index]!!
+            } else {
+                Array(FADE_CURVE_STOPS + 1) { i ->
+                    (i / FADE_CURVE_STOPS.toFloat()) to color.copy(alpha = falloffStops[i])
+                }.also {
+                    cachedStopColors[index] = color
+                    cachedStops[index] = it
+                }
+            }
             val anchor = anchors[index]
             val center = Offset(
                 x = (anchor.x + 0.16f * cos(drift * speeds[index] + index * 1.7f)) * size.width,
@@ -209,10 +223,7 @@ fun MeshGradientBackground(
                 // stops dead at the rim, and that corner showed as a ring where each
                 // blob ended, even through the blur.
                 brush = Brush.radialGradient(
-                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                        val t = i / FADE_CURVE_STOPS.toFloat()
-                        t to color.copy(alpha = BLOB_ALPHA * (1f - smootherStep(t)))
-                    },
+                    colorStops = stops,
                     center = center,
                     radius = radius,
                 ),
@@ -222,14 +233,7 @@ fun MeshGradientBackground(
         }
 
         // Gentle scrim so white text stays legible over bright art.
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.Black.copy(alpha = 0.10f),
-                    Color.Black.copy(alpha = 0.38f),
-                ),
-            ),
-        )
+        drawRect(brush = MESH_SCRIM_BRUSH)
     }
 }
 
@@ -247,6 +251,22 @@ private fun ambientColor(from: Color, to: Color?, e: Float): Color = when {
 
 /** A blob's opacity at its centre. */
 private const val BLOB_ALPHA = 0.85f
+
+private val MESH_ANCHORS = listOf(
+    Offset(0.20f, 0.25f),
+    Offset(0.80f, 0.20f),
+    Offset(0.75f, 0.80f),
+    Offset(0.25f, 0.75f),
+)
+
+private val MESH_SPEEDS = floatArrayOf(1f, -0.7f, 0.85f, -1.15f)
+
+private val MESH_SCRIM_BRUSH = Brush.verticalGradient(
+    colors = listOf(
+        Color.Black.copy(alpha = 0.10f),
+        Color.Black.copy(alpha = 0.38f),
+    ),
+)
 
 /**
  * How long each palette in a [cyclingMeshPalette] is held, which is also how

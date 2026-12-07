@@ -610,8 +610,8 @@ internal fun CurrentLyricStrip(
     val isSynced = remember(lines) { lines.any { it.timeMs > 0L } }
     var stripRtl by remember { mutableStateOf(false) }
     var activeText by remember { mutableStateOf("") }
-    if (isSynced) {
-        val clock = rememberLyricClock(trackKey, playhead, isPlaying)
+    val clock = if (isSynced) rememberLyricClock(trackKey, playhead, isPlaying, lines = lines) else null
+    if (clock != null) {
         val index by remember(lines) {
             derivedStateOf { lines.indexOfLast { it.timeMs <= clock.longValue } }
         }
@@ -649,6 +649,7 @@ internal fun CurrentLyricStrip(
                     isPlaying = isPlaying,
                     durationMs = durationMs,
                     onClick = onClick,
+                    sharedClock = clock,
                     modifier = Modifier
                         .align(align),
                 )
@@ -736,6 +737,7 @@ private fun rememberLyricClock(
     playhead: LyricPlayhead,
     isPlaying: Boolean,
     active: Boolean = true,
+    lines: List<LyricLine> = emptyList(),
 ): MutableLongState {
     val clock = remember(trackKey) {
         mutableLongStateOf(Snapshot.withoutReadObservation { playhead.positionMs })
@@ -753,34 +755,39 @@ private fun rememberLyricClock(
         }
     }
 
-    // Gated on the app being on screen. The loop asks for a frame, writes a
-    // value that invalidates a drawing, and is handed the next frame for it —
-    // which is a request to render continuously for as long as it runs. That is
-    // the right trade for a lyric being read and the wrong one for a phone in a
-    // pocket, and the composition alone cannot tell the two apart.
-    //
-    // Every start is a fresh run from the latest reading, so neither a pause
-    // nor a spell in the background is mistaken for one very long frame.
-    //
-    // One loop for the whole run, reading the playhead itself. Keyed on the
-    // reading instead, every reading restarted it, and each restart spent a
-    // frame waiting for its first frame time — a hitch twice a second.
-    LaunchedEffect(engine, playhead, isPlaying, active, foreground) {
+    // Gated on the app being on screen. When the current line is static (no word-sync sweep
+    // and >900ms away from the next transition), sleep adaptively between checks rather than
+    // waking the UI thread at 60-144Hz for unchanged text.
+    LaunchedEffect(engine, playhead, isPlaying, active, foreground, lines) {
         if (!isPlaying || !active || !foreground) return@LaunchedEffect
         engine.restart()
         while (true) {
+            var updatedPos = clock.longValue
             withFrameNanos { frameNanos ->
-                // Readings are stamped on the System.nanoTime clock. The frame
-                // time is that clock too wherever it is a vsync stamp, and is
-                // preferred for being evenly spaced; anywhere it is not, the
-                // two are seconds apart and the real clock is used instead.
                 val system = System.nanoTime()
                 val now = if (abs(system - frameNanos) < SAME_CLOCK_NANOS) frameNanos else system
-                clock.longValue = engine.frame(nanosToMs(now), playhead.reading(isPlaying))
+                updatedPos = engine.frame(nanosToMs(now), playhead.reading(isPlaying))
+                clock.longValue = updatedPos
             }
+            val sleepMs = idleLyricSleepMs(lines, updatedPos)
+            if (sleepMs > 0L) delay(sleepMs)
         }
     }
     return clock
+}
+
+private fun idleLyricSleepMs(lines: List<LyricLine>, posMs: Long): Long {
+    if (lines.isEmpty()) return 0L
+    val idx = lines.indexOfLast { it.timeMs <= posMs }
+    val current = lines.getOrNull(idx)
+    if (current != null && !current.isGap && current.isWordSynced) return 0L
+    val nextLine = lines.getOrNull(idx + 1)
+    if (nextLine == null) {
+        val sinceStart = if (current != null) posMs - current.timeMs else 0L
+        return if (sinceStart > 5_000L) 450L else 0L
+    }
+    val remaining = nextLine.timeMs - posMs
+    return if (remaining <= 900L) 0L else (remaining - 800L).coerceIn(80L, 450L)
 }
 
 /** A frame time this close to [System.nanoTime] is on the same clock. */
@@ -1836,11 +1843,10 @@ internal fun LyricsPanel(
     centerFocus: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val panelPlaying = isPlaying && active
-    val clock = rememberLyricClock(trackKey, playhead, isPlaying, active)
-    val subReveal = rememberSubLyricsReveal(subLines, trackKey)
-
     val isSynced = remember(lines) { lines.any { it.timeMs > 0L } }
+    val panelPlaying = isPlaying && active
+    val clock = rememberLyricClock(trackKey, playhead, isPlaying, active && isSynced, lines = lines)
+    val subReveal = rememberSubLyricsReveal(subLines, trackKey)
     // Only a song that actually names a second voice is laid out as one. A
     // single-voice song has every line on the left already, so splitting the
     // panel into lanes for it would just be a narrower panel.
@@ -2846,6 +2852,7 @@ private fun CurrentLyricLine(
     durationMs: Long,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    sharedClock: MutableLongState? = null,
 ) {
     val isSynced = remember(lines) { lines.any { it.timeMs > 0L } }
     // One line box whatever the script: left to the font, a Devanagari or
@@ -2892,7 +2899,7 @@ private fun CurrentLyricLine(
         return
     }
 
-    val clock = rememberLyricClock(trackKey, playhead, isPlaying)
+    val clock = sharedClock ?: rememberLyricClock(trackKey, playhead, isPlaying, lines = lines)
 
     val index by remember(lines) {
         derivedStateOf { lines.indexOfLast { it.timeMs <= clock.longValue } }
