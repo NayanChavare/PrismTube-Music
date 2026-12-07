@@ -47,8 +47,6 @@
     <string name="add_to_playlist">הוספה לפלייליסט</string>
     <string name="add_to_library">הוספה לספרייה</string>
     <string name="remove_from_library">הסרה מהספרייה</string>
-    <string name="added_to_library">נוסף לספרייה</string>
-    <string name="removed_from_library">הוסר מהספרייה</string>
     <string name="download_all">הורדת הכול</string>
     <string name="top_songs">השירים המובילים</string>
     <string name="suggested">מומלץ</string>

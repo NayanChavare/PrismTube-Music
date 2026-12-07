@@ -44,8 +44,6 @@
     <string name="add_to_playlist">添加到播放列表</string>
     <string name="add_to_library">添加到资料库</string>
     <string name="remove_from_library">从资料库中移除</string>
-    <string name="added_to_library">已添加到资料库</string>
-    <string name="removed_from_library">已从资料库移除</string>
     <string name="download_all">全部下载</string>
     <string name="top_songs">热门歌曲</string>
     <string name="suggested">推荐内容</string>

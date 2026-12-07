@@ -66,8 +66,6 @@
     <string name="add_to_playlist">재생목록에 추가</string>
     <string name="add_to_library">라이브러리에 추가</string>
     <string name="remove_from_library">라이브러리에서 제거</string>
-    <string name="added_to_library">보관함에 추가됨</string>
-    <string name="removed_from_library">보관함에서 삭제됨</string>
     <string name="subscribe">구독</string>
     <string name="unsubscribe">구독 취소</string>
     <string name="download_all">모두 다운로드</string>

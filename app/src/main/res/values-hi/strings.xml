@@ -45,8 +45,6 @@
     <string name="add_to_playlist">प्लेलिस्ट में जोड़ें</string>
     <string name="add_to_library">लाइब्रेरी में जोड़ें</string>
     <string name="remove_from_library">लाइब्रेरी से हटाएं</string>
-    <string name="added_to_library">लाइब्रेरी में जोड़ा गया</string>
-    <string name="removed_from_library">लाइब्रेरी से हटाया गया</string>
     <string name="download_all">सभी डाउनलोड करें</string>
     <string name="top_songs">टॉप गाने</string>
     <string name="suggested">सुझाए गए</string>

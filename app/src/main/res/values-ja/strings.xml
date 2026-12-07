@@ -44,8 +44,6 @@
     <string name="add_to_playlist">プレイリストに追加</string>
     <string name="add_to_library">ライブラリに追加</string>
     <string name="remove_from_library">ライブラリから削除</string>
-    <string name="added_to_library">ライブラリに追加しました</string>
-    <string name="removed_from_library">ライブラリから削除しました</string>
     <string name="download_all">すべてダウンロード</string>
     <string name="top_songs">よく聴いた曲</string>
     <string name="suggested">おすすめ</string>

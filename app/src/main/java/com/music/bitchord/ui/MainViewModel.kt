@@ -679,9 +679,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             YtMusicRepository.setSaved(current.playlistId, target)
                 .onSuccess {
                     libraryStale = true
-                    _playlistNotices.tryEmit(
-                        text(if (target) R.string.added_to_library else R.string.removed_from_library),
-                    )
                 }
                 .onFailure { err ->
                     _releaseLibrary.value += (browseId to current)
@@ -862,9 +859,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess {
                     // The Library tab's Albums/Playlists shelf is now out of date.
                     libraryStale = true
-                    _playlistNotices.tryEmit(
-                        text(if (target) R.string.added_to_library else R.string.removed_from_library),
-                    )
                 }
                 .onFailure { err ->
                     setSavedOnPage(browseId, current.saved)
