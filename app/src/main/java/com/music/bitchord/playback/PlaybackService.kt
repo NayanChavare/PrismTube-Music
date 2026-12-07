@@ -5512,6 +5512,12 @@ class PlaybackService : MediaLibraryService() {
             AppSettings.spatialAudio.collect { applySpatialAudioEnabled() }
         }
         scope.launch {
+            AudioOutputStatus.current
+                .map { it.routeKind == AudioRouting.Kind.PHONE }
+                .distinctUntilChanged()
+                .collect { applySpatialAudioEnabled() }
+        }
+        scope.launch {
             AppSettings.loudnessNormalization.collect {
                 setupLoudness(player?.currentMediaItem?.mediaId)
             }
@@ -5583,6 +5589,9 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun applySpatialAudioEnabled() {
         val enabled = AppSettings.spatialAudio.value && !activeTrackIsDolbyAtmos
+        val onSpeaker = AudioOutputStatus.current.value.routeKind == AudioRouting.Kind.PHONE
+        spatialAudioProcessorA.speakerMode = onSpeaker
+        spatialAudioProcessorB.speakerMode = onSpeaker
         spatialAudioProcessorA.enabled = enabled
         spatialAudioProcessorB.enabled = enabled
     }

@@ -254,31 +254,9 @@ object MorpheStreamResolver {
         loadVisitorCache()
         scope.launch {
             delay(1_500L)
+            // Warm disk player JS only; visitor IDs are fetched lazily on first actual stream resolve
+            // and refreshed opportunistically from /player responses so launch makes zero unprompted /guide calls.
             runCatching { MorpheJavaScript.ensurePlayerJs() }
-            val warmClient = if (Innertube.cookie != null && preferredClient().clientName == "TVHTML5") {
-                MorpheClientType.TV_DASH
-            } else {
-                preferredClient()
-            }
-            val cookie = Innertube.cookie?.takeIf { warmClient.canLogin }
-            val origin = originFor(warmClient)
-            val sapisid = cookie?.let(::sapisidFrom)
-            val auth = sapisid?.let { sapisidHash(it, origin) }
-            val signedIn = cookie != null && auth != null
-            val authUser = if (signedIn) Innertube.currentAuthUser() else "0"
-            val pageId = if (signedIn) Innertube.currentPageId() else null
-            val sessionTag = if (signedIn) accountScopeTag(sapisid, authUser, pageId) else null
-            runCatching {
-                getVisitorId(
-                    clientType = warmClient,
-                    signedIn = signedIn,
-                    cookie = cookie,
-                    authHeader = auth,
-                    authUser = authUser,
-                    pageId = pageId,
-                    sessionTag = sessionTag,
-                )
-            }
         }
     }
 
@@ -545,7 +523,11 @@ object MorpheStreamResolver {
                 TrackLog.w(TAG, "audio JS solve failed on ${clientType.name} for $videoId", about = videoId)
                 return null
             }
-            if (!StreamResolver.probeAudioStream(playableUrl, headersForClient(clientType))) {
+            // Signed-in TV_DASH uses freshly minted authenticated URLs; opening byte 1MB first doubles
+            // googlevideo.com traffic and adds an extra RTT before ExoPlayer reads byte 0. Keep the probe
+            // only for unauthenticated/fallback direct clients where 403 detection before playback still helps.
+            val skipPreProbe = clientType == MorpheClientType.TV_DASH && Innertube.cookie != null
+            if (!skipPreProbe && !StreamResolver.probeAudioStream(playableUrl, headersForClient(clientType))) {
                 TrackLog.w(TAG, "audio probe failed on ${clientType.name} for $videoId", about = videoId)
                 return null
             }

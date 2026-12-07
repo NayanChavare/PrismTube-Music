@@ -22,6 +22,7 @@ object MorpheJavaScript {
     private const val BASE_JS_URL_FORMAT =
         "https://www.youtube.com/s/player/%s/player_ias.vflset/en_US/base.js"
     private const val CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
+    private const val FRESH_DISK_TTL_MS = 6L * 60 * 60 * 1000L
     private val PLAYER_HASH_REGEX = Regex("""player\\/([a-z0-9]{8})\\/""")
     private val STS_REGEX = Regex("""signatureTimestamp[=:](\d+)""")
     private val N_PARAM_REGEX = Regex("""([?&]n=)([^&]+)""")
@@ -193,15 +194,30 @@ object MorpheJavaScript {
     }
 
     private fun fetchOrLoadPlayerJs(): PlayerJsBundle? {
+        val dir = cacheDir
+        // Reuse fresh on-disk player JS within FRESH_DISK_TTL_MS without hitting youtube.com/iframe_api on every launch.
+        if (dir != null) {
+            val latest = dir.listFiles { f -> f.name.startsWith("player_js_") && f.name.endsWith(".js") }
+                ?.maxByOrNull { it.lastModified() }
+            if (latest != null && System.currentTimeMillis() - latest.lastModified() < FRESH_DISK_TTL_MS) {
+                val hash = latest.name.removePrefix("player_js_").removeSuffix(".js")
+                val code = runCatching { latest.readText() }.getOrNull()
+                if (!code.isNullOrBlank()) {
+                    val sts = STS_REGEX.find(code)?.groupValues?.get(1)?.toIntOrNull()
+                    return PlayerJsBundle(hash, code, sts)
+                }
+            }
+        }
+
         val iframeText = httpGetText(IFRAME_API_URL)
         val liveHash = iframeText?.let { PLAYER_HASH_REGEX.find(it)?.groupValues?.get(1) }
 
-        val dir = cacheDir
         if (liveHash != null && dir != null) {
             val cachedFile = File(dir, "player_js_$liveHash.js")
             if (cachedFile.isFile) {
                 val code = runCatching { cachedFile.readText() }.getOrNull()
                 if (!code.isNullOrBlank()) {
+                    runCatching { cachedFile.setLastModified(System.currentTimeMillis()) }
                     val sts = STS_REGEX.find(code)?.groupValues?.get(1)?.toIntOrNull()
                     return PlayerJsBundle(liveHash, code, sts)
                 }

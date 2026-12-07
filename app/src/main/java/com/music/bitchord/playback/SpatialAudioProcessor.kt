@@ -9,34 +9,48 @@ import com.music.bitchord.playback.audio.PcmBoundary
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Multi-band psychoacoustic Binaural / Atmos-style Spatializer running directly
  * inside ExoPlayer's Float32 DSP pipeline (where OEM audio effects cannot
  * intercept or dull it).
  *
- * Instead of boosting the full-band difference signal alone (which hollows out
- * sub-bass and produces comb-filtered transients), this stages four perceptual
- * cues modeled after studio binaural & Atmos headphone rendering:
- *  1. **Sub-bass anchor (< 160 Hz)**: keeps kick drums and 808s tight and centered
- *     with subtle low-punch makeup so spatial widening never thins the low end.
- *  2. **Shaped soundstage + height air (> 2.8 kHz)**: locks lead vocals in the
- *     center while expanding mid body (~1.95x) and upper pinna/air harmonics
- *     (~2.35x + air tilt) outward above and around the listener.
- *  3. **Anatomical HRTF ITD + ILD crossfeed (~0.48 ms head diffraction @ 1.5 kHz)**:
- *     wraps opposite-channel acoustics around a modeled head width rather than
- *     playing an artificial long slap delay.
- *  4. **Damped 4-tap early-reflection room matrix (7.3–23.3 ms)**: band-limited
- *     decorrelated early reflections add tactile front-to-back depth and 3D
- *     envelopment without smearing transients or muddying vocals.
+ * Stages six complementary spatial cues modeled after studio Atmos headphone
+ * rendering (or transaural wide-stage projection when [speakerMode] is active):
+ *  1. **Sub-bass punch anchor (< 110 Hz)**: keeps kick drums and 808s tight,
+ *     solid, and full-weight with low-end makeup so widening never thins bass.
+ *  2. **3-band Mid/Side expansion + Pinna spectral elevation (~4.6 kHz)**:
+ *     locks lead vocals up front at unity punch while widening mid instrumentation
+ *     and sculpting upper pinna/air harmonics so synths, percussion, and halls
+ *     lift upward above the ears.
+ *  3. **3-stage asymmetric Schroeder All-Pass phase decorrelation (1.3–6.1 ms)**:
+ *     uncorrelates spatial ambiance (> 180 Hz) between left and right ears via
+ *     unit-magnitude all-pass dispersion so sounds detach completely from the
+ *     earpieces without comb-filtering center vocals or bass.
+ *  4. **Anatomical HRTF ITD + ILD crossfeed (~0.48 ms head diffraction @ 1.5 kHz)**:
+ *     wraps opposite-channel acoustics around a modeled head width on
+ *     headphones (automatically bypassed in [speakerMode] so physical speakers
+ *     never lose stereo dipole separation).
+ *  5. **Damped 4-tap early-reflection room matrix (7.3–23.3 ms)**: band-limited
+ *     cross-polarized early reflections add tactile front-to-back depth and
+ *     3D hall envelopment.
+ *  6. **Calibrated makeup gain + look-ahead [PeakLimiter]**: matches bypassed LUFS
+ *     loudness so engaging Spatial Audio immediately expands the room without
+ *     any perceived volume drop or digital clipping.
  */
 @UnstableApi
 class SpatialAudioProcessor : BaseAudioProcessor() {
 
     @Volatile
     var enabled: Boolean = false
+
+    @Volatile
+    var speakerMode: Boolean = false
 
     private var sampleRate: Int = 0
     private var channelCount: Int = 0
@@ -47,12 +61,24 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     private var ildCoef = 0f
     private var reflLowCoef = 0f
     private var reflHighCoef = 0f
+    private var decHpCoef = 0f
+
+    // 2nd-order Pinna elevation peaking biquad coefficients (normalized by a0)
+    private var pinnaB0 = 1f
+    private var pinnaB1 = 0f
+    private var pinnaB2 = 0f
+    private var pinnaA1 = 0f
+    private var pinnaA2 = 0f
 
     // Crossover & filter states
     private var bassLpMid = 0f
     private var bassLpSide = 0f
     private var airLpMid = 0f
     private var airLpSide = 0f
+    private var decHpIn = 0f
+    private var decHpOut = 0f
+    private var pinnaZ1 = 0f
+    private var pinnaZ2 = 0f
     private var ildL1 = 0f
     private var ildL2 = 0f
     private var ildR1 = 0f
@@ -69,6 +95,20 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     private var delayRight = FloatArray(0)
     private var delaySize = 0
     private var writeIndex = 0
+
+    // 3-stage asymmetric Schroeder all-pass ring buffers (zero allocation during process)
+    private var ap1L = FloatArray(0)
+    private var ap2L = FloatArray(0)
+    private var ap3L = FloatArray(0)
+    private var ap1R = FloatArray(0)
+    private var ap2R = FloatArray(0)
+    private var ap3R = FloatArray(0)
+    private var apIdx1L = 0
+    private var apIdx2L = 0
+    private var apIdx3L = 0
+    private var apIdx1R = 0
+    private var apIdx2R = 0
+    private var apIdx3R = 0
 
     // Precomputed integer delay offsets (samples)
     private var itdSamples = 1
@@ -91,6 +131,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             delayRight = FloatArray(0)
             delaySize = 0
             writeIndex = 0
+            clearAllPassBuffers(reallocateZero = true)
             resetFilterState()
             return
         }
@@ -100,6 +141,8 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         ildCoef = onePoleCoef(ILD_SHADOW_HZ, sampleRate)
         reflLowCoef = onePoleCoef(REFL_LOWPASS_HZ, sampleRate)
         reflHighCoef = exp(-2.0 * PI * REFL_HIGHPASS_HZ / sampleRate).toFloat()
+        decHpCoef = exp(-2.0 * PI * DECORR_HIGHPASS_HZ / sampleRate).toFloat()
+        configurePinnaBiquad(sampleRate)
 
         itdSamples = msToSamples(ITD_MS, sampleRate)
         tap1Samples = msToSamples(TAP1_MS, sampleRate)
@@ -113,6 +156,14 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             delayRight = FloatArray(requiredSize)
         }
         delaySize = requiredSize
+
+        ap1L = ensureAllPassBuffer(ap1L, msToSamples(AP1_L_MS, sampleRate))
+        ap2L = ensureAllPassBuffer(ap2L, msToSamples(AP2_L_MS, sampleRate))
+        ap3L = ensureAllPassBuffer(ap3L, msToSamples(AP3_L_MS, sampleRate))
+        ap1R = ensureAllPassBuffer(ap1R, msToSamples(AP1_R_MS, sampleRate))
+        ap2R = ensureAllPassBuffer(ap2R, msToSamples(AP2_R_MS, sampleRate))
+        ap3R = ensureAllPassBuffer(ap3R, msToSamples(AP3_R_MS, sampleRate))
+
         onFlush()
     }
 
@@ -131,17 +182,29 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         var w = writeIndex
         val dL = delayLeft
         val dR = delayRight
+        val onSpeakers = speakerMode
 
         val cBass = bassCoef
         val cAir = airCoef
         val cIld = ildCoef
         val cReflLp = reflLowCoef
-        val cReflHp = reflHpPrevOutCoef()
+        val cReflHp = reflHighCoef
+        val cDecHp = decHpCoef
+
+        val pB0 = pinnaB0
+        val pB1 = pinnaB1
+        val pB2 = pinnaB2
+        val pA1 = pinnaA1
+        val pA2 = pinnaA2
 
         var sBassMid = bassLpMid
         var sBassSide = bassLpSide
         var sAirMid = airLpMid
         var sAirSide = airLpSide
+        var sDecHpIn = decHpIn
+        var sDecHpOut = decHpOut
+        var sPinnaZ1 = pinnaZ1
+        var sPinnaZ2 = pinnaZ2
         var sIldL1 = ildL1
         var sIldL2 = ildL2
         var sIldR1 = ildR1
@@ -152,6 +215,24 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         var sReflHpInR = reflHpPrevInR
         var sReflHpOutL = reflHpPrevOutL
         var sReflHpOutR = reflHpPrevOutR
+
+        val ap1LBuf = ap1L
+        val ap2LBuf = ap2L
+        val ap3LBuf = ap3L
+        val ap1RBuf = ap1R
+        val ap2RBuf = ap2R
+        val ap3RBuf = ap3R
+        var iAp1L = apIdx1L
+        var iAp2L = apIdx2L
+        var iAp3L = apIdx3L
+        var iAp1R = apIdx1R
+        var iAp2R = apIdx2R
+        var iAp3R = apIdx3R
+
+        val bodyWidth = if (onSpeakers) BODY_SIDE_WIDTH_SPEAKER else BODY_SIDE_WIDTH
+        val airWidth = if (onSpeakers) AIR_SIDE_WIDTH_SPEAKER else AIR_SIDE_WIDTH
+        val decGain = if (onSpeakers) ALLPASS_DECORR_GAIN_SPEAKER else ALLPASS_DECORR_GAIN
+        val crossfeedGain = if (onSpeakers) 0f else ITD_CROSSFEED_GAIN
 
         val oItd = itdSamples
         val oT1 = tap1Samples
@@ -183,25 +264,84 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             val bodySide = sAirSide
             val airSide = upperSide - sAirSide
 
-            // Tight, punchy bass anchor; locked center vocals; lifted 3D outer stage & air height
+            // Pinna elevation sculpting (~4.6 kHz height cue) applied cleanly to the
+            // spatial Side energy so overhead harmonics lift without harshing center vocals.
+            val sideShaped = sBassSide * BASS_SIDE_GAIN + bodySide * bodyWidth + airSide * airWidth
+            val pinnaSide = pB0 * sideShaped + sPinnaZ1
+            sPinnaZ1 = pB1 * sideShaped - pA1 * pinnaSide + sPinnaZ2
+            sPinnaZ2 = pB2 * sideShaped - pA2 * pinnaSide
+
+            // Tight, punchy bass anchor + unity center presence + elevated 3D outer stage
             val shapedMid = sBassMid * BASS_ANCHOR_GAIN + bodyMid * CENTER_BODY_GAIN + airMid * AIR_MID_GAIN
-            val shapedSide = sBassSide * BASS_SIDE_GAIN + bodySide * BODY_SIDE_WIDTH + airSide * AIR_SIDE_WIDTH
 
-            var spatialL = shapedMid + shapedSide
-            var spatialR = shapedMid - shapedSide
+            var spatialL = shapedMid + pinnaSide
+            var spatialR = shapedMid - pinnaSide
 
-            // 2. Anatomical HRTF ITD (~0.48ms) + 2-stage 1.5kHz head-shadow crossfeed
+            // 2. 3-stage asymmetric Schroeder All-Pass phase decorrelation (> 180 Hz)
+            // Uncorrelates left/right ambiance across frequency so sounds float outside
+            // the earpieces rather than snapping flat inside the head.
+            val hpSide = cDecHp * (sDecHpOut + side - sDecHpIn)
+            sDecHpIn = side
+            sDecHpOut = hpSide
+
+            var apOutL = ap1LBuf[iAp1L]
+            var apNext = hpSide - ALLPASS_FEEDBACK * apOutL
+            ap1LBuf[iAp1L] = apNext
+            var stageL = apOutL + ALLPASS_FEEDBACK * apNext
+            if (++iAp1L >= ap1LBuf.size) iAp1L = 0
+
+            apOutL = ap2LBuf[iAp2L]
+            apNext = stageL - ALLPASS_FEEDBACK * apOutL
+            ap2LBuf[iAp2L] = apNext
+            stageL = apOutL + ALLPASS_FEEDBACK * apNext
+            if (++iAp2L >= ap2LBuf.size) iAp2L = 0
+
+            apOutL = ap3LBuf[iAp3L]
+            apNext = stageL - ALLPASS_FEEDBACK * apOutL
+            ap3LBuf[iAp3L] = apNext
+            stageL = apOutL + ALLPASS_FEEDBACK * apNext
+            if (++iAp3L >= ap3LBuf.size) iAp3L = 0
+
+            var apOutR = ap1RBuf[iAp1R]
+            apNext = -hpSide - ALLPASS_FEEDBACK * apOutR
+            ap1RBuf[iAp1R] = apNext
+            var stageR = apOutR + ALLPASS_FEEDBACK * apNext
+            if (++iAp1R >= ap1RBuf.size) iAp1R = 0
+
+            apOutR = ap2RBuf[iAp2R]
+            apNext = stageR - ALLPASS_FEEDBACK * apOutR
+            ap2RBuf[iAp2R] = apNext
+            stageR = apOutR + ALLPASS_FEEDBACK * apNext
+            if (++iAp2R >= ap2RBuf.size) iAp2R = 0
+
+            apOutR = ap3RBuf[iAp3R]
+            apNext = stageR - ALLPASS_FEEDBACK * apOutR
+            ap3RBuf[iAp3R] = apNext
+            stageR = apOutR + ALLPASS_FEEDBACK * apNext
+            if (++iAp3R >= ap3RBuf.size) iAp3R = 0
+
+            spatialL += stageL * decGain
+            spatialR += stageR * decGain
+
+            // 3. Lateralized Anatomical HRTF ITD (~0.48ms) + 2-stage 850Hz head-shadow crossfeed
+            // Suppress 55% of center-mono (Mid) before feeding ITD so 1 kHz lead vocals stay
+            // comb-free & upfront while hard-panned instruments wrap naturally around the head.
             val itdIdx = wrapIndex(w - oItd, ringSize)
-            val rawItdR = dR[itdIdx]
-            val rawItdL = dL[itdIdx]
-            sIldL1 += cIld * (rawItdR - sIldL1)
+            val itdR = dR[itdIdx]
+            val itdL = dL[itdIdx]
+            val itdMidSuppress = (itdL + itdR) * 0.275f
+            val latItdR = itdR - itdMidSuppress
+            val latItdL = itdL - itdMidSuppress
+            sIldL1 += cIld * (latItdR - sIldL1)
             sIldL2 += cIld * (sIldL1 - sIldL2)
-            sIldR1 += cIld * (rawItdL - sIldR1)
+            sIldR1 += cIld * (latItdL - sIldR1)
             sIldR2 += cIld * (sIldR1 - sIldR2)
-            spatialL += sIldL2 * ITD_CROSSFEED_GAIN
-            spatialR += sIldR2 * ITD_CROSSFEED_GAIN
+            if (crossfeedGain > 0f) {
+                spatialL += sIldL2 * crossfeedGain
+                spatialR += sIldR2 * crossfeedGain
+            }
 
-            // 3. Asymmetric 4-tap early room reflections (band-limited 320Hz - 5.2kHz)
+            // 4. Asymmetric 4-tap early room reflections (band-limited 320Hz - 5.6kHz)
             val t1Idx = wrapIndex(w - oT1, ringSize)
             val t2Idx = wrapIndex(w - oT2, ringSize)
             val t3Idx = wrapIndex(w - oT3, ringSize)
@@ -211,7 +351,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             val rawReflL = dR[t1Idx] * REFL_W1 - dL[t2Idx] * REFL_W2 + dR[t3Idx] * REFL_W3 - dL[t4Idx] * REFL_W4
             val rawReflR = dL[t1Idx] * REFL_W1 - dR[t2Idx] * REFL_W2 + dL[t3Idx] * REFL_W3 - dR[t4Idx] * REFL_W4
 
-            // High-pass ~320Hz then Low-pass ~5.2kHz
+            // High-pass ~320Hz then Low-pass ~5.6kHz
             val hpL = cReflHp * (sReflHpOutL + rawReflL - sReflHpInL)
             sReflHpInL = rawReflL
             sReflHpOutL = hpL
@@ -238,6 +378,10 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         bassLpSide = sBassSide
         airLpMid = sAirMid
         airLpSide = sAirSide
+        decHpIn = sDecHpIn
+        decHpOut = sDecHpOut
+        pinnaZ1 = sPinnaZ1
+        pinnaZ2 = sPinnaZ2
         ildL1 = sIldL1
         ildL2 = sIldL2
         ildR1 = sIldR1
@@ -248,9 +392,59 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         reflHpPrevInR = sReflHpInR
         reflHpPrevOutL = sReflHpOutL
         reflHpPrevOutR = sReflHpOutR
+        apIdx1L = iAp1L
+        apIdx2L = iAp2L
+        apIdx3L = iAp3L
+        apIdx1R = iAp1R
+        apIdx2R = iAp2R
+        apIdx3R = iAp3R
     }
 
-    private fun reflHpPrevOutCoef(): Float = reflHighCoef
+    private fun configurePinnaBiquad(sr: Int) {
+        val omega = 2.0 * PI * PINNA_PEAK_HZ / sr
+        val aGain = 10.0.pow(PINNA_PEAK_DB / 40.0)
+        val alpha = sin(omega) / (2.0 * PINNA_PEAK_Q)
+        val cosW = cos(omega)
+        val b0 = 1.0 + alpha * aGain
+        val b1 = -2.0 * cosW
+        val b2 = 1.0 - alpha * aGain
+        val a0 = 1.0 + alpha / aGain
+        val a1 = -2.0 * cosW
+        val a2 = 1.0 - alpha / aGain
+        val invA0 = 1.0 / a0
+        pinnaB0 = (b0 * invA0).toFloat()
+        pinnaB1 = (b1 * invA0).toFloat()
+        pinnaB2 = (b2 * invA0).toFloat()
+        pinnaA1 = (a1 * invA0).toFloat()
+        pinnaA2 = (a2 * invA0).toFloat()
+    }
+
+    private fun ensureAllPassBuffer(existing: FloatArray, size: Int): FloatArray =
+        if (existing.size == size) existing else FloatArray(size)
+
+    private fun clearAllPassBuffers(reallocateZero: Boolean) {
+        if (reallocateZero) {
+            ap1L = FloatArray(0)
+            ap2L = FloatArray(0)
+            ap3L = FloatArray(0)
+            ap1R = FloatArray(0)
+            ap2R = FloatArray(0)
+            ap3R = FloatArray(0)
+        } else {
+            ap1L.fill(0f)
+            ap2L.fill(0f)
+            ap3L.fill(0f)
+            ap1R.fill(0f)
+            ap2R.fill(0f)
+            ap3R.fill(0f)
+        }
+        apIdx1L = 0
+        apIdx2L = 0
+        apIdx3L = 0
+        apIdx1R = 0
+        apIdx2R = 0
+        apIdx3R = 0
+    }
 
     private fun onePoleCoef(cutoffHz: Float, sr: Int): Float =
         (1.0 - exp(-2.0 * PI * cutoffHz / sr)).toFloat()
@@ -265,6 +459,10 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         bassLpSide = 0f
         airLpMid = 0f
         airLpSide = 0f
+        decHpIn = 0f
+        decHpOut = 0f
+        pinnaZ1 = 0f
+        pinnaZ2 = 0f
         ildL1 = 0f
         ildL2 = 0f
         ildR1 = 0f
@@ -309,6 +507,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         delayLeft.fill(0f)
         delayRight.fill(0f)
         writeIndex = 0
+        clearAllPassBuffers(reallocateZero = false)
         resetFilterState()
         limiter.reset()
     }
@@ -320,6 +519,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         writeIndex = 0
         channelCount = 0
         sampleRate = 0
+        clearAllPassBuffers(reallocateZero = true)
         resetFilterState()
         limiter.reset()
     }
@@ -375,9 +575,14 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
 
         const val BASS_CROSSOVER_HZ = 110f
         const val AIR_SHELF_HZ = 2_800f
-        const val ILD_SHADOW_HZ = 1_500f
+        const val ILD_SHADOW_HZ = 850f
         const val REFL_HIGHPASS_HZ = 320f
-        const val REFL_LOWPASS_HZ = 5_200f
+        const val REFL_LOWPASS_HZ = 5_600f
+        const val DECORR_HIGHPASS_HZ = 180f
+
+        const val PINNA_PEAK_HZ = 4_600.0
+        const val PINNA_PEAK_DB = 2.8
+        const val PINNA_PEAK_Q = 1.15
 
         const val ITD_MS = 0.48f
         const val TAP1_MS = 7.3f
@@ -385,20 +590,34 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         const val TAP3_MS = 17.9f
         const val TAP4_MS = 23.3f
 
-        const val BASS_ANCHOR_GAIN = 1.12f
-        const val BASS_SIDE_GAIN = 1.45f
-        const val CENTER_BODY_GAIN = 0.94f
-        const val AIR_MID_GAIN = 1.06f
-        const val BODY_SIDE_WIDTH = 2.05f
-        const val AIR_SIDE_WIDTH = 2.45f
+        // Asymmetric prime-millisecond Schroeder all-pass stage lengths
+        const val AP1_L_MS = 1.31f
+        const val AP2_L_MS = 2.83f
+        const val AP3_L_MS = 5.21f
+        const val AP1_R_MS = 1.67f
+        const val AP2_R_MS = 3.47f
+        const val AP3_R_MS = 6.07f
+        const val ALLPASS_FEEDBACK = 0.46f
+        const val ALLPASS_DECORR_GAIN = 0.36f
+        const val ALLPASS_DECORR_GAIN_SPEAKER = 0.24f
 
-        const val ITD_CROSSFEED_GAIN = 0.22f
-        const val REFL_MIX_GAIN = 0.16f
+        const val BASS_ANCHOR_GAIN = 1.18f
+        const val BASS_SIDE_GAIN = 1.50f
+        const val CENTER_BODY_GAIN = 1.03f
+        const val AIR_MID_GAIN = 1.10f
+        const val BODY_SIDE_WIDTH = 2.15f
+        const val AIR_SIDE_WIDTH = 2.60f
+        const val BODY_SIDE_WIDTH_SPEAKER = 2.30f
+        const val AIR_SIDE_WIDTH_SPEAKER = 2.65f
+
+        const val ITD_CROSSFEED_GAIN = 0.24f
+        const val REFL_MIX_GAIN = 0.20f
         const val REFL_W1 = 0.42f
         const val REFL_W2 = 0.28f
         const val REFL_W3 = 0.18f
         const val REFL_W4 = 0.12f
 
-        const val OUTPUT_GAIN = 0.82f
+        // Unity subjective loudness makeup so toggling Spatial expands the stage without dropping volume
+        const val OUTPUT_GAIN = 0.93f
     }
 }

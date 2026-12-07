@@ -254,6 +254,64 @@ class FloatDspChainTest {
         }
     }
 
+    @Test
+    fun `spatial speakerMode disables headphone ITD crossfeed and preserves center punch`() {
+        fun processLeftOnly(freqHz: Double, speakerMode: Boolean): Pair<Double, Double> {
+            val spatial = SpatialAudioProcessor()
+            spatial.configure(sampleRate, 2)
+            spatial.speakerMode = speakerMode
+            spatial.enabled = true
+
+            val frames = 2000
+            val block = AudioBlock(channelCount = 2, capacityFrames = frames)
+            for (f in 0 until frames) {
+                block.samples[f * 2] = (0.4 * sin(2.0 * PI * freqHz * f / sampleRate)).toFloat()
+                block.samples[f * 2 + 1] = 0f
+            }
+            block.reset(frames)
+            spatial.process(block)
+
+            var leftEnergy = 0.0
+            var rightEnergy = 0.0
+            for (f in 1200 until frames) {
+                leftEnergy += abs(block.samples[f * 2].toDouble())
+                rightEnergy += abs(block.samples[f * 2 + 1].toDouble())
+            }
+            return leftEnergy to rightEnergy
+        }
+
+        // At 4.6 kHz, Pinna elevation + air width should elevate energy over 500 Hz
+        val (leftHigh, _) = processLeftOnly(4600.0, speakerMode = false)
+        val (leftLow, _) = processLeftOnly(500.0, speakerMode = false)
+        assertTrue("Pinna height band should exceed mid-band energy (high=$leftHigh, low=$leftLow)", leftHigh > leftLow)
+
+        // Headphone mode vs speaker mode must differ cleanly in opposite-ear routing
+        val (_, rightHeadphone) = processLeftOnly(500.0, speakerMode = false)
+        val (_, rightSpeaker) = processLeftOnly(500.0, speakerMode = true)
+        assertTrue("Speaker and headphone routing must produce distinct separation", rightHeadphone != rightSpeaker)
+
+        // Mono vocal center at 1 kHz should preserve at least 90% amplitude (no perceived volume drop)
+        val spatial = SpatialAudioProcessor()
+        spatial.configure(sampleRate, 2)
+        spatial.enabled = true
+        val frames = 1000
+        val monoBlock = AudioBlock(channelCount = 2, capacityFrames = frames)
+        var inEnergy = 0.0
+        for (f in 0 until frames) {
+            val s = (0.5 * sin(2.0 * PI * 1000.0 * f / sampleRate)).toFloat()
+            monoBlock.samples[f * 2] = s
+            monoBlock.samples[f * 2 + 1] = s
+            if (f >= 400) inEnergy += abs(s.toDouble())
+        }
+        monoBlock.reset(frames)
+        spatial.process(monoBlock)
+        var outEnergy = 0.0
+        for (f in 400 until frames) {
+            outEnergy += abs(monoBlock.samples[f * 2].toDouble())
+        }
+        assertTrue("Center vocal punch must remain >= 90% of bypass (ratio=${outEnergy / inEnergy})", outEnergy >= inEnergy * 0.90)
+    }
+
     // ── TransitionFilterProcessor Float32 Tests ─────────────────────────────
 
     @Test

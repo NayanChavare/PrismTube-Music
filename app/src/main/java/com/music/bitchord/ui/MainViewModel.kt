@@ -1768,13 +1768,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         startSuggestPipeline()
         startTypeaheadMediaPipeline()
         loadHome()
-        // Explore waits for its tab (see [onExploreShown]): its category list
-        // and the dozen-odd artwork browses after it went out at launch with
-        // Home's own requests, to the same host, for a page not yet opened.
+        // Explore waits for its tab (see [onExploreShown]). Stagger secondary
+        // signed-in calls slightly behind Home so startup doesn't burst 7+ simultaneous
+        // innertube POST requests in the same millisecond.
         if (_signedIn.value) {
-            loadLibrary()
-            loadAccount()
-            loadPlaylists()
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(450L)
+                if (_signedIn.value) {
+                    loadLibrary()
+                    loadAccount()
+                    loadPlaylists()
+                }
+            }
         }
         // Resume or roll back an account switch that died mid-flight.
         recoverPendingAccountTransition()
@@ -1826,6 +1831,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // A leftover APK only means "Install Now" for the session that
             // downloaded it — see AppUpdateChecker.clearCache.
             AppUpdateChecker.clearCache(getApplication())
+            kotlinx.coroutines.delay(4_000L)
             AppUpdateChecker.check()
         }
     }
