@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.audiofx.AudioEffect
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import android.os.Bundle
 import android.os.Handler
@@ -613,6 +614,14 @@ class PlaybackService : MediaLibraryService() {
      */
     private var configuredFloatOutput = false
     private var outputReconfigureJob: Job? = null
+    private var pausedForCall = false
+    private var callResumeJob: Job? = null
+    private val audioModeListener: AudioManager.OnModeChangedListener? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            AudioManager.OnModeChangedListener { mode -> onAudioModeChanged(mode) }
+        } else {
+            null
+        }
 
     /**
      * One audio-processor set per player, because both carry per-sink state — a
@@ -947,6 +956,24 @@ class PlaybackService : MediaLibraryService() {
          * on the audio, which is what the media notification shows too.
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST ||
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE
+                ) {
+                    pausedForCall = false
+                    callResumeJob?.cancel()
+                }
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+                ) {
+                    flushSpatialProcessors()
+                }
+            } else if (isInCallAudioMode()) {
+                // Prevent auto-resume (or focus gain) from sounding through an active call path;
+                // hold paused until the mode settles back to MODE_NORMAL.
+                pausePlaybackForCall()
+                return
+            }
             // Something started the phone's own player while a receiver is the
             // speaker — an internal path, since the session player's door
             // already sends a listener's play to the receiver. The phone goes
@@ -1411,6 +1438,11 @@ class PlaybackService : MediaLibraryService() {
         // through, and again at every handoff.
         sparePlayer.audioSessionId = exoPlayer.audioSessionId
         audioManager?.registerAudioDeviceCallback(outputDeviceCallback, null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioModeListener?.let { listener ->
+                audioManager?.addOnModeChangedListener(mainExecutor, listener)
+            }
+        }
         applyOutputRoute()
 
         AppSettings.audioSessionId.value = exoPlayer.audioSessionId
@@ -5267,14 +5299,69 @@ class PlaybackService : MediaLibraryService() {
     private fun requestOutputReconfiguration(rebuild: Boolean = false) {
         outputReconfigureJob?.cancel()
         outputReconfigureJob = scope.launch {
+            // Coalesce bursty AudioDeviceCallback transitions (call SCO/headset attach-detach)
+            // so the sink doesn't thrash or tear down AudioTrack repeatedly mid-switch.
+            delay(OUTPUT_RECONFIG_DEBOUNCE_MS)
             // Replacing two renderers during a blend would cut one half of it.
             // Wait for the short transition to settle, then swap the engine.
             while (crossfade?.isTransitioning() == true) delay(50)
+            if (isInCallAudioMode()) {
+                applyOutputRoute()
+                return@launch
+            }
             val requestedFloat = shouldEnableFloatOutput()
             if (requestedFloat == configuredFloatOutput && !rebuild) {
                 applyOutputRoute()
             } else {
                 rebuildPlayersForOutput(requestedFloat)
+            }
+        }
+    }
+
+    private fun isCallAudioMode(mode: Int): Boolean =
+        mode == AudioManager.MODE_RINGTONE ||
+            mode == AudioManager.MODE_IN_CALL ||
+            mode == AudioManager.MODE_IN_COMMUNICATION
+
+    private fun isInCallAudioMode(): Boolean =
+        audioManager?.let { isCallAudioMode(it.mode) } == true
+
+    @Suppress("DEPRECATION")
+    private fun flushSpatialProcessors() {
+        spatialAudioProcessorA.flush()
+        spatialAudioProcessorB.flush()
+    }
+
+    private fun pausePlaybackForCall() {
+        if (speakers.active) return
+        callResumeJob?.cancel()
+        val active = player
+        val wasActive = pausedForCall ||
+            active?.playWhenReady == true ||
+            crossfade?.isTransitioning() == true
+        if (!wasActive) return
+        pausedForCall = true
+        crossfade?.onSkipRequested()
+        eachPlayer { it.playWhenReady = false }
+        flushSpatialProcessors()
+    }
+
+    private fun onAudioModeChanged(mode: Int) {
+        if (isCallAudioMode(mode)) {
+            pausePlaybackForCall()
+            return
+        }
+        if (mode == AudioManager.MODE_NORMAL && pausedForCall) {
+            callResumeJob?.cancel()
+            callResumeJob = scope.launch {
+                // Let the OS audio HAL and Bluetooth HFP->A2DP teardown settle before resuming,
+                // preventing 1-3s of AudioTrack underrun / sample-rate switching crackling.
+                delay(CALL_SETTLE_DELAY_MS)
+                if (!pausedForCall || isInCallAudioMode()) return@launch
+                pausedForCall = false
+                flushSpatialProcessors()
+                applyOutputRoute()
+                player?.play()
             }
         }
     }
@@ -5705,6 +5792,13 @@ class PlaybackService : MediaLibraryService() {
         closeAudioEffectSession()
         bluetoothTracker.stop()
         audioManager?.unregisterAudioDeviceCallback(outputDeviceCallback)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioModeListener?.let { listener ->
+                audioManager?.removeOnModeChangedListener(listener)
+            }
+        }
+        callResumeJob?.cancel()
+        callResumeJob = null
         player?.let {
             saveQueueSnapshot(it)
             savePlaybackState(it)
@@ -7507,7 +7601,10 @@ class PlaybackService : MediaLibraryService() {
          * failed source is released, so the discard needs a moment to land
          * before the same track is asked for again.
          */
+        /** Pause before retry / output reconfiguration / post-call HAL settle. */
         const val RECOVERY_DELAY_MS = 350L
+        const val OUTPUT_RECONFIG_DEBOUNCE_MS = 180L
+        const val CALL_SETTLE_DELAY_MS = 650L
 
         /** Avoid hammering the radio endpoint while an empty AutoPlay queue heals. */
         const val AUTOPLAY_EMPTY_REFRESH_DELAY_MS = 2_000L

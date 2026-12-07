@@ -45,6 +45,8 @@
     <string name="add_to_playlist">Zur Playlist hinzufügen</string>
     <string name="add_to_library">Zur Bibliothek hinzufügen</string>
     <string name="remove_from_library">Aus Bibliothek entfernen</string>
+    <string name="added_to_library">Zur Mediathek hinzugefügt</string>
+    <string name="removed_from_library">Aus Mediathek entfernt</string>
     <string name="download_all">Alle herunterladen</string>
     <string name="top_songs">Meistgehörte Songs</string>
     <string name="suggested">Vorschläge</string>

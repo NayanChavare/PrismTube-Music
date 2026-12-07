@@ -44,6 +44,8 @@
     <string name="add_to_playlist">Tambahkan ke playlist</string>
     <string name="add_to_library">Tambahkan ke perpustakaan</string>
     <string name="remove_from_library">Hapus dari perpustakaan</string>
+    <string name="added_to_library">Ditambahkan ke koleksi</string>
+    <string name="removed_from_library">Dihapus dari koleksi</string>
     <string name="download_all">Unduh semua</string>
     <string name="top_songs">Lagu teratas</string>
     <string name="suggested">Disarankan</string>

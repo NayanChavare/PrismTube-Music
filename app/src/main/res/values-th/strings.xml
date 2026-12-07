@@ -44,6 +44,8 @@
     <string name="add_to_playlist">เพิ่มลงเพลย์ลิสต์</string>
     <string name="add_to_library">เพิ่มลงคลังเพลง</string>
     <string name="remove_from_library">นำออกจากคลังเพลง</string>
+    <string name="added_to_library">เพิ่มลงในคลังแล้ว</string>
+    <string name="removed_from_library">ลบออกจากคลังแล้ว</string>
     <string name="download_all">ดาวน์โหลดทั้งหมด</string>
     <string name="top_songs">เพลงยอดนิยม</string>
     <string name="suggested">แนะนำ</string>

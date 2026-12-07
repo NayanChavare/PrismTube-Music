@@ -47,6 +47,8 @@
     <string name="add_to_playlist">Добавить в плейлист</string>
     <string name="add_to_library">Добавить в библиотеку</string>
     <string name="remove_from_library">Убрать из библиотеки</string>
+    <string name="added_to_library">Добавлено в медиатеку</string>
+    <string name="removed_from_library">Удалено из медиатеки</string>
     <string name="download_all">Загрузить всё</string>
     <string name="top_songs">Топ песен</string>
     <string name="suggested">Рекомендации</string>

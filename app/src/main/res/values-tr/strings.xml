@@ -45,6 +45,8 @@
     <string name="add_to_playlist">Çalma listesine ekle</string>
     <string name="add_to_library">Kitaplığa ekle</string>
     <string name="remove_from_library">Kitaplıktan kaldır</string>
+    <string name="added_to_library">Kitaplığa eklendi</string>
+    <string name="removed_from_library">Kitaplıktan kaldırıldı</string>
     <string name="download_all">Tümünü indir</string>
     <string name="top_songs">En çok dinlenen şarkılar</string>
     <string name="suggested">Önerilen</string>

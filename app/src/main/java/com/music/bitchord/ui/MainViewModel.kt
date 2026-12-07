@@ -676,11 +676,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ?: return@launch
             val target = !current.saved
             _releaseLibrary.value += (browseId to current.copy(saved = target))
-            if (YtMusicRepository.setSaved(current.playlistId, target).isSuccess) {
-                libraryStale = true
-            } else {
-                _releaseLibrary.value += (browseId to current)
-            }
+            YtMusicRepository.setSaved(current.playlistId, target)
+                .onSuccess {
+                    libraryStale = true
+                    _playlistNotices.tryEmit(
+                        text(if (target) R.string.added_to_library else R.string.removed_from_library),
+                    )
+                }
+                .onFailure { err ->
+                    _releaseLibrary.value += (browseId to current)
+                    _playlistNotices.tryEmit(err.friendly())
+                }
         }
     }
 
@@ -852,12 +858,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val target = !current.saved
         setSavedOnPage(browseId, target)
         viewModelScope.launch {
-            if (YtMusicRepository.setSaved(current.playlistId, target).isSuccess) {
-                // The Library tab's Albums/Playlists shelf is now out of date.
-                libraryStale = true
-            } else {
-                setSavedOnPage(browseId, current.saved)
-            }
+            YtMusicRepository.setSaved(current.playlistId, target)
+                .onSuccess {
+                    // The Library tab's Albums/Playlists shelf is now out of date.
+                    libraryStale = true
+                    _playlistNotices.tryEmit(
+                        text(if (target) R.string.added_to_library else R.string.removed_from_library),
+                    )
+                }
+                .onFailure { err ->
+                    setSavedOnPage(browseId, current.saved)
+                    _playlistNotices.tryEmit(err.friendly())
+                }
         }
     }
 
@@ -1759,7 +1771,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadPlaylists()
         if (!libraryStale) return
         libraryStale = false
-        if (_library.value is UiState.Success) refresh(Feed.LIBRARY)
+        when (_library.value) {
+            is UiState.Success -> refresh(Feed.LIBRARY)
+            is UiState.Error -> loadLibrary()
+            is UiState.Loading -> Unit
+        }
     }
 
     init {
@@ -3019,7 +3035,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 thumbnailUrl = thumbnailUrl ?: cachedEntry.page.thumbnailUrl,
             )
             _detailStack.value += immediatePage
-            if (DetailCache.isFresh(cachedEntry)) return
+            val needsLibraryRefresh = _signedIn.value &&
+                (resolved == BrowseType.ALBUM || resolved == BrowseType.PLAYLIST) &&
+                cachedEntry.page.library == null
+            if (DetailCache.isFresh(cachedEntry) && !needsLibraryRefresh) return
             launchRemoteDetailSync(
                 browseId = browseId,
                 initialTitle = title,

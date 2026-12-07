@@ -1562,20 +1562,23 @@ object InnertubeParser {
      * page, an auto-playlist, or a release YouTube marks unsaveable.
      */
     fun parseLibraryState(root: JsonElement): LibraryState? {
-        val buttons = collectRenderers(root, "musicResponsiveHeaderRenderer")
-            .firstOrNull()
-            .a("buttons")
-            .orEmpty()
+        val buttons = HEADER_RENDERERS.firstNotNullOfOrNull { key ->
+            collectRenderers(root, key).firstOrNull()?.a("buttons")
+        }.orEmpty()
         val save = buttons.firstNotNullOfOrNull { it.o("toggleButtonRenderer")?.takeIf { b -> b.isSaveToggle } }
             ?: return null
         if (save.s("isDisabled") == "true") return null
         // A play button states the release as a playlist, which is the one
-        // thing on the page that names what saving would act on.
+        // thing on the page that names what saving would act on; fall back to
+        // the toggle's own likeEndpoint target if the play button omits it.
         val play = buttons.firstNotNullOfOrNull { it.o("musicPlayButtonRenderer").o("playNavigationEndpoint") }
+        val playlistId = play.o("watchPlaylistEndpoint").s("playlistId")
+            ?: play.o("watchEndpoint").s("playlistId")
+            ?: save.o("defaultServiceEndpoint").o("likeEndpoint").o("target").s("playlistId")
+            ?: save.o("toggledServiceEndpoint").o("likeEndpoint").o("target").s("playlistId")
+            ?: return null
         return LibraryState(
-            playlistId = play.o("watchPlaylistEndpoint").s("playlistId")
-                ?: play.o("watchEndpoint").s("playlistId")
-                ?: return null,
+            playlistId = playlistId,
             // The toggle carries the answer directly, rather than the
             // which-icon-leads reading a menu toggle needs: a button that is
             // *shown* toggled is one whose release is already saved.
@@ -1588,12 +1591,15 @@ object InnertubeParser {
      * description's expander, told by its icons for the same reason
      * [isLibraryToggle] is: the label is localised, the icon type never is.
      *
-     * Bookmarks, not the `LIBRARY_*` icons a track's menu uses — YouTube draws
-     * the two actions differently even though they land in the same library.
+     * Accepts both bookmark and library-add icons in case YouTube serves either.
      */
     private val JsonElement?.isSaveToggle: Boolean
-        get() = o("defaultIcon").s("iconType") == "BOOKMARK_BORDER" ||
-            o("toggledIcon").s("iconType") == "BOOKMARK"
+        get() {
+            val def = o("defaultIcon").s("iconType")
+            val tog = o("toggledIcon").s("iconType")
+            return def == "BOOKMARK_BORDER" || tog == "BOOKMARK" ||
+                def in LIBRARY_ICONS || tog in LIBRARY_ICONS
+        }
 
     /**
      * Whether a playlist page is one the account *made*, rather than one it

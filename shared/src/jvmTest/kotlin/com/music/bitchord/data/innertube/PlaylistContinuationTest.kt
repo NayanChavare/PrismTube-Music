@@ -37,4 +37,25 @@ class PlaylistContinuationTest {
         assertEquals(listOf("SET1", "SET2"), page.songs.map { it.setVideoId })
         assertEquals("PAGE3", page.continuation)
     }
+
+    @Test
+    fun `parseLibraryState reads bookmark toggle and library_add likeEndpoint fallback`() {
+        val detailHeader = Json.parseToJsonElement(
+            """
+            { "header": { "musicDetailHeaderRenderer": {
+              "buttons": [
+                { "toggleButtonRenderer": {
+                  "isToggled": false,
+                  "defaultIcon": { "iconType": "LIBRARY_ADD" },
+                  "toggledIcon": { "iconType": "LIBRARY_SAVED" },
+                  "defaultServiceEndpoint": { "likeEndpoint": { "target": { "playlistId": "OLAK5uy_fallback123" } } }
+                } }
+              ]
+            } } }
+            """,
+        )
+        val state = assertNotNull(InnertubeParser.parseLibraryState(detailHeader))
+        assertEquals("OLAK5uy_fallback123", state.playlistId)
+        assertEquals(false, state.saved)
+    }
 }

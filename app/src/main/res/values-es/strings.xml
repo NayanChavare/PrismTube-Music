@@ -46,6 +46,8 @@
     <string name="add_to_playlist">Añadir a la lista</string>
     <string name="add_to_library">Añadir a la biblioteca</string>
     <string name="remove_from_library">Quitar de la biblioteca</string>
+    <string name="added_to_library">Añadido a la biblioteca</string>
+    <string name="removed_from_library">Quitado de la biblioteca</string>
     <string name="download_all">Descargar todo</string>
     <string name="top_songs">Canciones principales</string>
     <string name="suggested">Sugerencias</string>
