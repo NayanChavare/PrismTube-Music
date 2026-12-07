@@ -261,7 +261,9 @@ internal fun AndroidCanvasArtworkPlayer(
     val gate = remember { ResumeGate() }
 
     val owned = if (nowPlaying) rememberNowPlayingDecoder(context, teardown) else null
-    val player = if (nowPlaying) owned?.player ?: return else remember { newCanvasDecoder(context) }
+    val player = if (nowPlaying) owned?.player ?: return else remember {
+        newCanvasDecoder(context, maxVideoSizePx = CARD_CANVAS_MAX_PX)
+    }
 
     fun confirmTextureFrame(surface: SurfaceTexture): Boolean {
         if (owned?.closed == true) return false
@@ -376,12 +378,11 @@ internal fun AndroidCanvasArtworkPlayer(
     // looked at, not of one left open behind a locked screen.
     //
     // Held inside this component rather than asked of each caller, so no call
-    // site can forget it. The player now runs continuously in the foreground
-    // regardless of playback state, so coming back from background always has
-    // a surface ready and `onRenderedFirstFrame()` fires naturally.
+    // site can forget it. Playback follows [isPlaying] as well as foreground
+    // and transition state so pausing a track stops decoding video frames.
     val foreground = rememberIsForeground()
-    LaunchedEffect(foreground, pausedForTransition) {
-        val play = foreground && !pausedForTransition
+    LaunchedEffect(isPlaying, foreground, pausedForTransition) {
+        val play = isPlaying && foreground && !pausedForTransition
         val afterTransition = gate.heldForTransition
         gate.heldForTransition = pausedForTransition
         // Held a moment longer on the way out of a transition, if asked: the
@@ -462,11 +463,11 @@ internal fun AndroidCanvasArtworkPlayer(
     // while the clip holds still, whose next frame would be this one again.
     LaunchedEffect(
         rendered, refreshFrameEveryMs, frameCapturePx, clipAspect, contentMode, alignPortraitTop,
-        isPlaying, pausedForTransition,
+        isPlaying, foreground, pausedForTransition,
     ) {
         val interval = refreshFrameEveryMs ?: return@LaunchedEffect
         if (frameCapturePx <= 0) return@LaunchedEffect
-        if (!rendered || !isPlaying || pausedForTransition) return@LaunchedEffect
+        if (!rendered || !isPlaying || !foreground || pausedForTransition) return@LaunchedEffect
         while (isActive) {
             delay(interval)
             val view = textureView ?: continue
@@ -976,8 +977,10 @@ internal fun mimeTypeOf(url: String): String? {
     }
 }
 
+private const val CARD_CANVAS_MAX_PX = 720
+
 /** Shared by the displayed clip and the AutoMix standby; silent and no audio focus. */
-internal fun newCanvasDecoder(context: Context): ExoPlayer {
+internal fun newCanvasDecoder(context: Context, maxVideoSizePx: Int? = null): ExoPlayer {
     val player = ExoPlayer.Builder(context)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(CanvasCache.dataSourceFactory(OkHttpDataSource.Factory(Http.client))),
@@ -988,7 +991,10 @@ internal fun newCanvasDecoder(context: Context): ExoPlayer {
         player.repeatMode = Player.REPEAT_MODE_ONE
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
-            .apply { CanvasPlaybackLimits.maxFrameRate?.let(::setMaxVideoFrameRate) }
+            .apply {
+                CanvasPlaybackLimits.maxFrameRate?.let(::setMaxVideoFrameRate)
+                maxVideoSizePx?.let { setMaxVideoSize(it, it) }
+            }
             .build()
         return player
     } catch (e: Exception) {

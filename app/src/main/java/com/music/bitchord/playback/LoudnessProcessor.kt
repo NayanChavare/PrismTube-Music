@@ -164,6 +164,28 @@ class LoudnessProcessor {
         }
 
         val samples = block.samples
+        val totalSamples = frames * channels
+        // Fast steady-state path: gain and trim have settled, no upstream EQ/Spatial overs are held,
+        // limiter has recovered, and combined attenuation guarantees peaks stay well under LIMIT.
+        if (!holdLimiter &&
+            abs(targetGain - currentGain) < SETTLED &&
+            abs(targetTrim - currentTrim) < SETTLED &&
+            reduction >= PARK_REDUCTION
+        ) {
+            val settledScale = targetGain * targetTrim
+            if (settledScale <= STEADY_SAFE_SCALE) {
+                currentGain = targetGain
+                currentTrim = targetTrim
+                reduction = 1f
+                if (settledScale != 1f) {
+                    for (i in 0 until totalSamples) {
+                        samples[i] *= settledScale
+                    }
+                }
+                return
+            }
+        }
+
         var gain = currentGain
         var trim = currentTrim
         var gr = reduction
@@ -211,7 +233,29 @@ class LoudnessProcessor {
 
         private const val SETTLED = 1e-4f
 
+        /** Headroom ceiling leaving margin for inter-sample / codec overshoots without per-sample limiting. */
+        private const val STEADY_SAFE_SCALE = 0.85f
+
         /** Little enough reduction left (about 0.25 dB) to drop it outright when parking. */
         private const val PARK_REDUCTION = 0.97f
+    }
+
+    fun isBypassed(holdLimiter: Boolean = false): Boolean {
+        if (holdLimiter) return false
+        val targetGain = targetGain()
+        val targetTrim = trimTarget
+        if (targetGain != 1f || targetTrim < 1f) return false
+        if (snap) {
+            currentGain = 1f
+            currentTrim = 1f
+            snap = false
+        }
+        if (abs(currentGain - 1f) < SETTLED && currentTrim >= 1f - SETTLED && reduction >= PARK_REDUCTION) {
+            currentGain = 1f
+            currentTrim = 1f
+            reduction = 1f
+            return true
+        }
+        return false
     }
 }

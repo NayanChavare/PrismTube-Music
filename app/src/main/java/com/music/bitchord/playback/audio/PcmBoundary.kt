@@ -52,12 +52,15 @@ object PcmBoundary {
         }
 
         val totalSamples = framesToRead * channelCount
-        var dstIdx = 0
+        val samples = destinationBlock.samples
         when (encoding) {
             PcmEncoding.PCM_16BIT -> {
                 val inv = 1.0f / 32768.0f
+                val scratch = shortScratchFor(totalSamples)
+                inputBuffer.asShortBuffer().get(scratch, 0, totalSamples)
+                inputBuffer.position(inputBuffer.position() + totalSamples * 2)
                 for (i in 0 until totalSamples) {
-                    destinationBlock.samples[dstIdx++] = inputBuffer.getShort().toFloat() * inv
+                    samples[i] = scratch[i].toFloat() * inv
                 }
             }
             PcmEncoding.PCM_24BIT_PACKED -> {
@@ -67,18 +70,20 @@ object PcmBoundary {
                     val b1 = inputBuffer.get().toInt() and 0xFF
                     val b2 = inputBuffer.get().toInt() // sign-extended
                     val sample24 = (b2 shl 16) or (b1 shl 8) or b0
-                    destinationBlock.samples[dstIdx++] = sample24.toFloat() * inv
+                    samples[i] = sample24.toFloat() * inv
                 }
             }
             PcmEncoding.PCM_32BIT -> {
                 val inv = 1.0 / 2147483648.0
                 for (i in 0 until totalSamples) {
-                    destinationBlock.samples[dstIdx++] = (inputBuffer.getInt().toDouble() * inv).toFloat()
+                    samples[i] = (inputBuffer.getInt().toDouble() * inv).toFloat()
                 }
             }
             PcmEncoding.PCM_FLOAT -> {
+                inputBuffer.asFloatBuffer().get(samples, 0, totalSamples)
+                inputBuffer.position(inputBuffer.position() + totalSamples * 4)
                 for (i in 0 until totalSamples) {
-                    destinationBlock.samples[dstIdx++] = sanitizeFloat(inputBuffer.getFloat())
+                    samples[i] = sanitizeFloat(samples[i])
                 }
             }
         }
@@ -122,30 +127,42 @@ object PcmBoundary {
         val framesToWrite = minOf(requestedFrames, availableOutputFrames)
         if (framesToWrite <= 0) return 0
 
-        var srcIdx = startFrame * channelCount
+        val srcStart = startFrame * channelCount
         val totalSamples = framesToWrite * channelCount
+        val samples = sourceBlock.samples
         when (encoding) {
             PcmEncoding.PCM_16BIT -> {
-                for (i in 0 until totalSamples) {
-                    outputBuffer.putShort(clamp16FromFloat(sourceBlock.samples[srcIdx++], dither))
+                val scratch = shortScratchFor(totalSamples)
+                if (!dither) {
+                    for (i in 0 until totalSamples) {
+                        scratch[i] = clamp16NoDither(samples[srcStart + i])
+                    }
+                } else {
+                    for (i in 0 until totalSamples) {
+                        scratch[i] = clamp16FromFloat(samples[srcStart + i], dither = true)
+                    }
                 }
+                outputBuffer.asShortBuffer().put(scratch, 0, totalSamples)
+                outputBuffer.position(outputBuffer.position() + totalSamples * 2)
             }
             PcmEncoding.PCM_24BIT_PACKED -> {
+                var srcIdx = srcStart
                 for (i in 0 until totalSamples) {
-                    val sample24 = clamp24FromFloat(sourceBlock.samples[srcIdx++])
+                    val sample24 = clamp24FromFloat(samples[srcIdx++])
                     outputBuffer.put((sample24 and 0xFF).toByte())
                     outputBuffer.put(((sample24 ushr 8) and 0xFF).toByte())
                     outputBuffer.put(((sample24 ushr 16) and 0xFF).toByte())
                 }
             }
             PcmEncoding.PCM_32BIT -> {
+                var srcIdx = srcStart
                 for (i in 0 until totalSamples) {
-                    outputBuffer.putInt(clamp32FromFloat(sourceBlock.samples[srcIdx++]))
+                    outputBuffer.putInt(clamp32FromFloat(samples[srcIdx++]))
                 }
             }
             PcmEncoding.PCM_FLOAT -> {
                 for (i in 0 until totalSamples) {
-                    outputBuffer.putFloat(sanitizeFloat(sourceBlock.samples[srcIdx++]))
+                    outputBuffer.putFloat(sanitizeFloat(samples[srcStart + i]))
                 }
             }
         }
@@ -153,13 +170,57 @@ object PcmBoundary {
         return framesToWrite
     }
 
+    private val shortScratch = ThreadLocal<ShortArray>()
+
+    private fun shortScratchFor(needed: Int): ShortArray {
+        val current = shortScratch.get()
+        if (current != null && current.size >= needed) return current
+        return ShortArray(needed).also { shortScratch.set(it) }
+    }
+
+    private fun clamp16NoDither(f: Float): Short {
+        if (f == 0f) return 0
+        val scaled = f * 32768.0f
+        if (scaled > -32768.0f && scaled < 32767.0f) {
+            return ((scaled.toDouble() + 32768.5).toInt() - 32768).toShort()
+        }
+        return when {
+            scaled <= -32768.0f -> Short.MIN_VALUE
+            scaled >= 32767.0f -> Short.MAX_VALUE
+            else -> 0
+        }
+    }
+
+    /**
+     * Clamps and quantizes a normalized Float32 sample to a signed 16-bit Short.
+     */
+    fun clamp16FromFloat(f: Float, dither: Boolean = false): Short {
+        if (!dither) return clamp16NoDither(f)
+        if (f.isNaN()) return 0
+        // Digital silence stays digital silence; dither is only for signals
+        // that actually carry sub-LSB precision.
+        if (f == 0f) return 0
+        val exact = f * 32768.0f
+        val onGrid = exact == kotlin.math.floor(exact)
+        val jitter = if (!onGrid) {
+            val rng = java.util.concurrent.ThreadLocalRandom.current()
+            rng.nextFloat() - rng.nextFloat()
+        } else {
+            0f
+        }
+        val scaled = exact + jitter
+        if (scaled <= -32768.0f) return Short.MIN_VALUE
+        if (scaled >= 32767.0f) return Short.MAX_VALUE
+        return ((scaled.toDouble() + 32768.5).toInt() - 32768).toShort()
+    }
+
     /**
      * Clamps and quantizes a normalized Float32 sample to a signed 16-bit Short.
      */
     fun clamp16FromFloat(
         f: Float,
-        dither: Boolean = false,
-        noise: () -> Float = { java.util.concurrent.ThreadLocalRandom.current().nextFloat() },
+        dither: Boolean,
+        noise: () -> Float,
     ): Short {
         if (f.isNaN()) return 0
         // Digital silence stays digital silence; dither is only for signals

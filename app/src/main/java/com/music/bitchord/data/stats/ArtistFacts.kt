@@ -88,7 +88,14 @@ object ArtistFacts {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val saveRequests = Channel<Unit>(Channel.CONFLATED)
+
     private var dirty = false
+
+    private fun markDirty() {
+        dirty = true
+        saveRequests.trySend(Unit)
+    }
 
     /**
      * Bumped whenever a lookup lands.
@@ -107,12 +114,10 @@ object ArtistFacts {
             load()
             worker()
         }
-        // Writes are on a timer rather than one per answer. The cache holds
-        // every artist ever played, so rewriting it after each lookup meant a
-        // few hundred kilobytes per artist during a backfill — for a file that
-        // is only read once, at launch.
+        // Writes are coalesced on a timer only after artist facts actually change,
+        // avoiding periodic wakeups when the cache is clean.
         scope.launch {
-            while (true) {
+            for (ignored in saveRequests) {
                 delay(SAVE_INTERVAL_MS)
                 save()
             }
@@ -225,7 +230,7 @@ object ArtistFacts {
                 ?: entry.browseId,
             cardAt = System.currentTimeMillis(),
         )
-        dirty = true
+        markDirty()
     }
 
     private fun fetchGenres(name: String) {
@@ -253,7 +258,7 @@ object ArtistFacts {
 
         val entry = known[key(name)] ?: StoredArtist(key = key(name))
         known[key(name)] = entry.copy(genres = genres, genresAt = System.currentTimeMillis())
-        dirty = true
+        markDirty()
     }
 
     /**

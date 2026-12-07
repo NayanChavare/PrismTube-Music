@@ -868,6 +868,7 @@ class PlaybackService : MediaLibraryService() {
     private var serviceLyrics: List<LyricLine>? = null
     private var lastPublishedSubtitle: String? = null
     private var lyricsTickerJob: Job? = null
+    private var progressReportJob: Job? = null
 
     /**
      * Everything the service books against the player it is currently on.
@@ -926,8 +927,11 @@ class PlaybackService : MediaLibraryService() {
 
             if (isPlaying) {
                 startLyricsTicker()
+                startProgressReporter()
             } else {
                 stopLyricsTicker()
+                sampleProgress(exoPlayer)
+                stopProgressReporter()
             }
         }
 
@@ -1019,7 +1023,12 @@ class PlaybackService : MediaLibraryService() {
             autoplaySeed = null
             loadAutoplayForCurrentTrack()
             loadLyricsForCurrentTrack()
-            if (exoPlayer.isPlaying) startLyricsTicker()
+            if (exoPlayer.isPlaying) {
+                startLyricsTicker()
+                startProgressReporter()
+            } else {
+                stopProgressReporter()
+            }
             refreshCustomLayouts()
         }
 
@@ -1422,7 +1431,7 @@ class PlaybackService : MediaLibraryService() {
         // against the track the bitrate is looked up for.
         exoPlayer.addAnalyticsListener(formatListener)
 
-        reportProgress()
+        if (exoPlayer.isPlaying) startProgressReporter()
 
         val controller = createCrossfadeController()
         crossfade = controller
@@ -3590,7 +3599,12 @@ class PlaybackService : MediaLibraryService() {
         // The second look belongs to the track it was started for; the
         publishWidgetState()
         loadLyricsForCurrentTrack()
-        if (exoPlayer.isPlaying) startLyricsTicker()
+        if (exoPlayer.isPlaying) {
+            startLyricsTicker()
+            startProgressReporter()
+        } else {
+            stopProgressReporter()
+        }
     }
 
     /**
@@ -4802,29 +4816,39 @@ class PlaybackService : MediaLibraryService() {
      * entry with no watchtime behind it barely registers as a listen, so the
      * sampling has to come from here.
      */
-    private fun reportProgress() {
-        scope.launch {
+    private fun sampleProgress(player: ExoPlayer) {
+        lastPositionSeconds = player.currentPosition / 1000
+        player.currentMediaItem?.mediaId?.let {
+            PlaybackTracker.onProgress(it, lastPositionSeconds)
+        }
+        // Only two primitive preference values. Queue JSON is
+        // written from onTimelineChanged, never from this loop.
+        savePlaybackState(player)
+        // The renderer can settle on its format a moment after the
+        // track change, which no callback of ours follows up on.
+        publishNerdStats()
+    }
+
+    private fun startProgressReporter() {
+        if (progressReportJob?.isActive == true) return
+        progressReportJob = scope.launch {
             while (isActive) {
                 // Re-read every tick rather than captured once: the session
                 // moves between two players, and a sampler pinned to the one
                 // that happened to be first would go on reporting a player that
                 // has been silent since the last crossfade.
                 val player = this@PlaybackService.player
-                if (player != null && player.isPlaying) {
-                    lastPositionSeconds = player.currentPosition / 1000
-                    player.currentMediaItem?.mediaId?.let {
-                        PlaybackTracker.onProgress(it, lastPositionSeconds)
-                    }
-                    // Only two primitive preference values. Queue JSON is
-                    // written from onTimelineChanged, never from this loop.
-                    savePlaybackState(player)
-                    // The renderer can settle on its format a moment after the
-                    // track change, which no callback of ours follows up on.
-                    publishNerdStats()
-                }
+                if (player == null || !player.isPlaying) break
+                sampleProgress(player)
                 delay(PROGRESS_SAMPLE_MS)
             }
+            progressReportJob = null
         }
+    }
+
+    private fun stopProgressReporter() {
+        progressReportJob?.cancel()
+        progressReportJob = null
     }
 
     /**
@@ -5685,6 +5709,7 @@ class PlaybackService : MediaLibraryService() {
         publishWidgetState(playing = false)
         lyricsTickerJob?.cancel()
         lyricsTickerJob = null
+        stopProgressReporter()
         serviceLyricsJob?.cancel()
         serviceLyricsJob = null
         serviceLyrics = null
@@ -5758,24 +5783,31 @@ class PlaybackService : MediaLibraryService() {
                 serviceLyrics = lines
                 if (player?.isPlaying == true) {
                     updateLyricSubtitle()
+                    startLyricsTicker()
                 }
             }
         }
     }
 
     private fun startLyricsTicker() {
+        if (!AppSettings.syncedLyrics.value || serviceLyrics.isNullOrEmpty()) {
+            stopLyricsTicker()
+            return
+        }
         if (lyricsTickerJob?.isActive == true) return
         lyricsTickerJob = scope.launch(Dispatchers.Main) {
-            while (isActive) {
+            while (isActive && AppSettings.syncedLyrics.value && !serviceLyrics.isNullOrEmpty()) {
                 updateLyricSubtitle()
                 delay(500L)
             }
+            lyricsTickerJob = null
         }
     }
 
     private fun stopLyricsTicker() {
         lyricsTickerJob?.cancel()
         lyricsTickerJob = null
+        stopProgressReporter()
         updateLyricSubtitle()
     }
 

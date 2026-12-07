@@ -308,11 +308,35 @@ class PrecisionAudioSink(
             timestampedInputTimeUs = presentationTimeUs
             framesEmittedForInput = 0L
         }
+        val sameEncodingBypass = inEncoding == outEncoding && dspChain.isBypassed()
         while (inputBuffer.remaining() >= bytesPerFrame) {
             val availableFrames = inputBuffer.remaining() / bytesPerFrame
             if (availableFrames <= 0) break
 
             val framesToRead = minOf(availableFrames, audioBlock.capacityFrames)
+            if (sameEncodingBypass) {
+                val blockTimeUs = advanceTimestamp(presentationTimeUs, framesEmittedForInput)
+                val blockAccessUnits = if (framesEmittedForInput == 0L) encodedAccessUnitCount else 0
+                val chunkBytes = framesToRead * bytesPerFrame
+                outputByteBuffer.clear()
+                val savedLimit = inputBuffer.limit()
+                inputBuffer.limit(inputBuffer.position() + chunkBytes)
+                outputByteBuffer.put(inputBuffer)
+                inputBuffer.limit(savedLimit)
+                outputByteBuffer.flip()
+                if (blockTimeUs != C.TIME_UNSET && configuredSampleRate > 0) {
+                    processedEndUs = blockTimeUs + Util.sampleCountToDurationUs(framesToRead.toLong(), configuredSampleRate)
+                }
+                pendingPresentationTimeUs = blockTimeUs
+                pendingAccessUnitCount = blockAccessUnits
+                framesEmittedForInput += framesToRead
+                val consumed = delegate.handleBuffer(outputByteBuffer, pendingPresentationTimeUs, blockAccessUnits)
+                if (!consumed || outputByteBuffer.hasRemaining()) {
+                    return false
+                }
+                continue
+            }
+
             val decodedFrames = PcmBoundary.decode(
                 inputBuffer = inputBuffer,
                 encoding = inEncoding,

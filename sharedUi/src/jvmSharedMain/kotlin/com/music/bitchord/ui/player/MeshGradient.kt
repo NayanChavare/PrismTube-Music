@@ -38,6 +38,7 @@ import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.graphics.toImageBitmap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.ui.rememberIsForeground
 import com.music.bitchord.ui.graphics.ColorUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
@@ -125,6 +126,7 @@ fun MeshGradientBackground(
     paused: Boolean = false,
 ) {
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val foreground = rememberIsForeground()
 
     val tuned = palette.tunedSlots()
 
@@ -139,10 +141,10 @@ fun MeshGradientBackground(
     // Read in the draw lambda, not here: an Animatable read during draw
     // invalidates only the drawing, leaving composition out of the loop.
     val phase = remember { Animatable(0f) }
-    LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused) {
+    LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused, foreground) {
         when {
             !animated || reduceAnimation -> phase.snapTo(0f)
-            paused -> Unit
+            paused || !foreground -> Unit
             // A full turn at a time, restarted rather than looped with an
             // infinite spec: the blobs' speeds are irrational multiples of each
             // other, so the pattern never repeats, and a linear phase keeps the
@@ -286,6 +288,7 @@ fun cyclingMeshPalette(
     running: Boolean = true,
 ): MeshPalette {
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val foreground = rememberIsForeground()
     var step by remember { mutableIntStateOf(0) }
     LaunchedEffect(reduceAnimation, stepMillis, running) {
         if (reduceAnimation || !running) return@LaunchedEffect

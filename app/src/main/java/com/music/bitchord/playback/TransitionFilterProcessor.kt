@@ -123,6 +123,12 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
         get() = targetLowPassHz < OPEN_HZ || targetHighPassHz > OFF_HZ ||
             currentLowPassHz < OPEN_HZ - SETTLED_HZ || currentHighPassHz > OFF_HZ + SETTLED_HZ
 
+    fun isBypassed(): Boolean {
+        if (echoEngaged || isFiltering) return false
+        clearStateIfNeeded()
+        return true
+    }
+
     /**
      * Engages the echo out, or moves it: [delaySeconds] between repeats, [send]
      * how much of the signal is fed into the delay, [dry] how much of it is

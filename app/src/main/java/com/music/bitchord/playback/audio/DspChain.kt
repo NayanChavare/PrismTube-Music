@@ -54,6 +54,12 @@ class DspChain(
         loudness.onStreamBoundary()
     }
 
+    /** True when all DSP stages are settled at unity pass-through and no limiter is held. */
+    fun isBypassed(): Boolean {
+        if (spatial.enabled || !equalizer.isBypassed() || !transition.isBypassed()) return false
+        return loudness.isBypassed(holdLimiter = false)
+    }
+
     override fun process(block: AudioBlock) {
         if (block.frameCount == 0) return
 

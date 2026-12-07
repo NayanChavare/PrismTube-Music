@@ -164,6 +164,7 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.DownloadedBadge
 import com.music.bitchord.ui.components.ExplicitSongTitle
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
+import com.music.bitchord.ui.components.LocalPlayingBarsMotion
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.NUMBERED_ROW_DIVIDER_INSET
@@ -1018,6 +1019,7 @@ private fun ReleaseHeader(
                     CanvasArtworkPlayer(
                         canvas = clip,
                         isPlaying = true,
+                        pausedForTransition = !LocalPlayingBarsMotion.current,
                         bottomFade = FULL_BLEED_FADE_FRACTION,
                         onCoverChanged = { canvasCover = it },
                         modifier = Modifier.matchParentSize(),
@@ -1058,6 +1060,7 @@ private fun ReleaseHeader(
                 CanvasArtworkPlayer(
                     canvas = clip,
                     isPlaying = true,
+                    pausedForTransition = !LocalPlayingBarsMotion.current,
                     modifier = Modifier.matchParentSize(),
                 )
             }
@@ -1540,6 +1543,7 @@ private fun PageBackground(
                 CanvasArtworkPlayer(
                     canvas = clip,
                     isPlaying = true,
+                    pausedForTransition = !LocalPlayingBarsMotion.current,
                     modifier = Modifier.matchParentSize(),
                 )
             }

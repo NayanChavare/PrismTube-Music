@@ -122,6 +122,11 @@ class EqualizerProcessor : BaseAudioProcessor() {
     val isEnabled: Boolean
         get() = target !== Tuning.OFF
 
+    fun isBypassed(): Boolean {
+        val tuning = target
+        return isFlat(tuning) && isSettled(tuning)
+    }
+
     /**
      * Configures the Float32 DSP engine for [sampleRate] and [channelCount].
      */
