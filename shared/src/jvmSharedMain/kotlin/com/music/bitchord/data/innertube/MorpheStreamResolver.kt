@@ -45,6 +45,7 @@ import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import java.io.IOException
+import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.Locale
@@ -60,6 +61,7 @@ import java.util.concurrent.ConcurrentHashMap
 object MorpheStreamResolver {
 
     private const val TAG = "MorpheSpoof"
+    private val CIPHER_URL_PARAM_REGEX = Regex("""(?:^|&)url=([^&]+)""")
     private const val YOUTUBE_API = "https://youtubei.googleapis.com/youtubei/v1"
     private const val YOUTUBE_ORIGIN = "https://www.youtube.com"
     private const val MOBILE_YOUTUBE_ORIGIN = "https://m.youtube.com"
@@ -131,6 +133,7 @@ object MorpheStreamResolver {
         val xtags: String?,
         val targetDurationSec: Int = 0,
         val maxDvrDurationSec: Int = 0,
+        val rawSignatureCipher: String? = null,
     ) {
         val isAudio: Boolean get() = mimeType.startsWith("audio/", ignoreCase = true)
         val isVideo: Boolean get() = mimeType.startsWith("video/", ignoreCase = true)
@@ -179,6 +182,8 @@ object MorpheStreamResolver {
         val botBlocked: Boolean = false,
         val signedOutLoginRequired: Boolean = false,
         val signedInAuthRejected: Boolean = false,
+        val streamingPoToken: String? = null,
+        val requiresJsUrlSolve: Boolean = false,
     )
 
     @Volatile
@@ -489,7 +494,7 @@ object MorpheStreamResolver {
         return null
     }
 
-    private fun buildAudioFromFetch(
+    private suspend fun buildAudioFromFetch(
         videoId: String,
         clientType: MorpheClientType,
         fetched: ClientFetchResult,
@@ -536,11 +541,15 @@ object MorpheStreamResolver {
             }
             SabrProtocol.register(handle)
         } else {
-            if (!StreamResolver.probeAudioStream(picked.url, headersForClient(clientType))) {
+            val playableUrl = resolveFormatUrls(listOf(picked), fetched).firstOrNull() ?: run {
+                TrackLog.w(TAG, "audio JS solve failed on ${clientType.name} for $videoId", about = videoId)
+                return null
+            }
+            if (!StreamResolver.probeAudioStream(playableUrl, headersForClient(clientType))) {
                 TrackLog.w(TAG, "audio probe failed on ${clientType.name} for $videoId", about = videoId)
                 return null
             }
-            picked.url
+            playableUrl
         }
 
         _lastBotBlocked.value = false
@@ -750,20 +759,30 @@ object MorpheStreamResolver {
                 }
                 if (pickedAudio != null && resolvedAudioUrl == null) continue
             } else {
+                val solvedPair = if (pickedAudio != null) {
+                    resolveFormatUrls(listOf(pickedVideo, pickedAudio), fetched)
+                } else {
+                    resolveFormatUrls(listOf(pickedVideo), fetched)
+                }
+                val candidateVideoUrl = solvedPair.getOrNull(0) ?: run {
+                    TrackLog.w(TAG, "video JS solve failed on ${clientType.name} for $videoId", about = videoId)
+                    continue
+                }
+                val candidateAudioUrl = if (pickedAudio != null) solvedPair.getOrNull(1) else null
                 val (videoOk, audioOk) = coroutineScope {
-                    val v = async { StreamResolver.probeVideoStream(pickedVideo.url, headers) }
-                    val a = async { pickedAudio != null && StreamResolver.probeAudioStream(pickedAudio.url, headers) }
+                    val v = async { StreamResolver.probeVideoStream(candidateVideoUrl, headers) }
+                    val a = async { candidateAudioUrl != null && StreamResolver.probeAudioStream(candidateAudioUrl, headers) }
                     v.await() to a.await()
                 }
                 if (!videoOk) {
                     TrackLog.w(TAG, "video probe failed on ${clientType.name} for $videoId", about = videoId)
                     continue
                 }
-                resolvedVideoUrl = pickedVideo.url
-                resolvedAudioUrl = if (pickedAudio != null && audioOk) {
+                resolvedVideoUrl = candidateVideoUrl
+                resolvedAudioUrl = if (pickedAudio != null && candidateAudioUrl != null && audioOk) {
                     val extractedAudio = Extracted(
                         videoId = videoId,
-                        url = pickedAudio.url,
+                        url = candidateAudioUrl,
                         kbps = pickedAudio.bitrate / 1000,
                         mimeType = pickedAudio.mimeType,
                         loudnessDb = pickedAudio.loudnessDb,
@@ -773,8 +792,8 @@ object MorpheStreamResolver {
                     )
                     pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
                     if (minted.size >= MAX_REMEMBERED) minted.clear()
-                    minted[pickedAudio.url] = extractedAudio
-                    pickedAudio.url
+                    minted[candidateAudioUrl] = extractedAudio
+                    candidateAudioUrl
                 } else {
                     null
                 }
@@ -821,21 +840,30 @@ object MorpheStreamResolver {
                     )
                     val pickedAudio = audioFormats.maxByOrNull { it.bitrate }
                     val headers = headersForClient(signedOutLoginClient)
-                    val audioUrl = if (pickedAudio != null && StreamResolver.probeAudioStream(pickedAudio.url, headers)) {
-                        pickedAudio.url
-                    } else null
-                    _lastBotBlocked.value = false
-                    return VideoStream(
-                        videoId = videoId,
-                        url = pickedVideo.url,
-                        width = pickedVideo.width,
-                        height = pickedVideo.height,
-                        mimeType = pickedVideo.mimeType,
-                        headers = headers,
-                        heights = videoFormats.map { it.qualityHeight }.filter { it > 0 }.distinct().sortedDescending(),
-                        profileId = signedOutLoginClient.name,
-                        audioUrl = audioUrl,
-                    )
+                    val solvedPair = if (pickedAudio != null) {
+                        resolveFormatUrls(listOf(pickedVideo, pickedAudio), retryFetched)
+                    } else {
+                        resolveFormatUrls(listOf(pickedVideo), retryFetched)
+                    }
+                    val retryVideoUrl = solvedPair.getOrNull(0)
+                    val retryAudioUrl = if (pickedAudio != null) solvedPair.getOrNull(1) else null
+                    if (retryVideoUrl != null) {
+                        val audioUrl = if (retryAudioUrl != null && StreamResolver.probeAudioStream(retryAudioUrl, headers)) {
+                            retryAudioUrl
+                        } else null
+                        _lastBotBlocked.value = false
+                        return VideoStream(
+                            videoId = videoId,
+                            url = retryVideoUrl,
+                            width = pickedVideo.width,
+                            height = pickedVideo.height,
+                            mimeType = pickedVideo.mimeType,
+                            headers = headers,
+                            heights = videoFormats.map { it.qualityHeight }.filter { it > 0 }.distinct().sortedDescending(),
+                            profileId = signedOutLoginClient.name,
+                            audioUrl = audioUrl,
+                        )
+                    }
                 }
             }
         }
@@ -879,7 +907,7 @@ object MorpheStreamResolver {
         }
     }
 
-    private fun verifiedLiveMatch(
+    private suspend fun verifiedLiveMatch(
         videoId: String,
         clientType: MorpheClientType,
         fetched: ClientFetchResult,
@@ -910,9 +938,15 @@ object MorpheStreamResolver {
         }
         val directFormats = fetched.formats.filterNot { it.url.startsWith("sabr-pending://") }
         if (directFormats.isNotEmpty()) {
-            LiveDashProtocol.probeAndRegister(videoId, clientType.name, directFormats, headers)?.let { reg ->
-                return LiveHlsMatch(reg.manifestUri, clientType, headers, reg.loudnessDb ?: loudnessDb, "application/dash+xml").also {
-                    cacheLiveHlsMatch(videoId, it)
+            val solvedUrls = resolveFormatUrls(directFormats, fetched)
+            val resolvedFormats = directFormats.mapIndexedNotNull { idx, fmt ->
+                solvedUrls.getOrNull(idx)?.let { fmt.copy(url = it, rawSignatureCipher = null) }
+            }
+            if (resolvedFormats.isNotEmpty()) {
+                LiveDashProtocol.probeAndRegister(videoId, clientType.name, resolvedFormats, headers)?.let { reg ->
+                    return LiveHlsMatch(reg.manifestUri, clientType, headers, reg.loudnessDb ?: loudnessDb, "application/dash+xml").also {
+                        cacheLiveHlsMatch(videoId, it)
+                    }
                 }
             }
         }
@@ -1143,21 +1177,24 @@ object MorpheStreamResolver {
 
         for (attempt in 0 until maxAttempts) {
             if (attempt > 0) refreshVisitor = true
-            val visitorId = getVisitorId(
-                clientType = clientType,
-                signedIn = signedIn,
-                cookie = cookie,
-                authHeader = authHeader,
-                authUser = authUser,
-                pageId = pageId,
-                sessionTag = sessionTag,
-                forceRefresh = refreshVisitor,
-            )
-            val sts = if (clientType.requireJS) MorpheJavaScript.getSignatureTimestamp() else null
-            val poTokenResult = if (clientType.requirePoToken && !visitorId.isNullOrBlank()) {
-                runCatching { poTokenGenerator?.getWebClientPoToken(videoId, visitorId) }.getOrNull()
-            } else {
-                null
+            val (visitorId, sts, poTokenResult) = coroutineScope {
+                val stsJob = async { if (clientType.requireJS) MorpheJavaScript.getSignatureTimestamp() else null }
+                val visitorId = getVisitorId(
+                    clientType = clientType,
+                    signedIn = signedIn,
+                    cookie = cookie,
+                    authHeader = authHeader,
+                    authUser = authUser,
+                    pageId = pageId,
+                    sessionTag = sessionTag,
+                    forceRefresh = refreshVisitor,
+                )
+                val pot = if (clientType.requirePoToken && !visitorId.isNullOrBlank()) {
+                    runCatching { poTokenGenerator?.getWebClientPoToken(videoId, visitorId) }.getOrNull()
+                } else {
+                    null
+                }
+                Triple(visitorId, stsJob.await(), pot)
             }
 
             val endpoint = if (clientType.usePlayerEndpoint) "player" else "reel/reel_item_watch"
@@ -1350,7 +1387,8 @@ object MorpheStreamResolver {
                 }
             }
 
-            // Solve `n` / `signatureCipher` via Morphe JS when client requires JS and formats use direct URLs.
+            // Solve `n` / `signatureCipher` lazily on only the selected format(s) rather than
+            // running JS challenge decryption across all 15-20 unused formats up front.
             val rawUrlList = ArrayList<String?>(rawFormats.size)
             val cipherList = ArrayList<String?>(rawFormats.size)
             for (entry in rawFormats) {
@@ -1359,35 +1397,28 @@ object MorpheStreamResolver {
                 cipherList += (obj?.get("signatureCipher") as? JsonPrimitive)?.contentOrNull
             }
 
-            val solvedUrls: List<String?> = if (clientType.requireSABR && !rawAbrUrl.isNullOrBlank()) {
-                List(rawFormats.size) { i ->
-                    if (!rawUrlList[i].isNullOrBlank()) {
-                        if (clientType.requireJS) MorpheJavaScript.deobfuscateUrlN(rawUrlList[i]!!) else rawUrlList[i]
-                    } else {
-                        "sabr-pending://$i"
-                    }
-                }
-            } else if (clientType.requireJS && (cipherList.any { !it.isNullOrBlank() } || rawUrlList.any { it?.contains("n=") == true })) {
-                val solved = MorpheJavaScript.deobfuscateUrls(rawUrlList, cipherList)
-                val streamPot = poTokenResult?.streamingDataPoToken
-                solved.map { u ->
-                    if (u != null && !streamPot.isNullOrBlank() && "pot=" !in u) "$u&pot=$streamPot" else u
-                }
-            } else {
-                rawUrlList
-            }
-
-            val finalAbrUrl = if (clientType.requireSABR && !rawAbrUrl.isNullOrBlank()) {
-                val solved = if (clientType.requireJS) MorpheJavaScript.deobfuscateUrlN(rawAbrUrl) else rawAbrUrl
+            val isSabr = clientType.requireSABR && !rawAbrUrl.isNullOrBlank()
+            val needsJsUrlSolve = clientType.requireJS && !isSabr &&
+                (cipherList.any { !it.isNullOrBlank() } || rawUrlList.any { it?.contains("n=") == true })
+            val finalAbrUrl = if (isSabr) {
+                val solved = if (clientType.requireJS) MorpheJavaScript.deobfuscateUrlN(rawAbrUrl!!) else rawAbrUrl
                 val pot = poTokenResult?.streamingDataPoToken
                 if (solved != null && !pot.isNullOrBlank() && "pot=" !in solved) "$solved&pot=$pot" else solved
             } else {
                 null
             }
+            val streamPot = poTokenResult?.streamingDataPoToken
 
             val parsed = rawFormats.mapIndexedNotNull { idx, entry ->
                 val obj = entry as? JsonObject ?: return@mapIndexedNotNull null
-                val resolvedUrl = solvedUrls.getOrNull(idx)?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+                val rawUrl = rawUrlList.getOrNull(idx)
+                val cipher = cipherList.getOrNull(idx)
+                val resolvedUrl = when {
+                    isSabr -> rawUrl ?: "sabr-pending://$idx"
+                    !rawUrl.isNullOrBlank() -> if (!needsJsUrlSolve && !streamPot.isNullOrBlank() && "pot=" !in rawUrl) "$rawUrl&pot=$streamPot" else rawUrl
+                    !cipher.isNullOrBlank() -> extractCipherBaseUrl(cipher)
+                    else -> null
+                }?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
                 val mime = (obj["mimeType"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 if (mime.isBlank()) return@mapIndexedNotNull null
                 val initRange = obj["initRange"] as? JsonObject
@@ -1414,10 +1445,11 @@ object MorpheStreamResolver {
                     xtags = (obj["xtags"] as? JsonPrimitive)?.contentOrNull,
                     targetDurationSec = (obj["targetDurationSec"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
                     maxDvrDurationSec = (obj["maxDvrDurationSec"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
+                    rawSignatureCipher = if (isSabr) null else cipher,
                 )
             }
 
-            val poBytes = poTokenResult?.streamingDataPoToken?.let(::decodeBase64Flex)
+            val poBytes = streamPot?.let(::decodeBase64Flex)
             return ClientFetchResult(
                 clientType = clientType,
                 visitorData = responseVisitor ?: visitorId,
@@ -1428,9 +1460,32 @@ object MorpheStreamResolver {
                 dashManifestUrl = dashUrl,
                 formats = parsed,
                 isLive = isLiveBroadcast || !hlsUrl.isNullOrBlank() || !dashUrl.isNullOrBlank() || parsed.any { StreamResolver.isLiveUrl(it.url) },
+                streamingPoToken = streamPot,
+                requiresJsUrlSolve = needsJsUrlSolve,
             )
         }
         return null
+    }
+
+    private suspend fun resolveFormatUrls(
+        formats: List<MorpheFormat>,
+        fetched: ClientFetchResult,
+    ): List<String?> {
+        if (!fetched.requiresJsUrlSolve) {
+            return formats.map { it.url }
+        }
+        val rawUrls = formats.map { fmt -> if (fmt.rawSignatureCipher.isNullOrBlank()) fmt.url else null }
+        val rawCiphers = formats.map { it.rawSignatureCipher }
+        val solved = MorpheJavaScript.deobfuscateUrls(rawUrls, rawCiphers)
+        val pot = fetched.streamingPoToken
+        return solved.map { u ->
+            if (u != null && !pot.isNullOrBlank() && "pot=" !in u) "$u&pot=$pot" else u
+        }
+    }
+
+    private fun extractCipherBaseUrl(cipher: String): String? {
+        val raw = CIPHER_URL_PARAM_REGEX.find(cipher)?.groupValues?.get(1) ?: return null
+        return runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
     }
 
     private fun visitorCacheKey(clientType: MorpheClientType, signedIn: Boolean, sessionTag: String? = null): String {

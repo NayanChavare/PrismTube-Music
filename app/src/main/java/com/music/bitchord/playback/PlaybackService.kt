@@ -970,7 +970,13 @@ class PlaybackService : MediaLibraryService() {
             val exoPlayer = player ?: return
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 invalidateQueueUndo()
-                updateLyricSubtitle()
+                if (exoPlayer.isPlaying) {
+                    lyricsTickerJob?.cancel()
+                    lyricsTickerJob = null
+                    startLyricsTicker()
+                } else {
+                    updateLyricSubtitle()
+                }
             }
         }
 
@@ -5797,8 +5803,8 @@ class PlaybackService : MediaLibraryService() {
         if (lyricsTickerJob?.isActive == true) return
         lyricsTickerJob = scope.launch(Dispatchers.Main) {
             while (isActive && AppSettings.syncedLyrics.value && !serviceLyrics.isNullOrEmpty()) {
-                updateLyricSubtitle()
-                delay(500L)
+                val nextDelayMs = updateLyricSubtitle()
+                delay(nextDelayMs)
             }
             lyricsTickerJob = null
         }
@@ -5807,13 +5813,12 @@ class PlaybackService : MediaLibraryService() {
     private fun stopLyricsTicker() {
         lyricsTickerJob?.cancel()
         lyricsTickerJob = null
-        stopProgressReporter()
         updateLyricSubtitle()
     }
 
-    private fun updateLyricSubtitle() {
-        val exoPlayer = player ?: return
-        val currentSong = exoPlayer.currentMediaItem?.toSong() ?: return
+    private fun updateLyricSubtitle(): Long {
+        val exoPlayer = player ?: return 500L
+        val currentSong = exoPlayer.currentMediaItem?.toSong() ?: return 500L
         val lines = serviceLyrics
         val pos = exoPlayer.currentPosition
         val subtitleText = if (lines != null && lines.isNotEmpty() && AppSettings.syncedLyrics.value) {
@@ -5844,6 +5849,8 @@ class PlaybackService : MediaLibraryService() {
                 .setSubtitle(subtitleText)
                 .build()
         }
+        val nextTimeMs = lines?.firstOrNull { it.timeMs > pos }?.timeMs ?: return 1_500L
+        return (nextTimeMs - pos).coerceIn(350L, 2_500L)
     }
 
     /**
@@ -7453,7 +7460,7 @@ class PlaybackService : MediaLibraryService() {
         const val BACK_BUFFER_MS = 30 * 1000
 
         /** Enough to cover the decoder's own latency, not seconds of dead air. */
-        const val START_PLAYBACK_MS = 500
+        const val START_PLAYBACK_MS = 250
 
         /** More room after a stall than at the start — see the load control. */
         const val RESUME_PLAYBACK_MS = 2_000

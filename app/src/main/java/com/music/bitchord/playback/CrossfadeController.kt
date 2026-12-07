@@ -12,9 +12,13 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToLong
@@ -57,6 +61,12 @@ class CrossfadeController(
     private var outgoingItemIndex = C.INDEX_UNSET
     private var listeningTo: ExoPlayer? = null
     private var tickerJob: Job? = null
+    private var settingsObserverJob: Job? = null
+    private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
+
+    private fun wake() {
+        wakeSignal.trySend(Unit)
+    }
 
     private var fadeMs = 0L
     private var fadeEndMs = 0L
@@ -114,7 +124,22 @@ class CrossfadeController(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
-            if (reason == Player.DISCONTINUITY_REASON_SEEK) bail()
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                bail()
+                wake()
+            }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            wake()
+        }
+
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            wake()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            wake()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -164,29 +189,58 @@ class CrossfadeController(
         listeningTo?.removeListener(listener)
         target.addListener(listener)
         listeningTo = target
+        wake()
     }
 
     fun start() {
         listenTo(active())
+        settingsObserverJob?.cancel()
+        settingsObserverJob = scope.launch {
+            combine(AppSettings.crossfadeSeconds, BitPerfectOutput.status) { _, _ -> }
+                .distinctUntilChanged()
+                .collect { wake() }
+        }
         tickerJob?.cancel()
         tickerJob = scope.launch {
             while (isActive) {
                 tick()
                 val delayMs = when (phase) {
-                    Phase.IDLE -> {
-                        val player = active()
-                        if (configuredFadeMs() <= 0L || !player.isPlaying) IDLE_PAUSED_STEP_MS else IDLE_STEP_MS
-                    }
+                    Phase.IDLE -> idleWaitMs()
                     Phase.ARMING -> ARM_STEP_MS
                     Phase.FADING, Phase.SLEEP_FADE -> FADE_STEP_MS
                     Phase.BAILING -> BAIL_STEP_MS
                 }
-                delay(delayMs)
+                if (delayMs == null) {
+                    wakeSignal.receive()
+                } else {
+                    withTimeoutOrNull(delayMs) { wakeSignal.receive() }
+                }
             }
         }
     }
 
+    private fun idleWaitMs(): Long? {
+        val player = active()
+        val fadeMs = configuredFadeMs()
+        if (!player.isPlaying || fadeMs <= 0L || versionSwapActive() ||
+            BitPerfectOutput.status.value.active || !player.hasNextMediaItem()
+        ) {
+            return null
+        }
+        val duration = player.duration
+        if (duration == C.TIME_UNSET || duration <= 0L) return IDLE_PAUSED_STEP_MS
+        val leadStartRemaining = fadeFor(duration) + ARM_LEAD_MS
+        val remaining = duration - player.currentPosition
+        return if (remaining > leadStartRemaining + 1_500L) {
+            (remaining - leadStartRemaining - 750L).coerceIn(IDLE_STEP_MS, IDLE_FAR_STEP_MS)
+        } else {
+            IDLE_STEP_MS
+        }
+    }
+
     fun release() {
+        settingsObserverJob?.cancel()
+        settingsObserverJob = null
         tickerJob?.cancel()
         tickerJob = null
         releaseHold()
@@ -542,6 +596,7 @@ class CrossfadeController(
         const val HOLD_AHEAD_MS = 3_000L
 
         const val IDLE_STEP_MS = 250L
+        const val IDLE_FAR_STEP_MS = 2_000L
         const val IDLE_PAUSED_STEP_MS = 1_000L
         const val ARM_STEP_MS = 40L
         const val FADE_STEP_MS = 30L
