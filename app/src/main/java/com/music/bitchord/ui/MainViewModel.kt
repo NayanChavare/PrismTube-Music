@@ -1762,7 +1762,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Call when the library tab becomes visible. */
     fun onLibraryShown() {
-        loadPlaylists()
+        if (libraryStale || _playlists.value.isEmpty()) loadPlaylists()
         if (!libraryStale) return
         libraryStale = false
         when (_library.value) {
@@ -2068,32 +2068,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         homeSeenTitles.clear()
         rawHomeShelves = emptyList()
         _homeLoadingMore.value = false
-        _homeRecentlyPlayedLoading.value = _signedIn.value
-        // The core feed plus one browse per supplement. Recently played is left
-        // out: it has its own skeleton at the head of the page rather than the
-        // one at the tail.
-        _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
+        val signedIn = _signedIn.value
+        _homeRecentlyPlayedLoading.value = signedIn
+        // Signed-in listeners get Recents + personalized FEmusic_home so first open
+        // matches pull-to-refresh instead of injecting generic Explore / New Releases.
+        // Signed-out guests (or an empty signed-in feed) still receive the supplements.
+        _homePendingShelves.value = if (signedIn) 1 else 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
         loadTopPicks(identity, rebuild = false)
         viewModelScope.launch {
-            val browseRegion = resolveTrendingBrowseRegion()
-            launch {
-                try {
-                    YtMusicRepository.home(browseRegion)
-                        .onSuccess { feed ->
-                            if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
-                            homeContinuation = feed.continuation
-                            publishHomeShelves(feed.shelves)
-                        }
-                        .onFailure { failure ->
-                            if (isCurrentHomeLoad(identity, generation) && _home.value !is UiState.Success) {
-                                _home.value = UiState.Error(failure.friendly())
-                            }
-                        }
-                } finally {
-                    homeShelfRequestSettled(identity, generation)
-                }
-            }
-            if (_signedIn.value) {
+            if (signedIn) {
                 launch {
                     YtMusicRepository.homeRecentlyPlayed()
                         .onSuccess { shelf ->
@@ -2107,14 +2090,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                 }
             }
-            YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
-                launch {
-                    try {
-                        YtMusicRepository.homeSupplement(browseId, browseRegion).onSuccess { shelves ->
-                            if (isCurrentHomeLoad(identity, generation)) publishHomeShelves(shelves)
+            val browseRegion = resolveTrendingBrowseRegion()
+            val homeFeed = try {
+                YtMusicRepository.home(browseRegion)
+                    .onSuccess { feed ->
+                        if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
+                        homeContinuation = feed.continuation
+                        publishHomeShelves(feed.shelves)
+                    }
+                    .onFailure { failure ->
+                        if (isCurrentHomeLoad(identity, generation) && _home.value !is UiState.Success) {
+                            _home.value = UiState.Error(failure.friendly())
                         }
-                    } finally {
-                        homeShelfRequestSettled(identity, generation)
+                    }
+                    .getOrNull()
+            } finally {
+                homeShelfRequestSettled(identity, generation)
+            }
+            if (!signedIn || homeFeed?.shelves?.isEmpty() == true) {
+                if (signedIn && isCurrentHomeLoad(identity, generation)) {
+                    _homePendingShelves.value += YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
+                }
+                YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
+                    launch {
+                        try {
+                            YtMusicRepository.homeSupplement(browseId, browseRegion).onSuccess { shelves ->
+                                if (isCurrentHomeLoad(identity, generation)) publishHomeShelves(shelves)
+                            }
+                        } finally {
+                            homeShelfRequestSettled(identity, generation)
+                        }
                     }
                 }
             }
@@ -2184,10 +2189,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         "${now.toLocalDate()}T%02d".format(now.hour)
 
     private suspend fun buildTopPicks(): List<TopPick>? {
-        // Home's first page may already hold the account's mixes; give it a
-        // moment to land so the builder reads them off it instead of asking.
-        val shelves = withTimeoutOrNull(8_000L) { _home.first { it !is UiState.Loading } }
-            .let { (it as? UiState.Success)?.data.orEmpty() }
+        // Wait for core Home shelves to land (not Recents alone) so the builder
+        // reads Mixed for you off Home instead of firing a duplicate mixedForYou request.
+        withTimeoutOrNull(8_000L) {
+            combine(_home, _homePendingShelves) { homeState, pending ->
+                homeState !is UiState.Loading && pending <= 0
+            }.first { it }
+        }
+        val shelves = (_home.value as? UiState.Success)?.data.orEmpty()
         return try {
             TopPicks.build(shelves, localTaste())
         } catch (e: CancellationException) {

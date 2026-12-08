@@ -921,7 +921,25 @@ object YtMusicRepository {
         return out.values.toList()
     }
 
-    private suspend fun libraryItemsPaged(browseId: String): List<ShelfItem> = itemsPaged(browseId, null)
+    private suspend fun libraryItemsPaged(browseId: String): List<ShelfItem> {
+        if (browseId != LIBRARY_PLAYLISTS) return itemsPaged(browseId, null)
+        return playlistsLock.withLock {
+            val cookie = Innertube.cookie
+            playlistsMemo?.takeIf {
+                it.cookie == cookie && System.currentTimeMillis() - it.at < HISTORY_SHARE_MS
+            }?.let { return@withLock it.items }
+            itemsPaged(browseId, null).also {
+                playlistsMemo = PlaylistsMemo(cookie, System.currentTimeMillis(), it)
+            }
+        }
+    }
+
+    private class PlaylistsMemo(val cookie: String?, val at: Long, val items: List<ShelfItem>)
+
+    private val playlistsLock = Mutex()
+
+    @Volatile
+    private var playlistsMemo: PlaylistsMemo? = null
 
     const val MAX_PAGES = 10
 
@@ -1027,7 +1045,7 @@ object YtMusicRepository {
         privacy: PlaylistPrivacy,
         videoIds: List<String> = emptyList(),
     ): Result<String> = call("playlist:create") {
-        Innertube.createPlaylist(title, privacy, videoIds = videoIds)
+        Innertube.createPlaylist(title, privacy, videoIds = videoIds).also { playlistsMemo = null }
     }
 
     /**
@@ -1098,10 +1116,10 @@ object YtMusicRepository {
     private const val MOVE_BATCH = 50
 
     suspend fun renamePlaylist(playlistId: String, title: String): Result<Unit> =
-        call("playlist:rename") { Innertube.renamePlaylist(playlistId, title) }
+        call("playlist:rename") { Innertube.renamePlaylist(playlistId, title).also { playlistsMemo = null } }
 
     suspend fun deletePlaylist(playlistId: String): Result<Unit> =
-        call("playlist:delete") { Innertube.deletePlaylist(playlistId) }
+        call("playlist:delete") { Innertube.deletePlaylist(playlistId).also { playlistsMemo = null } }
 
     /**
      * Artist page. The landing page only lists ~5 songs, so the linked

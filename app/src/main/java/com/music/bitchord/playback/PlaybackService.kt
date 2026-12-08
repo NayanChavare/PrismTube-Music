@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
 import com.music.bitchord.data.TelemetryProvenance
+import com.music.bitchord.data.model.durationMillis
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import android.util.Log
@@ -978,7 +979,10 @@ class PlaybackService : MediaLibraryService() {
             // speaker — an internal path, since the session player's door
             // already sends a listener's play to the receiver. The phone goes
             // quiet again and the receiver is asked instead.
-            if (playWhenReady) player?.let(speakers::onLocalStartedPlaying)
+            if (playWhenReady) {
+                player?.let(speakers::onLocalStartedPlaying)
+                loadAutoplayForCurrentTrack()
+            }
             publishWidgetState(playing = playWhenReady)
         }
 
@@ -3154,8 +3158,12 @@ class PlaybackService : MediaLibraryService() {
                     delay(AUTOPLAY_EMPTY_REFRESH_DELAY_MS)
                 } else {
                     delay(AUTOPLAY_WATCHDOG_MS)
-                    // Paused: wait for play rather than asking on behalf of nobody.
-                    while (isActive && player?.playWhenReady == false) delay(AUTOPLAY_WATCHDOG_MS)
+                    // Paused or offline: stop spinning in a 15s watchdog while idle;
+                    // resuming playback (onPlayWhenReadyChanged) will re-arm AutoPlay.
+                    if (player?.playWhenReady != true || AppSettings.meteredConnection.value == null) {
+                        autoplaySeed = null
+                        return@launch
+                    }
                     // This song's radio came back with nothing new: seed from an earlier one.
                     seedBack = if (at - (seedBack + 1) >= 0) seedBack + 1 else 0
                 }
@@ -5865,7 +5873,7 @@ class PlaybackService : MediaLibraryService() {
             return
         }
 
-        val trackDurationMs = (player?.duration ?: 0L).takeIf { it > 0 } ?: 0L
+        val trackDurationMs = (player?.duration ?: 0L).takeIf { it > 0 } ?: currentSong.durationMillis()
 
         serviceLyricsJob?.cancel()
         serviceLyricsJob = scope.launch(Dispatchers.IO) {

@@ -1,14 +1,19 @@
 package com.music.bitchord.data.lyrics
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Where the player gets its lyrics.
@@ -101,17 +106,69 @@ object LyricsRepository {
         onSourceResult: ((LyricsSource, Result?) -> Unit)? = null,
         /** Lets callers turn a cancelled race loser back into "not fetched". */
         onSourceCancelled: ((LyricsSource) -> Unit)? = null,
-    ): Result? = coroutineScope {
+    ): Result? {
         val sequence = (order + LyricsSource.offered)
             .distinct()
             .filter { it in sources && !it.hidden }
+        if (sequence.isEmpty()) return null
 
         // Every source but [SimpMusicLyrics] is asked for a name, and
         // YouTube's is not the name anyone catalogued. Cleaned once, here,
         // rather than by whichever source thought to do it for itself.
         val searchTitle = title.forLyricsSearch()
         val searchArtist = artist.artistForLyricsSearch()
+        val cacheKey = CacheKey(
+            videoId = videoId,
+            title = searchTitle,
+            artist = searchArtist,
+            album = album,
+            isrc = isrc?.takeIf { it.isNotBlank() },
+            sequence = sequence,
+            prioritizeSyllableSync = prioritizeSyllableSync,
+        )
+        resultCache[cacheKey]?.let { cached ->
+            cached.sources.forEach { (source, res) -> onSourceResult?.invoke(source, res) }
+            if (cached.winner != null && cached.winner.source !in cached.sources) {
+                onSourceResult?.invoke(cached.winner.source, cached.winner)
+            }
+            return cached.winner
+        }
 
+        val lookupKey = LookupKey(cacheKey, durationMs)
+        val listener = LookupListener(onSourceStarted, onSourceResult, onSourceCancelled)
+        val shared = acquireLookup(lookupKey, listener) { shared ->
+            runLookup(
+                videoId = videoId,
+                searchTitle = searchTitle,
+                searchArtist = searchArtist,
+                durationMs = durationMs,
+                album = album,
+                sequence = sequence,
+                prioritizeSyllableSync = prioritizeSyllableSync,
+                isrc = isrc,
+                cacheKey = cacheKey,
+                shared = shared,
+            )
+        }
+        return try {
+            shared.deferred.await()
+        } finally {
+            releaseLookup(lookupKey, shared, listener)
+        }
+    }
+
+    private suspend fun runLookup(
+        videoId: String,
+        searchTitle: String,
+        searchArtist: String,
+        durationMs: Long,
+        album: String?,
+        sequence: List<LyricsSource>,
+        prioritizeSyllableSync: Boolean,
+        isrc: String?,
+        cacheKey: CacheKey,
+        shared: SharedLookup,
+    ): Result? = coroutineScope {
         // Settled before anyone is asked for words, so every source that can
         // name the recording does. What the caller knows beats what we worked
         // out last time, and both beat asking again.
@@ -129,7 +186,7 @@ object LyricsRepository {
         val racing: List<Pair<LyricsSource, Deferred<Result?>>> = sequence.map { source ->
             val startMode = if (source == LyricsSource.GENIUS) kotlinx.coroutines.CoroutineStart.LAZY else kotlinx.coroutines.CoroutineStart.DEFAULT
             source to async(Dispatchers.IO, start = startMode) {
-                onSourceStarted?.invoke(source)
+                shared.notifyStarted(source)
                 try {
                     val found = fetch(
                         source,
@@ -142,25 +199,165 @@ object LyricsRepository {
                         hit,
                         documents::get,
                     )?.let { result(source, it) }
-                    onSourceResult?.invoke(source, found)
+                    shared.notifyResult(source, found)
                     found
                 } catch (cancelled: CancellationException) {
-                    onSourceCancelled?.invoke(source)
+                    shared.notifyCancelled(source)
                     throw cancelled
                 } catch (_: Exception) {
-                    onSourceResult?.invoke(source, null)
+                    shared.notifyResult(source, null)
                     null
                 }
             }
         }
 
         try {
-            pick(racing.map { (source, job) -> source to suspend { job.await() } }, prioritizeSyllableSync)
+            val winner = pick(racing.map { (source, job) -> source to suspend { job.await() } }, prioritizeSyllableSync)
+            if (winner != null) {
+                val snapshot = synchronized(shared.lock) { shared.results.toMap() }
+                resultCache[cacheKey] = CachedLookup(winner, snapshot)
+            }
+            winner
         } finally {
             // Whoever lost the race is no longer worth waiting on, and
             // coroutineScope will not return while they are still running.
             racing.forEach { it.second.cancel() }
             documents.cancel()
+        }
+    }
+
+    private data class CacheKey(
+        val videoId: String,
+        val title: String,
+        val artist: String,
+        val album: String?,
+        val isrc: String?,
+        val sequence: List<LyricsSource>,
+        val prioritizeSyllableSync: Boolean,
+    )
+
+    private data class LookupKey(
+        val cacheKey: CacheKey,
+        val durationMs: Long,
+    )
+
+    private class CachedLookup(
+        val winner: Result,
+        val sources: Map<LyricsSource, Result?>,
+    )
+
+    private class LookupListener(
+        val onStarted: ((LyricsSource) -> Unit)?,
+        val onResult: ((LyricsSource, Result?) -> Unit)?,
+        val onCancelled: ((LyricsSource) -> Unit)?,
+    )
+
+    private class SharedLookup {
+        val deferred = CompletableDeferred<Result?>()
+        val waiters = AtomicInteger(0)
+        val lock = Any()
+        val started = LinkedHashSet<LyricsSource>()
+        val results = LinkedHashMap<LyricsSource, Result?>()
+        val cancelled = LinkedHashSet<LyricsSource>()
+        val listeners = ArrayList<LookupListener>()
+        @Volatile
+        var job: Job? = null
+
+        fun attach(listener: LookupListener) {
+            val startedCopy: List<LyricsSource>
+            val resultsCopy: Map<LyricsSource, Result?>
+            val cancelledCopy: List<LyricsSource>
+            synchronized(lock) {
+                waiters.incrementAndGet()
+                listeners += listener
+                startedCopy = started.toList()
+                resultsCopy = results.toMap()
+                cancelledCopy = cancelled.toList()
+            }
+            startedCopy.forEach { listener.onStarted?.invoke(it) }
+            resultsCopy.forEach { (s, r) -> listener.onResult?.invoke(s, r) }
+            cancelledCopy.forEach { listener.onCancelled?.invoke(it) }
+        }
+
+        fun notifyStarted(source: LyricsSource) {
+            val snapshot = synchronized(lock) {
+                started += source
+                listeners.toList()
+            }
+            snapshot.forEach { it.onStarted?.invoke(source) }
+        }
+
+        fun notifyResult(source: LyricsSource, result: Result?) {
+            val snapshot = synchronized(lock) {
+                results[source] = result
+                listeners.toList()
+            }
+            snapshot.forEach { it.onResult?.invoke(source, result) }
+        }
+
+        fun notifyCancelled(source: LyricsSource) {
+            val snapshot = synchronized(lock) {
+                cancelled += source
+                listeners.toList()
+            }
+            snapshot.forEach { it.onCancelled?.invoke(source) }
+        }
+    }
+
+    private const val RESULT_CACHE_SIZE = 32
+
+    private val resultCache: MutableMap<CacheKey, CachedLookup> = Collections.synchronizedMap(
+        object : LinkedHashMap<CacheKey, CachedLookup>(RESULT_CACHE_SIZE, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<CacheKey, CachedLookup>) = size > RESULT_CACHE_SIZE
+        },
+    )
+
+    private val lookupScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val inFlight = ConcurrentHashMap<LookupKey, SharedLookup>()
+
+    private fun acquireLookup(
+        key: LookupKey,
+        listener: LookupListener,
+        runner: suspend (SharedLookup) -> Result?,
+    ): SharedLookup {
+        while (true) {
+            val existing = inFlight[key]
+            if (existing != null) {
+                synchronized(existing.lock) {
+                    if (existing.waiters.get() > 0 || !existing.deferred.isCompleted) {
+                        existing.attach(listener)
+                        return existing
+                    }
+                }
+            }
+            val created = SharedLookup()
+            if (inFlight.putIfAbsent(key, created) == null) {
+                created.attach(listener)
+                created.job = lookupScope.launch {
+                    try {
+                        created.deferred.complete(runner(created))
+                    } catch (c: CancellationException) {
+                        created.deferred.cancel(c)
+                        throw c
+                    } catch (t: Throwable) {
+                        created.deferred.completeExceptionally(t)
+                    } finally {
+                        inFlight.remove(key, created)
+                    }
+                }
+                return created
+            }
+        }
+    }
+
+    private fun releaseLookup(key: LookupKey, shared: SharedLookup, listener: LookupListener) {
+        val shouldCancel = synchronized(shared.lock) {
+            shared.listeners -= listener
+            shared.waiters.decrementAndGet() <= 0 && !shared.deferred.isCompleted
+        }
+        if (shouldCancel) {
+            inFlight.remove(key, shared)
+            shared.job?.cancel()
         }
     }
 

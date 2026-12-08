@@ -310,8 +310,8 @@ fun cyclingMeshPalette(
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val foreground = rememberIsForeground()
     var step by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reduceAnimation, stepMillis, running) {
-        if (reduceAnimation || !running) return@LaunchedEffect
+    LaunchedEffect(reduceAnimation, stepMillis, running, foreground) {
+        if (reduceAnimation || !running || !foreground) return@LaunchedEffect
         while (isActive) {
             delay(stepMillis.toLong())
             step++
