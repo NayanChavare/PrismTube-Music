@@ -270,6 +270,10 @@ object SabrProtocol {
             }
         }
 
+        private fun hasCached(position: Long): Boolean = synchronized(chunkLock) {
+            chunks.any { (start, data) -> position >= start && position < start + data.size }
+        }
+
         private fun readCached(position: Long, out: ByteArray, outOffset: Int, len: Int): Int? = synchronized(chunkLock) {
             for ((start, data) in chunks) {
                 val end = start + data.size
@@ -359,11 +363,11 @@ object SabrProtocol {
                         while (!live.eof && !failed) {
                             val ok = readNextUmpPart(live)
                             tryParseSegmentsIfNeeded()
-                            if (readCached(position, ByteArray(1), 0, 1) != null) return
+                            if (hasCached(position)) return
                             if (!ok) break
                         }
                         if (inDeclaredIndex && live.eof && live.cursorHint > format.indexEnd &&
-                            readCached(position, ByteArray(1), 0, 1) == null
+                            !hasCached(position)
                         ) {
                             markIndexUnavailableAndFillGap()
                             live.closeQuietly()
@@ -442,16 +446,26 @@ object SabrProtocol {
                     val initMediaCursor = maxOf(0L, format.indexEnd + 1L, format.initEnd + 1L, reqStartByte)
                     val opened = ActiveUmpStream(response, stream, reqStartByte, initMediaCursor)
                     activeStream = opened
-                    while (!opened.eof && !failed) {
-                        val ok = readNextUmpPart(opened)
-                        tryParseSegmentsIfNeeded()
-                        if (readCached(position, ByteArray(1), 0, 1) != null) return
-                        if (!ok) break
+                    var hitRequested = false
+                    var skippedDeclaredIndex = false
+                    try {
+                        while (!opened.eof && !failed) {
+                            val ok = readNextUmpPart(opened)
+                            tryParseSegmentsIfNeeded()
+                            if (hasCached(position)) {
+                                hitRequested = true
+                                return
+                            }
+                            if (!ok) break
+                        }
+                        skippedDeclaredIndex = inDeclaredIndex && opened.cursorHint > format.indexEnd &&
+                            !hasCached(position)
+                    } finally {
+                        if (!hitRequested) {
+                            opened.closeQuietly()
+                            if (activeStream === opened) activeStream = null
+                        }
                     }
-                    val skippedDeclaredIndex = inDeclaredIndex && opened.cursorHint > format.indexEnd &&
-                        readCached(position, ByteArray(1), 0, 1) == null
-                    opened.closeQuietly()
-                    if (activeStream === opened) activeStream = null
                     if (failed) return
                     if (skippedDeclaredIndex) {
                         markIndexUnavailableAndFillGap()
@@ -461,7 +475,7 @@ object SabrProtocol {
                     if (wait > 0L) Thread.sleep(wait)
                 }
 
-                if (inDeclaredIndex && readCached(position, ByteArray(1), 0, 1) == null) {
+                if (inDeclaredIndex && !hasCached(position)) {
                     markIndexUnavailableAndFillGap()
                     TrackLog.d(TAG, "SABR indexRange [$position] missing after UMP response")
                 }

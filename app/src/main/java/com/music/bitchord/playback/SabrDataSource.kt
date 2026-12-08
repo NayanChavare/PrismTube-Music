@@ -109,6 +109,7 @@ class SabrDataSource(
 
     override fun close() {
         activeUri = null
+        activeHandle?.closeStream()
         activeHandle = null
         activeManifest = null
         if (openedHttp) {

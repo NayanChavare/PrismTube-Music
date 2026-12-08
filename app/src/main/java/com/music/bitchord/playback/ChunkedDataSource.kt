@@ -73,7 +73,6 @@ class ChunkedDataSource(
         val total = dataSpec.uri.getQueryParameter("clen")?.toLongOrNull()
         if (total == null) {
             passthrough = true
-            chunkOpen = true
             // Reported, not just thrown. Nothing but googlevideo carries `clen`,
             // so every module stream comes through this branch — and this was
             // the one open in the app whose refusal was neither logged nor
@@ -81,8 +80,11 @@ class ChunkedDataSource(
             // ExoPlaybackException with not one line naming the server that
             // produced it or the status it produced.
             try {
-                return upstream.open(dataSpec)
+                val opened = upstream.open(dataSpec)
+                chunkOpen = true
+                return opened
             } catch (e: Exception) {
+                chunkOpen = false
                 if (e !is InterruptedIOException) {
                     // `host` is null exactly when the URL was too broken to
                     // parse, which is the case most in need of naming — so fall

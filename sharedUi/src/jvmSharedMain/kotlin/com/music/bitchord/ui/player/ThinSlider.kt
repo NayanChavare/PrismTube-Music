@@ -44,6 +44,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.ui.rememberIsForeground
 import kotlinx.coroutines.delay
 
 /**
@@ -231,19 +233,25 @@ private const val LOADING_MIN_MS = 600L
  */
 @Composable
 private fun MixSheen(height: Dp, color: Color) {
-    val transition = rememberInfiniteTransition(label = "mixSheen")
-    val phase by transition.animateFloat(
-        initialValue = -SHEEN_BAND_FRACTION,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1000, easing = LinearEasing),
-            // Reverses rather than restarting: a restart teleports the band
-            // back to the far edge every second, which is a hitch the eye
-            // catches each time. Ping-pong has no edge to fall off.
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "mixSheenPhase",
-    )
+    val foreground = rememberIsForeground()
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val phase = if (foreground && !reduceAnimation) {
+        val transition = rememberInfiniteTransition(label = "mixSheen")
+        transition.animateFloat(
+            initialValue = -SHEEN_BAND_FRACTION,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1000, easing = LinearEasing),
+                // Reverses rather than restarting: a restart teleports the band
+                // back to the far edge every second, which is a hitch the eye
+                // catches each time. Ping-pong has no edge to fall off.
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "mixSheenPhase",
+        ).value
+    } else {
+        (1f - SHEEN_BAND_FRACTION) / 2f
+    }
     Canvas(
         Modifier
             .fillMaxWidth()

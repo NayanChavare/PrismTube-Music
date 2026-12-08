@@ -5854,6 +5854,7 @@ class PlaybackService : MediaLibraryService() {
         spare?.release()
         spare = null
         AudioOutputStatus.reset()
+        UsbDirectDevices.onChanged = null
         NerdStats.forgetLastSession()
         localBitrateCache.clear()
         measuredBitrateCache.clear()

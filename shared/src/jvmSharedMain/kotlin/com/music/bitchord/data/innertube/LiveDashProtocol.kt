@@ -1,8 +1,8 @@
 package com.music.bitchord.data.innertube
 
+import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.time.Instant
 import java.time.ZoneOffset
@@ -25,7 +25,7 @@ object LiveDashProtocol {
     private val manifests = ConcurrentHashMap<String, ByteArray>()
 
     private val prober by lazy {
-        OkHttpClient.Builder()
+        Http.client.newBuilder()
             .callTimeout(6L, TimeUnit.SECONDS)
             .build()
     }

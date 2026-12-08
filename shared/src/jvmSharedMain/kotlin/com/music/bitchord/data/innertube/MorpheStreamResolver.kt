@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -1508,6 +1510,8 @@ object MorpheStreamResolver {
         return true
     }
 
+    private val visitorLocks = ConcurrentHashMap<String, Mutex>()
+
     private suspend fun getVisitorId(
         clientType: MorpheClientType,
         signedIn: Boolean = false,
@@ -1524,6 +1528,34 @@ object MorpheStreamResolver {
                 if (MonotonicClock.nowMs() - at < VISITOR_TTL_MS && id.isNotBlank()) return id
             }
         }
+        val mutex = visitorLocks.computeIfAbsent(cacheKey) { Mutex() }
+        return mutex.withLock {
+            if (!forceRefresh) {
+                visitorCache[cacheKey]?.let { (id, at) ->
+                    if (MonotonicClock.nowMs() - at < VISITOR_TTL_MS && id.isNotBlank()) return@withLock id
+                }
+            }
+            fetchVisitorIdLocked(
+                clientType = clientType,
+                signedIn = signedIn,
+                cookie = cookie,
+                authHeader = authHeader,
+                authUser = authUser,
+                pageId = pageId,
+                sessionTag = sessionTag,
+            )
+        }
+    }
+
+    private suspend fun fetchVisitorIdLocked(
+        clientType: MorpheClientType,
+        signedIn: Boolean,
+        cookie: String?,
+        authHeader: String?,
+        authUser: String,
+        pageId: String?,
+        sessionTag: String?,
+    ): String? {
         val origin = originFor(clientType)
         val ep = if (clientType.usesGuideForVisitor) "guide" else "visitor_id"
         val visitorBase = if (signedIn) "$origin/youtubei/v1" else YOUTUBE_API
