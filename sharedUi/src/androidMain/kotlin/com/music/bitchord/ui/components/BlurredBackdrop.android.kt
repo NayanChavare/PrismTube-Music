@@ -45,23 +45,43 @@ private object BackdropBlur : Transformation() {
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val top = (input.height * (1f - STRIP)).toInt().coerceIn(0, input.height - 1)
         val height = ((input.height - top) * WIDTH / input.width.toFloat()).toInt().coerceAtLeast(4)
-        val software = if (input.config == Bitmap.Config.HARDWARE) input.copy(Bitmap.Config.ARGB_8888, false) else input
-        val strip = Bitmap.createBitmap(software, 0, top, software.width, software.height - top)
-        val small = Bitmap.createScaledBitmap(strip, WIDTH, height, true)
+        var software: Bitmap? = null
+        var strip: Bitmap? = null
+        var small: Bitmap? = null
         val pixels = IntArray(WIDTH * height)
-        small.getPixels(pixels, 0, WIDTH, 0, 0, WIDTH, height)
+        try {
+            software = if (input.config == Bitmap.Config.HARDWARE) {
+                input.copy(Bitmap.Config.ARGB_8888, false)
+            } else {
+                input
+            }
+            strip = Bitmap.createBitmap(software, 0, top, software.width, software.height - top)
+            small = Bitmap.createScaledBitmap(strip, WIDTH, height, true)
+            small.getPixels(pixels, 0, WIDTH, 0, 0, WIDTH, height)
+        } finally {
+            if (small != null && small !== strip && small !== software && small !== input) small.recycle()
+            if (strip != null && strip !== software && strip !== input) strip.recycle()
+            if (software != null && software !== input) software.recycle()
+        }
+        val line = IntArray(maxOf(WIDTH, height))
         repeat(PASSES) {
-            boxBlur(pixels, WIDTH, height, RADIUS, horizontal = true)
-            boxBlur(pixels, WIDTH, height, RADIUS, horizontal = false)
+            boxBlur(pixels, WIDTH, height, RADIUS, horizontal = true, line = line)
+            boxBlur(pixels, WIDTH, height, RADIUS, horizontal = false, line = line)
         }
         return Bitmap.createBitmap(pixels, WIDTH, height, Bitmap.Config.ARGB_8888)
     }
 
     /** One pass of a running-sum box blur along rows or columns, edges clamped. */
-    private fun boxBlur(pixels: IntArray, width: Int, height: Int, radius: Int, horizontal: Boolean) {
+    private fun boxBlur(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        radius: Int,
+        horizontal: Boolean,
+        line: IntArray,
+    ) {
         val lines = if (horizontal) height else width
         val length = if (horizontal) width else height
-        val line = IntArray(length)
         val window = radius * 2 + 1
         for (l in 0 until lines) {
             fun at(i: Int) = if (horizontal) l * width + i else i * width + l

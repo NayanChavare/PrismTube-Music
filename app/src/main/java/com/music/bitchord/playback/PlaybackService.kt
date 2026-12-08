@@ -3621,10 +3621,12 @@ class PlaybackService : MediaLibraryService() {
             pauseActiveForSleep()
             SleepTimer.cancel()
         }
-        if (exoPlayer.isPlaying) registerCurrentPlay()
+        if (exoPlayer.isPlaying) {
+            registerCurrentPlay()
+            prefetchAround(exoPlayer)
+        }
         savePlaybackState(exoPlayer)
         convertVideosAround(exoPlayer)
-        prefetchAround(exoPlayer)
         // The second look belongs to the track it was started for; the
         publishWidgetState()
         loadLyricsForCurrentTrack()
@@ -4749,9 +4751,9 @@ class PlaybackService : MediaLibraryService() {
         } else {
             emptyList()
         }
-        AudioCache.noteSongs(upcomingSongs)
         val request = upcomingSongs.map { it.videoId }
         if (request == preferredPrefetchRequest) return
+        AudioCache.noteSongs(upcomingSongs)
         preferredPrefetchRequest = request
         AudioCache.prefetchQueue(request)
     }
@@ -4845,14 +4847,20 @@ class PlaybackService : MediaLibraryService() {
      * entry with no watchtime behind it barely registers as a listen, so the
      * sampling has to come from here.
      */
+    private var lastPeriodicStateSaveAtMs = 0L
+
     private fun sampleProgress(player: ExoPlayer) {
         lastPositionSeconds = player.currentPosition / 1000
         player.currentMediaItem?.mediaId?.let {
             PlaybackTracker.onProgress(it, lastPositionSeconds)
         }
-        // Only two primitive preference values. Queue JSON is
-        // written from onTimelineChanged, never from this loop.
-        savePlaybackState(player)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!player.isPlaying || now - lastPeriodicStateSaveAtMs >= 30_000L) {
+            lastPeriodicStateSaveAtMs = now
+            // Only two primitive preference values. Queue JSON is
+            // written from onTimelineChanged, never from this loop.
+            savePlaybackState(player)
+        }
         // The renderer can settle on its format a moment after the
         // track change, which no callback of ours follows up on.
         publishNerdStats()
@@ -5912,7 +5920,8 @@ class PlaybackService : MediaLibraryService() {
 
     private fun updateLyricSubtitle(): Long {
         val exoPlayer = player ?: return 500L
-        val currentSong = exoPlayer.currentMediaItem?.toSong() ?: return 500L
+        val item = exoPlayer.currentMediaItem ?: return 500L
+        val fallbackArtist = item.mediaMetadata.artist?.toString().orEmpty()
         val lines = serviceLyrics
         val pos = exoPlayer.currentPosition
         val subtitleText = if (lines != null && lines.isNotEmpty() && AppSettings.syncedLyrics.value) {
@@ -5921,10 +5930,10 @@ class PlaybackService : MediaLibraryService() {
             if (currentLine != null && !currentLine.isGap && currentLine.text.isNotBlank()) {
                 "♪ ${currentLine.text}"
             } else {
-                currentSong.artist
+                fallbackArtist
             }
         } else {
-            currentSong.artist
+            fallbackArtist
         }
 
         if (subtitleText != lastPublishedSubtitle) {

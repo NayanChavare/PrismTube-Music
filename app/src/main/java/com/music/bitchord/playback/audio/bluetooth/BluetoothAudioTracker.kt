@@ -137,9 +137,6 @@ class BluetoothAudioTracker(private val context: Context) {
                         refreshCurrentDevice()
                     }
                 }
-                BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED -> {
-                    refreshCurrentDevice()
-                }
             }
         }
     }
@@ -152,7 +149,6 @@ class BluetoothAudioTracker(private val context: Context) {
             val filter = IntentFilter().apply {
                 addAction(ACTION_CODEC_CONFIG_CHANGED)
                 addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
-                addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
                 addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             }
             try {

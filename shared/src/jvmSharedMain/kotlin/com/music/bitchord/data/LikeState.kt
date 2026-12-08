@@ -16,8 +16,17 @@ object LikeState {
     private val _overrides = MutableStateFlow<Map<String, LikeStatus>>(emptyMap())
     val overrides: StateFlow<Map<String, LikeStatus>> = _overrides.asStateFlow()
 
+    // Incremented only on individual likes (not bulk initial library seeds) so background
+    // Liked Music sync doesn't trigger redundant fetches at startup.
+    private val _likeEvents = MutableStateFlow(0L)
+    val likeEvents: StateFlow<Long> = _likeEvents.asStateFlow()
+
     fun set(videoId: String, status: LikeStatus) {
+        val prev = _overrides.value[videoId]
         _overrides.value += (videoId to status)
+        if (status == LikeStatus.LIKE && prev != LikeStatus.LIKE) {
+            _likeEvents.value++
+        }
     }
 
     /**
@@ -43,5 +52,6 @@ object LikeState {
 
     fun clear() {
         _overrides.value = emptyMap()
+        _likeEvents.value = 0L
     }
 }

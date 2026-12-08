@@ -80,6 +80,10 @@ object PlaylistSync {
 
     /** How stale the last whole check may be when the app comes to the front. */
     private const val CATCH_UP_MILLIS = 6L * 60 * 60 * 1000
+    private const val PARTIAL_RETRY_DELAY_MILLIS = 30L * 60 * 1000L
+
+    @Volatile
+    private var channelCreated = false
 
     /** The most one playlist may fetch without being asked; about 1.7 GB of lossless. */
     internal const val ASK_ABOVE = 50
@@ -132,17 +136,9 @@ object PlaylistSync {
                 }
         }
         scope.launch {
-            // Anything that turns a song liked, from any surface: the player,
-            // a menu, the notification. A rating read off the library or a
-            // menu counts too, which costs one page at most and is how a like
-            // made on another device gets noticed while the app is open.
-            var before = LikeState.overrides.value
-            LikeState.overrides.collect { now ->
-                val newlyLiked = now.any { (id, status) ->
-                    status == LikeStatus.LIKE && before[id] != LikeStatus.LIKE
-                }
-                before = now
-                if (newlyLiked && AppSettings.downloadLikedSongs.value) checkLikedSoon(app)
+            // Only real per-track likes trigger a quick Liked Music check, ignoring bulk library seeds.
+            LikeState.likeEvents.collect { count ->
+                if (count > 0L && AppSettings.downloadLikedSongs.value) checkLikedSoon(app)
             }
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -254,7 +250,11 @@ object PlaylistSync {
             if (AppSettings.downloadLikedSongs.value) {
                 if (!AppSettings.downloadsAllowedNow || !checkLiked(context, approved, likedOnly)) whole = false
             }
-            if (whole && !likedOnly) prefs(context).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
+            if (!likedOnly) {
+                val now = System.currentTimeMillis()
+                val stamp = if (whole) now else now - CATCH_UP_MILLIS + PARTIAL_RETRY_DELAY_MILLIS
+                prefs(context).edit().putLong(KEY_LAST_CHECK, stamp).apply()
+            }
         } finally {
             running.unlock()
         }
@@ -444,13 +444,16 @@ object PlaylistSync {
 
     private fun post(context: Context, id: Int, notification: Notification) {
         val manager = notifications(context) ?: return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                context.getString(R.string.playlist_updates_channel),
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply { setShowBadge(false) },
-        )
+        if (!channelCreated) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    context.getString(R.string.playlist_updates_channel),
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply { setShowBadge(false) },
+            )
+            channelCreated = true
+        }
         runCatching { manager.notify(id, notification) }
             .onFailure { Log.w(TAG, "playlist update not posted: ${it.message}") }
     }

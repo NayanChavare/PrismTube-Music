@@ -47,6 +47,17 @@ class DownloadService : Service() {
     @Volatile
     private var current: Song? = null
 
+    private val notificationManager by lazy { getSystemService(NotificationManager::class.java) }
+
+    private val cancelPendingIntent by lazy {
+        PendingIntent.getService(
+            this,
+            0,
+            Intent(this, DownloadService::class.java).setAction(ACTION_CANCEL_ALL),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -188,7 +199,7 @@ class DownloadService : Service() {
     }
 
     private fun postNotification() {
-        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val manager = notificationManager ?: return
         runCatching { manager.notify(NOTIFICATION_ID, buildNotification()) }
     }
 
@@ -219,12 +230,7 @@ class DownloadService : Service() {
             else -> song.artist
         }
 
-        val cancel = PendingIntent.getService(
-            this,
-            0,
-            Intent(this, DownloadService::class.java).setAction(ACTION_CANCEL_ALL),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val cancel = cancelPendingIntent
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_logo)

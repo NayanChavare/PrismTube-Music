@@ -94,6 +94,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     private var delayLeft = FloatArray(0)
     private var delayRight = FloatArray(0)
     private var delaySize = 0
+    private var delayMask = 0
     private var writeIndex = 0
 
     // 3-stage asymmetric Schroeder all-pass ring buffers (zero allocation during process)
@@ -130,6 +131,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             delayLeft = FloatArray(0)
             delayRight = FloatArray(0)
             delaySize = 0
+            delayMask = 0
             writeIndex = 0
             clearAllPassBuffers(reallocateZero = true)
             resetFilterState()
@@ -151,11 +153,13 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         tap4Samples = msToSamples(TAP4_MS, sampleRate)
 
         val requiredSize = maxOf(itdSamples, tap1Samples, tap2Samples, tap3Samples, tap4Samples) + 2
-        if (delayLeft.size != requiredSize) {
-            delayLeft = FloatArray(requiredSize)
-            delayRight = FloatArray(requiredSize)
+        val powerOfTwoSize = Integer.highestOneBit((requiredSize - 1).coerceAtLeast(1)) shl 1
+        if (delayLeft.size != powerOfTwoSize) {
+            delayLeft = FloatArray(powerOfTwoSize)
+            delayRight = FloatArray(powerOfTwoSize)
         }
-        delaySize = requiredSize
+        delaySize = powerOfTwoSize
+        delayMask = powerOfTwoSize - 1
 
         ap1L = ensureAllPassBuffer(ap1L, msToSamples(AP1_L_MS, sampleRate))
         ap2L = ensureAllPassBuffer(ap2L, msToSamples(AP2_L_MS, sampleRate))
@@ -180,6 +184,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         val totalSamples = block.frameCount * 2
         var idx = 0
         var w = writeIndex
+        val mask = delayMask
         val dL = delayLeft
         val dR = delayRight
         val onSpeakers = speakerMode
@@ -232,7 +237,12 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         val bodyWidth = if (onSpeakers) BODY_SIDE_WIDTH_SPEAKER else BODY_SIDE_WIDTH
         val airWidth = if (onSpeakers) AIR_SIDE_WIDTH_SPEAKER else AIR_SIDE_WIDTH
         val decGain = if (onSpeakers) ALLPASS_DECORR_GAIN_SPEAKER else ALLPASS_DECORR_GAIN
-        val crossfeedGain = if (onSpeakers) 0f else ITD_CROSSFEED_GAIN
+        val ap1LLen = ap1LBuf.size
+        val ap2LLen = ap2LBuf.size
+        val ap3LLen = ap3LBuf.size
+        val ap1RLen = ap1RBuf.size
+        val ap2RLen = ap2RBuf.size
+        val ap3RLen = ap3RBuf.size
 
         val oItd = itdSamples
         val oT1 = tap1Samples
@@ -288,64 +298,63 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             var apNext = hpSide - ALLPASS_FEEDBACK * apOutL
             ap1LBuf[iAp1L] = apNext
             var stageL = apOutL + ALLPASS_FEEDBACK * apNext
-            if (++iAp1L >= ap1LBuf.size) iAp1L = 0
+            if (++iAp1L >= ap1LLen) iAp1L = 0
 
             apOutL = ap2LBuf[iAp2L]
             apNext = stageL - ALLPASS_FEEDBACK * apOutL
             ap2LBuf[iAp2L] = apNext
             stageL = apOutL + ALLPASS_FEEDBACK * apNext
-            if (++iAp2L >= ap2LBuf.size) iAp2L = 0
+            if (++iAp2L >= ap2LLen) iAp2L = 0
 
             apOutL = ap3LBuf[iAp3L]
             apNext = stageL - ALLPASS_FEEDBACK * apOutL
             ap3LBuf[iAp3L] = apNext
             stageL = apOutL + ALLPASS_FEEDBACK * apNext
-            if (++iAp3L >= ap3LBuf.size) iAp3L = 0
+            if (++iAp3L >= ap3LLen) iAp3L = 0
 
             var apOutR = ap1RBuf[iAp1R]
             apNext = -hpSide - ALLPASS_FEEDBACK * apOutR
             ap1RBuf[iAp1R] = apNext
             var stageR = apOutR + ALLPASS_FEEDBACK * apNext
-            if (++iAp1R >= ap1RBuf.size) iAp1R = 0
+            if (++iAp1R >= ap1RLen) iAp1R = 0
 
             apOutR = ap2RBuf[iAp2R]
             apNext = stageR - ALLPASS_FEEDBACK * apOutR
             ap2RBuf[iAp2R] = apNext
             stageR = apOutR + ALLPASS_FEEDBACK * apNext
-            if (++iAp2R >= ap2RBuf.size) iAp2R = 0
+            if (++iAp2R >= ap2RLen) iAp2R = 0
 
             apOutR = ap3RBuf[iAp3R]
             apNext = stageR - ALLPASS_FEEDBACK * apOutR
             ap3RBuf[iAp3R] = apNext
             stageR = apOutR + ALLPASS_FEEDBACK * apNext
-            if (++iAp3R >= ap3RBuf.size) iAp3R = 0
+            if (++iAp3R >= ap3RLen) iAp3R = 0
 
             spatialL += stageL * decGain
             spatialR += stageR * decGain
 
             // 3. Lateralized Anatomical HRTF ITD (~0.48ms) + 2-stage 850Hz head-shadow crossfeed
-            // Suppress 55% of center-mono (Mid) before feeding ITD so 1 kHz lead vocals stay
-            // comb-free & upfront while hard-panned instruments wrap naturally around the head.
-            val itdIdx = wrapIndex(w - oItd, ringSize)
-            val itdR = dR[itdIdx]
-            val itdL = dL[itdIdx]
-            val itdMidSuppress = (itdL + itdR) * 0.275f
-            val latItdR = itdR - itdMidSuppress
-            val latItdL = itdL - itdMidSuppress
-            sIldL1 += cIld * (latItdR - sIldL1)
-            sIldL2 += cIld * (sIldL1 - sIldL2)
-            sIldR1 += cIld * (latItdL - sIldR1)
-            sIldR2 += cIld * (sIldR1 - sIldR2)
-            if (crossfeedGain > 0f) {
-                spatialL += sIldL2 * crossfeedGain
-                spatialR += sIldR2 * crossfeedGain
+            // Active on headphones/BT/USB only; completely skipped on physical speakers to save CPU.
+            if (!onSpeakers) {
+                val itdIdx = (w - oItd) and mask
+                val itdR = dR[itdIdx]
+                val itdL = dL[itdIdx]
+                val itdMidSuppress = (itdL + itdR) * 0.275f
+                val latItdR = itdR - itdMidSuppress
+                val latItdL = itdL - itdMidSuppress
+                sIldL1 += cIld * (latItdR - sIldL1)
+                sIldL2 += cIld * (sIldL1 - sIldL2)
+                sIldR1 += cIld * (latItdL - sIldR1)
+                sIldR2 += cIld * (sIldR1 - sIldR2)
+                spatialL += sIldL2 * ITD_CROSSFEED_GAIN
+                spatialR += sIldR2 * ITD_CROSSFEED_GAIN
             }
 
             // 4. Asymmetric 4-tap early room reflections (band-limited 320Hz - 5.6kHz)
-            val t1Idx = wrapIndex(w - oT1, ringSize)
-            val t2Idx = wrapIndex(w - oT2, ringSize)
-            val t3Idx = wrapIndex(w - oT3, ringSize)
-            val t4Idx = wrapIndex(w - oT4, ringSize)
+            val t1Idx = (w - oT1) and mask
+            val t2Idx = (w - oT2) and mask
+            val t3Idx = (w - oT3) and mask
+            val t4Idx = (w - oT4) and mask
 
             // Cross-polarized opposite/same ear reflection sums keep vocals out of mud
             val rawReflL = dR[t1Idx] * REFL_W1 - dL[t2Idx] * REFL_W2 + dR[t3Idx] * REFL_W3 - dL[t4Idx] * REFL_W4
@@ -368,8 +377,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             samples[idx] = spatialL * OUTPUT_GAIN
             samples[idx + 1] = spatialR * OUTPUT_GAIN
 
-            w++
-            if (w >= ringSize) w = 0
+            w = (w + 1) and mask
             idx += 2
         }
 
@@ -452,8 +460,6 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     private fun msToSamples(ms: Float, sr: Int): Int =
         (sr * ms / 1000f).roundToInt().coerceAtLeast(1)
 
-    private fun wrapIndex(idx: Int, size: Int): Int = if (idx < 0) idx + size else idx
-
     private fun resetFilterState() {
         bassLpMid = 0f
         bassLpSide = 0f
@@ -516,6 +522,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         delayLeft = FloatArray(0)
         delayRight = FloatArray(0)
         delaySize = 0
+        delayMask = 0
         writeIndex = 0
         channelCount = 0
         sampleRate = 0
