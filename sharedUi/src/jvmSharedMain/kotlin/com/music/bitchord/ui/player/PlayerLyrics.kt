@@ -766,18 +766,30 @@ private fun rememberLyricClock(
         engine.restart()
         while (true) {
             var updatedPos = clock.longValue
+            var frameAnchorNanos = 0L
             withFrameNanos { frameNanos ->
                 val system = System.nanoTime()
                 val now = if (abs(system - frameNanos) < SAME_CLOCK_NANOS) frameNanos else system
+                frameAnchorNanos = now
                 updatedPos = engine.frame(nanosToMs(now), playhead.reading(isPlaying))
                 clock.longValue = updatedPos
             }
             val sleepMs = idleLyricSleepMs(lines, updatedPos, reduceAnimation)
-            if (sleepMs > 0L) delay(sleepMs)
+            if (sleepMs > 0L) {
+                delay(sleepMs)
+            } else {
+                // Target a 60Hz ceiling: 60Hz panels finish before the next vsync, while
+                // 120Hz/144Hz panels skip redundant intermediate sweeps and cut CPU/GPU draw load.
+                val elapsedMs = ((System.nanoTime() - frameAnchorNanos) / 1_000_000L).coerceAtLeast(0L)
+                val pacingSleepMs = (ACTIVE_LYRIC_FRAME_BUDGET_MS - elapsedMs).coerceAtLeast(0L)
+                if (pacingSleepMs > 0L) delay(pacingSleepMs)
+            }
         }
     }
     return clock
 }
+
+private const val ACTIVE_LYRIC_FRAME_BUDGET_MS = 12L
 
 private fun idleLyricSleepMs(lines: List<LyricLine>, posMs: Long, reduceAnimation: Boolean): Long {
     if (lines.isEmpty()) return 0L

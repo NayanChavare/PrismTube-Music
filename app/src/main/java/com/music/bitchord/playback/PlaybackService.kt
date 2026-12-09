@@ -1,8 +1,10 @@
 package com.music.bitchord.playback
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -11,10 +13,12 @@ import android.media.MediaMetadataRetriever
 import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.widget.Toast
 import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import com.music.bitchord.data.TelemetryProvenance
 import com.music.bitchord.data.model.durationMillis
 import kotlinx.coroutines.sync.Mutex
@@ -878,6 +882,8 @@ class PlaybackService : MediaLibraryService() {
     private var lastPublishedSubtitle: String? = null
     private var lyricsTickerJob: Job? = null
     private var progressReportJob: Job? = null
+    private var screenInteractive = true
+    private var screenStateReceiver: BroadcastReceiver? = null
 
     /**
      * Everything the service books against the player it is currently on.
@@ -1004,7 +1010,7 @@ class PlaybackService : MediaLibraryService() {
                     lyricsTickerJob?.cancel()
                     lyricsTickerJob = null
                     startLyricsTicker()
-                } else {
+                } else if (shouldRunLyricsTicker()) {
                     updateLyricSubtitle()
                 }
             }
@@ -1492,6 +1498,37 @@ class PlaybackService : MediaLibraryService() {
             .setSessionExtras(transportSlotReservations())
             .build()
         refreshCustomLayouts()
+
+        screenInteractive = getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        val screenReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_ON -> {
+                        screenInteractive = true
+                        if (player?.isPlaying == true && shouldRunLyricsTicker()) {
+                            updateLyricSubtitle()
+                            startLyricsTicker()
+                        }
+                    }
+                    Intent.ACTION_SCREEN_OFF -> {
+                        screenInteractive = false
+                        if (carControllers.isEmpty()) {
+                            pauseLyricsTicker()
+                        }
+                    }
+                }
+            }
+        }
+        screenStateReceiver = screenReceiver
+        ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
 
         // Last, so a receiver that outlived the app is adopted by a service
         // whose queue is already restored.
@@ -5839,6 +5876,10 @@ class PlaybackService : MediaLibraryService() {
         }
         callResumeJob?.cancel()
         callResumeJob = null
+        screenStateReceiver?.let {
+            runCatching { unregisterReceiver(it) }
+            screenStateReceiver = null
+        }
         player?.let {
             saveQueueSnapshot(it)
             savePlaybackState(it)
@@ -5922,7 +5963,7 @@ class PlaybackService : MediaLibraryService() {
             }
             withContext(Dispatchers.Main) {
                 serviceLyrics = lines
-                if (player?.isPlaying == true) {
+                if (player?.isPlaying == true && shouldRunLyricsTicker()) {
                     updateLyricSubtitle()
                     startLyricsTicker()
                 }
@@ -5930,14 +5971,19 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun shouldRunLyricsTicker(): Boolean =
+        AppSettings.syncedLyrics.value &&
+            !serviceLyrics.isNullOrEmpty() &&
+            (screenInteractive || carControllers.isNotEmpty())
+
     private fun startLyricsTicker() {
-        if (!AppSettings.syncedLyrics.value || serviceLyrics.isNullOrEmpty()) {
-            stopLyricsTicker()
+        if (!shouldRunLyricsTicker()) {
+            pauseLyricsTicker()
             return
         }
         if (lyricsTickerJob?.isActive == true) return
         lyricsTickerJob = scope.launch(Dispatchers.Main) {
-            while (isActive && AppSettings.syncedLyrics.value && !serviceLyrics.isNullOrEmpty()) {
+            while (isActive && shouldRunLyricsTicker()) {
                 val nextDelayMs = updateLyricSubtitle()
                 delay(nextDelayMs)
             }
@@ -5945,9 +5991,14 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun stopLyricsTicker() {
+    /** Stops the ticker without emitting a metadata update while the screen is asleep. */
+    private fun pauseLyricsTicker() {
         lyricsTickerJob?.cancel()
         lyricsTickerJob = null
+    }
+
+    private fun stopLyricsTicker() {
+        pauseLyricsTicker()
         updateLyricSubtitle()
     }
 
@@ -6568,11 +6619,15 @@ class PlaybackService : MediaLibraryService() {
             if (session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)) {
                 carControllers += controller
                 refreshCustomLayouts()
+                if (player?.isPlaying == true) startLyricsTicker()
             }
         }
 
         override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
-            if (carControllers.remove(controller)) refreshCustomLayouts()
+            if (carControllers.remove(controller)) {
+                refreshCustomLayouts()
+                if (!shouldRunLyricsTicker()) pauseLyricsTicker()
+            }
         }
 
         override fun onCustomCommand(

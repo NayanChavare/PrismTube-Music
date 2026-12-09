@@ -1460,7 +1460,7 @@ fun SettingsScreen(
                         textDecoration = TextDecoration.Underline,
                     ),
                 )
-                withLink(LinkAnnotation.Url("https://github.com/NayanChavare/BitChord", linkStyles)) {
+                withLink(LinkAnnotation.Url("https://github.com/NayanChavare/PrismTube-Music.git", linkStyles)) {
                     append("GitHub")
                 }
                 append("  ")

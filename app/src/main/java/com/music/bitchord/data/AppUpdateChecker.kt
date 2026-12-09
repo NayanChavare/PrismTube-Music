@@ -69,7 +69,7 @@ object AppUpdateChecker {
     private val TRAILING_DIGITS_REGEX = Regex("(\\d+)$")
 
     private const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/NayanChavare/BitChord/releases/latest"
+        "https://api.github.com/repos/NayanChavare/PrismTube-Music/releases/latest"
 
     private val json = Json { ignoreUnknownKeys = true }
     internal val installerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

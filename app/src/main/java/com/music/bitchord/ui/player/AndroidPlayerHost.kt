@@ -3,6 +3,7 @@ package com.music.bitchord.ui.player
 import android.content.Context
 import android.database.ContentObserver
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -288,8 +289,21 @@ private class MusicStreamVolume(private val context: Context) : SystemVolume {
             true,
             object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) = refresh()
+
+                override fun onChange(selfChange: Boolean, uri: Uri?) {
+                    // Settings.System.CONTENT_URI notifies on every brightness, timeout,
+                    // or OEM sensor write; only music stream volume changes affect this bar.
+                    val key = uri?.lastPathSegment
+                    if (key == null || key.startsWith(VOLUME_MUSIC_KEY_PREFIX)) {
+                        refresh()
+                    }
+                }
             },
         )
+    }
+
+    private companion object {
+        const val VOLUME_MUSIC_KEY_PREFIX = "volume_music"
     }
 
     private fun max(): Int = manager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15

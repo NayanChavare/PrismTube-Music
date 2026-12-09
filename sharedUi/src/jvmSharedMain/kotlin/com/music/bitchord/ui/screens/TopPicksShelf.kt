@@ -653,6 +653,7 @@ private fun String?.whenArtworkReady(): String? = if (LocalArtworkImages.current
 
 /** One full breath of the stations' motion. Slow on purpose: it is a cover, not a spinner. */
 private const val STATION_PERIOD_MS = 9_000
+private const val STATION_FRAME_GAP_MS = 100L
 
 /**
  * A 0→1 loop of [periodMs], held wherever it is while [LocalArtworkMotion] is
@@ -662,11 +663,14 @@ private const val STATION_PERIOD_MS = 9_000
  * redraw of that one canvas and never a recomposition.
  */
 @Composable
-private fun loopPhase(periodMs: Int): State<Float> {
+private fun loopPhase(
+    periodMs: Int,
+    frameGapMs: Long = MOTION_FRAME_GAP_MS,
+): State<Float> {
     val phase = remember { mutableFloatStateOf(0f) }
     val running = LocalArtworkMotion.current
     val scrolling = LocalArtworkScrolling.current
-    LaunchedEffect(running, periodMs, scrolling) {
+    LaunchedEffect(running, periodMs, frameGapMs, scrolling) {
         if (!running) return@LaunchedEffect
         var last = Long.MIN_VALUE
         while (true) {
@@ -684,7 +688,7 @@ private fun loopPhase(periodMs: Int): State<Float> {
             }
             // A nine-second breath doesn't need every vsync, and each frame of
             // it redraws the page under the glass — see MOTION_FRAME_GAP_MS.
-            delay(MOTION_FRAME_GAP_MS)
+            delay(frameGapMs)
         }
     }
     return phase
@@ -737,7 +741,7 @@ private class PersonalBrushes(val background: Brush, val layers: List<Brush>)
  */
 @Composable
 private fun PersonalStationArt(modifier: Modifier) {
-    val phase by loopPhase(STATION_PERIOD_MS)
+    val phaseState = loopPhase(STATION_PERIOD_MS, STATION_FRAME_GAP_MS)
     val path = remember { Path() }
     val brushes = remember {
         SizeCache { size ->
@@ -757,6 +761,7 @@ private fun PersonalStationArt(modifier: Modifier) {
         }
     }
     Canvas(modifier.then(RetainedArt)) {
+        val phase = phaseState.value
         val w = size.width
         val h = size.height
         val cached = brushes.get(size)
@@ -794,7 +799,7 @@ private class DiscoveryBrushes(val background: Brush, val top: List<Brush>, val 
  */
 @Composable
 private fun DiscoveryStationArt(modifier: Modifier) {
-    val phase by loopPhase(STATION_PERIOD_MS)
+    val phaseState = loopPhase(STATION_PERIOD_MS, STATION_FRAME_GAP_MS)
     val path = remember { Path() }
     val brushes = remember {
         SizeCache { size ->
@@ -821,6 +826,7 @@ private fun DiscoveryStationArt(modifier: Modifier) {
         }
     }
     Canvas(modifier.then(RetainedArt)) {
+        val phase = phaseState.value
         val w = size.width
         val h = size.height
         val cached = brushes.get(size)

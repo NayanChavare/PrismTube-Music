@@ -3644,7 +3644,13 @@ fun NowPlayingScreen(
                                         .graphicsLayer { alpha = if (lyricsPanelVisible) panelFade.value else 0f }
                                         // Above the mesh, so the share bar frosts the words
                                         // under it and not just the backdrop.
-                                        .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = 1f) else Modifier),
+                                        .then(
+                                            if (!frostOff && lyricPicker.picking) {
+                                                Modifier.hazeSource(queueHaze, zIndex = 1f)
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                                 ) { particleProgress ->
                                     LyricsPanel(
                                         lines = lyrics.orEmpty(),

@@ -15,7 +15,6 @@ import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
-import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import com.music.bitchord.auth.AuthStore
@@ -204,8 +203,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
      * identifying agent. Anything else falls through to Coil's own fetchers.
      */
     private val coilHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(4, 30, TimeUnit.SECONDS))
+        com.music.bitchord.data.Http.transportClient.newBuilder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .addInterceptor { chain ->
@@ -213,7 +211,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                     chain.request().newBuilder()
                         .header(
                             "User-Agent",
-                            "BitChord/${BuildConfig.VERSION_NAME} (Android; +https://github.com/NayanChavare/BitChord)",
+                            "PrismTubeMusic/${BuildConfig.VERSION_NAME} (Android; +https://github.com/NayanChavare/PrismTube-Music)",
                         )
                         .build(),
                 )
