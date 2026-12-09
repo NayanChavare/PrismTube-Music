@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import com.music.bitchord.ui.rememberIsForeground
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -94,9 +95,15 @@ fun ReplayYearButton(badge: ReplayYearBadge, height: Dp, modifier: Modifier = Mo
     val rollOut = remember { Animatable(0f) }
     val inEnd = glyphs.length * GLYPH_STAGGER + GLYPH_MS + PLAY_MS
     val outEnd = glyphs.length * OUT_STAGGER + OUT_MS
-    LaunchedEffect(reduceMotion, glyphs) {
+    val foreground = rememberIsForeground()
+    val artworkMotion = LocalArtworkMotion.current
+    LaunchedEffect(reduceMotion, glyphs, foreground, artworkMotion) {
         rollOut.snapTo(0f)
         if (reduceMotion) {
+            rollIn.snapTo(inEnd)
+            return@LaunchedEffect
+        }
+        if (!foreground || !artworkMotion) {
             rollIn.snapTo(inEnd)
             return@LaunchedEffect
         }

@@ -448,7 +448,9 @@ private fun CardPreview(
         return
     }
     var elapsedMs by remember(painter, timeline) { mutableLongStateOf(0L) }
-    LaunchedEffect(painter, timeline) {
+    val foreground = com.music.bitchord.ui.rememberIsForeground()
+    LaunchedEffect(painter, timeline, foreground) {
+        if (!foreground) return@LaunchedEffect
         val start = withFrameMillis { it }
         val length = (timeline.durationMs + PREVIEW_REST_MS).coerceAtLeast(1L)
         while (true) withFrameMillis { elapsedMs = (it - start) % length }

@@ -151,6 +151,7 @@ internal class GlassPillMotion(
     private val squashModel = PillSquashModel()
 
     private var running = false
+    private var motionJob: kotlinx.coroutines.Job? = null
 
     /** A tab was chosen: travel there, lifted. Re-choosing the current tab is a no-op. */
     fun animateTo(next: Int) {
@@ -186,6 +187,9 @@ internal class GlassPillMotion(
         handover = 1.0
         squash = 0.0
         squashModel.stop()
+        motionJob?.cancel()
+        motionJob = null
+        running = false
         travelSign = 0.0
         travelSignEased = 0.0
         publish()
@@ -236,7 +240,8 @@ internal class GlassPillMotion(
     private fun start() {
         if (running) return
         running = true
-        scope.launch {
+        motionJob?.cancel()
+        motionJob = scope.launch {
             var last = -1L
             try {
                 while (true) {
@@ -246,6 +251,7 @@ internal class GlassPillMotion(
                     if (!tick(dt, now / 1e9)) break
                 }
             } finally {
+                motionJob = null
                 running = false
             }
         }

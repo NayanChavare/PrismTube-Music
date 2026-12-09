@@ -142,6 +142,7 @@ import com.music.bitchord.ui.haptics.Haptics
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.rememberIsForeground
+import kotlinx.coroutines.flow.collectLatest
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -603,6 +604,7 @@ internal fun CurrentLyricStrip(
     lyricsUnavailable: Boolean,
     loadingText: String,
     onClick: () -> Unit,
+    active: Boolean = true,
 ) {
     // Compute the active lyric text so we can determine RTL direction at the
     // strip level.  This lets us override the parent Column's forced
@@ -610,7 +612,7 @@ internal fun CurrentLyricStrip(
     val isSynced = remember(lines) { lines.any { it.timeMs > 0L } }
     var stripRtl by remember { mutableStateOf(false) }
     var activeText by remember { mutableStateOf("") }
-    val clock = if (isSynced) rememberLyricClock(trackKey, playhead, isPlaying, lines = lines) else null
+    val clock = if (isSynced) rememberLyricClock(trackKey, playhead, isPlaying, active = active, lines = lines) else null
     if (clock != null) {
         val index by remember(lines) {
             derivedStateOf { lines.indexOfLast { it.timeMs <= clock.longValue } }
@@ -758,7 +760,8 @@ private fun rememberLyricClock(
     // Gated on the app being on screen. When the current line is static (no word-sync sweep
     // and >900ms away from the next transition), sleep adaptively between checks rather than
     // waking the UI thread at 60-144Hz for unchanged text.
-    LaunchedEffect(engine, playhead, isPlaying, active, foreground, lines) {
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    LaunchedEffect(engine, playhead, isPlaying, active, foreground, lines, reduceAnimation) {
         if (!isPlaying || !active || !foreground) return@LaunchedEffect
         engine.restart()
         while (true) {
@@ -769,18 +772,18 @@ private fun rememberLyricClock(
                 updatedPos = engine.frame(nanosToMs(now), playhead.reading(isPlaying))
                 clock.longValue = updatedPos
             }
-            val sleepMs = idleLyricSleepMs(lines, updatedPos)
+            val sleepMs = idleLyricSleepMs(lines, updatedPos, reduceAnimation)
             if (sleepMs > 0L) delay(sleepMs)
         }
     }
     return clock
 }
 
-private fun idleLyricSleepMs(lines: List<LyricLine>, posMs: Long): Long {
+private fun idleLyricSleepMs(lines: List<LyricLine>, posMs: Long, reduceAnimation: Boolean): Long {
     if (lines.isEmpty()) return 0L
     val idx = lines.indexOfLast { it.timeMs <= posMs }
     val current = lines.getOrNull(idx)
-    if (current != null && !current.isGap && current.isWordSynced) return 0L
+    if (!reduceAnimation && current != null && !current.isGap && current.isWordSynced) return 0L
     val nextLine = lines.getOrNull(idx + 1)
     if (nextLine == null) {
         val sinceStart = if (current != null) posMs - current.timeMs else 0L

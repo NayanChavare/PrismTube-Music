@@ -4,7 +4,9 @@ import com.music.bitchord.data.AppUpdateChecker
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdateAssetSelectionTest {
@@ -48,5 +50,44 @@ class UpdateAssetSelectionTest {
         // A dev build offered the release APK.
         assertEquals(false, AppUpdateChecker.isExpectedPackage("com.prismtube.music", "com.prismtube.music.dev"))
         assertEquals(false, AppUpdateChecker.isExpectedPackage(null, "com.prismtube.music"))
+    }
+
+    @Test
+    fun `hotfix releases outrank base releases while betas stay older`() {
+        assertTrue(AppUpdateChecker.isNewer("3.5.2.1", "3.5.2"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.2.2", "3.5.2.1"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.3", "3.5.2.9"))
+        assertTrue(AppUpdateChecker.isNewer("v3.5.2-hotfix1", "3.5.2"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.2-hotfix2", "3.5.2-hotfix1"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.2-hf1", "3.5.2"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.2-patch1", "3.5.2"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.2-hotfix", "3.5.2"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.2", "3.5.2-beta1"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.2-beta2", "3.5.2-beta1"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.2-hotfix1", "3.5.2-hotfix1-beta1"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.2.2", "3.5.2-hotfix1"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.2-beta1", "3.5.2-alpha9"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.2-beta10", "3.5.2-beta9"))
+        assertTrue(AppUpdateChecker.isNewer("3.5.2-rc1", "3.5.2-beta10"))
+
+        assertFalse(AppUpdateChecker.isNewer("3.5.2", "3.5.2"))
+        assertFalse(AppUpdateChecker.isNewer("3.5.2", "3.5.2.1"))
+        assertFalse(AppUpdateChecker.isNewer("3.5.2-beta1", "3.5.2"))
+        assertFalse(AppUpdateChecker.isNewer("3.5.2-beta9", "3.5.2-rc1"))
+        assertFalse(AppUpdateChecker.isNewer("3.5.2", "3.5.2-hotfix1"))
+    }
+
+    @Test
+    fun `version code and signing certificate checks reject downgrades and foreign keys`() {
+        assertTrue(AppUpdateChecker.isCompatibleVersionCode(210L, 200L))
+        assertTrue(AppUpdateChecker.isCompatibleVersionCode(200L, 200L))
+        assertFalse(AppUpdateChecker.isCompatibleVersionCode(199L, 200L))
+
+        val trusted = setOf("a".repeat(64))
+        assertTrue(AppUpdateChecker.haveMatchingSigners(trusted, setOf("a".repeat(64))))
+        assertTrue(AppUpdateChecker.haveMatchingSigners(trusted, setOf("b".repeat(64), "a".repeat(64))))
+        assertFalse(AppUpdateChecker.haveMatchingSigners(trusted, setOf("b".repeat(64))))
+        assertFalse(AppUpdateChecker.haveMatchingSigners(emptySet(), trusted))
+        assertFalse(AppUpdateChecker.haveMatchingSigners(trusted, emptySet()))
     }
 }

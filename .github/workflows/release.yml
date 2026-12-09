@@ -3,9 +3,18 @@ name: Release APK
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Release version (e.g., 2.0.0 or 2.0.1-beta1)'
+      release_type:
+        description: 'Release type (hotfix auto-increments a 4th patch digit when version is left blank)'
         required: true
+        default: 'standard'
+        type: choice
+        options:
+          - standard
+          - hotfix
+      version:
+        description: 'Release version (e.g., 2.0.0, 2.0.1-beta1, or 2.0.0.1; leave blank for automatic hotfix)'
+        required: false
+        default: ''
         type: string
       prerelease:
         description: 'Mark GitHub release as a pre-release'
@@ -14,6 +23,11 @@ on:
         type: boolean
       release_notes:
         description: 'Optional release notes (leave empty to auto-generate from commits)'
+        required: false
+        default: ''
+        type: string
+      git_ref:
+        description: 'Optional branch, tag, or commit SHA to build (defaults to workflow branch)'
         required: false
         default: ''
         type: string
@@ -29,36 +43,49 @@ jobs:
     - name: Checkout Repository
       uses: actions/checkout@v4
       with:
+        ref: ${{ inputs.git_ref || github.ref }}
         fetch-depth: 0
 
     - name: Prepare Version & Commit If Changed
       id: version
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_RELEASE_TYPE: ${{ inputs.release_type }}
+        INPUT_PRERELEASE: ${{ inputs.prerelease }}
       run: |
-        RAW_VERSION="${{ inputs.version }}"
-        VERSION="${RAW_VERSION#v}"
-        if [ -z "$VERSION" ] || ! [[ "$VERSION" =~ ^[0-9A-Za-z._+-]+$ ]]; then
-          echo "ERROR: Invalid version '$RAW_VERSION'" >&2
-          exit 1
-        fi
-        TAG="v${VERSION}"
-        echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-        echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-
         CURRENT_NAME="$(sed -n 's/^extra\["bitchordVersionName"\] = "\(.*\)"/\1/p' build.gradle.kts)"
         CURRENT_CODE="$(sed -n 's/^extra\["bitchordVersionCode"\] = \([0-9]*\)/\1/p' build.gradle.kts)"
-        echo "Current build.gradle.kts versionName=${CURRENT_NAME} versionCode=${CURRENT_CODE}"
+        CURRENT_BETA="$(sed -n 's/^extra\["bitchordBetaSuffix"\] = "\(.*\)"/\1/p' build.gradle.kts)"
+        echo "Current build.gradle.kts versionName=${CURRENT_NAME} betaSuffix='${CURRENT_BETA}' versionCode=${CURRENT_CODE} release_type=${INPUT_RELEASE_TYPE}"
 
-        if [ "$VERSION" != "$CURRENT_NAME" ]; then
-          NEXT_CODE=$((CURRENT_CODE + 1))
-          sed -i "s/^extra\[\"bitchordVersionCode\"\] = .*/extra[\"bitchordVersionCode\"] = ${NEXT_CODE}/" build.gradle.kts
-          sed -i "s/^extra\[\"bitchordVersionName\"\] = .*/extra[\"bitchordVersionName\"] = \"${VERSION}\"/" build.gradle.kts
-          sed -i "s/^extra\[\"bitchordBetaSuffix\"\] = .*/extra[\"bitchordBetaSuffix\"] = \"\"/" build.gradle.kts
+        python3 .github/scripts/resolve_version.py \
+          --current-version "$CURRENT_NAME" \
+          --current-code "$CURRENT_CODE"
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add build.gradle.kts
-          git commit -m "bitchord: bump version to ${TAG} (${NEXT_CODE})"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+        VERSION_NAME="$(grep '^version_name=' "$GITHUB_OUTPUT" | tail -n1 | cut -d= -f2-)"
+        VERSION_CODE="$(grep '^version_code=' "$GITHUB_OUTPUT" | tail -n1 | cut -d= -f2-)"
+        BETA_SUFFIX="$(grep '^beta_suffix=' "$GITHUB_OUTPUT" | tail -n1 | cut -d= -f2-)"
+        TAG="$(grep '^tag=' "$GITHUB_OUTPUT" | tail -n1 | cut -d= -f2-)"
+        IS_HOTFIX="$(grep '^is_hotfix=' "$GITHUB_OUTPUT" | tail -n1 | cut -d= -f2-)"
+
+        if [ "$VERSION_NAME" != "$CURRENT_NAME" ] || [ "$BETA_SUFFIX" != "$CURRENT_BETA" ]; then
+          sed -i "s/^extra\[\"bitchordVersionCode\"\] = .*/extra[\"bitchordVersionCode\"] = ${VERSION_CODE}/" build.gradle.kts
+          sed -i "s/^extra\[\"bitchordVersionName\"\] = .*/extra[\"bitchordVersionName\"] = \"${VERSION_NAME}\"/" build.gradle.kts
+          sed -i "s/^extra\[\"bitchordBetaSuffix\"\] = .*/extra[\"bitchordBetaSuffix\"] = \"${BETA_SUFFIX}\"/" build.gradle.kts
+
+          if [ -z "${{ inputs.git_ref }}" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add build.gradle.kts
+            if ! git diff --cached --quiet; then
+              if [ "$IS_HOTFIX" = "true" ]; then
+                git commit -m "ptmusic: release hotfix ${TAG} (${VERSION_CODE})"
+              else
+                git commit -m "ptmusic: bump version to ${TAG} (${VERSION_CODE})"
+              fi
+              git push origin "HEAD:${GITHUB_REF_NAME}"
+            fi
+          fi
         fi
 
     - name: Set up JDK 17
@@ -77,9 +104,7 @@ jobs:
         KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
       run: |
-        echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > local.properties
-        echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
-        echo "LISTEN_TOGETHER_SERVER=${{ secrets.LISTEN_TOGETHER_SERVER }}" >> local.properties
+        : > local.properties
 
         if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
           echo "ERROR: Missing signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)." >&2
@@ -153,6 +178,11 @@ jobs:
       run: |
         TAG="${{ steps.version.outputs.tag }}"
         VERSION="${{ steps.version.outputs.version }}"
+        IS_HOTFIX="${{ steps.version.outputs.is_hotfix }}"
+        TITLE="PrismTube Music ${TAG}"
+        if [ "$IS_HOTFIX" = "true" ]; then
+          TITLE="${TITLE} (Hotfix)"
+        fi
 
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -161,7 +191,7 @@ jobs:
 
         if gh release view "$TAG" >/dev/null 2>&1; then
           gh release upload "$TAG" release-apks/*.apk --clobber
-          EDIT_FLAGS=(--title "PrismTube Music ${TAG}")
+          EDIT_FLAGS=(--title "${TITLE}")
           if [ "${{ inputs.prerelease }}" = "true" ]; then
             EDIT_FLAGS+=(--prerelease)
           else
@@ -172,7 +202,7 @@ jobs:
           fi
           gh release edit "$TAG" "${EDIT_FLAGS[@]}"
         else
-          CREATE_FLAGS=(--title "PrismTube Music ${TAG}")
+          CREATE_FLAGS=(--title "${TITLE}")
           if [ "${{ inputs.prerelease }}" = "true" ]; then
             CREATE_FLAGS+=(--prerelease)
           else

@@ -414,22 +414,7 @@ object AudioCache {
             .isSuccess
     }
 
-    /**
-     * The videoId behind a request. Playback asks through the custom scheme;
-     * read-ahead builds the same URI, so both land on one cache entry.
-     */
-    /**
-     * Marks a read made for the BitChord watch app. Its streams are capped below
-     * lossless — see [AppSettings.streamCeilingOverride] — and so are kept apart
-     * from this phone's own: a lossless file cached by the phone must never be
-     * what the watch is handed, and the other way round.
-     */
-    const val WATCH_READ_PARAM = "watch_read"
-
-    private val keyFactory = CacheKeyFactory { spec ->
-        val key = phoneKey(spec)
-        if (spec.uri.getQueryParameter(WATCH_READ_PARAM) != null) "$key#watch" else key
-    }
+    private val keyFactory = CacheKeyFactory { spec -> phoneKey(spec) }
 
     private fun phoneKey(spec: androidx.media3.datasource.DataSpec): String =
         spec.uri.getQueryParameter("v")
@@ -907,7 +892,6 @@ object AudioCache {
     fun completeCopyOf(mediaId: String): CompleteCopy? {
         if (!::cache.isInitialized || mediaId.isBlank()) return null
         return keysOf(mediaId)
-            .filterNot { it.endsWith("#watch") }
             // Never an addon's own file. Those are kept to be *played* — see
             // [keepsAddonCopy] — and an addon whose manifest says
             // `allowDownloads: 0` plays but does not download. Copying its file

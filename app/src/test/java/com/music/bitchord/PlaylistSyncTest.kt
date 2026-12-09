@@ -107,7 +107,6 @@ class PlaylistSyncTest {
         assertNull(PlaylistSync.syncableBrowseId(record("MPREb_1", playlist = false)))
         assertNull(PlaylistSync.syncableBrowseId(record("VLOLAK1", playlist = false)))
         assertNull(PlaylistSync.syncableBrowseId(record("local:playlist:sp_local_1")))
-        assertNull(PlaylistSync.syncableBrowseId(record("spotify:playlist:1")))
     }
 
     @Test

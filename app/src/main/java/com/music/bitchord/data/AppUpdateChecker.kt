@@ -1,15 +1,25 @@
 package com.music.bitchord.data
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
+import androidx.core.content.pm.PackageInfoCompat
 import com.music.bitchord.BuildConfig
+import com.music.bitchord.data.DebugLog as Log
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -19,6 +29,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * BitChord ships as a sideloaded APK off GitHub Releases rather than through
@@ -52,11 +63,16 @@ object AppUpdateChecker {
     )
 
     private const val CACHE_SUBDIR = "updates"
+    private const val ACTION_INSTALL_STATUS = "com.music.bitchord.action.UPDATE_INSTALL_STATUS"
+    private const val INSTALL_REQUEST_CODE = 0x5054
+    private val HOTFIX_TOKEN_REGEX = Regex("^(?:hotfix|hf|patch)(\\d*)$", RegexOption.IGNORE_CASE)
+    private val TRAILING_DIGITS_REGEX = Regex("(\\d+)$")
 
     private const val LATEST_RELEASE_URL =
         "https://api.github.com/repos/NayanChavare/BitChord/releases/latest"
 
     private val json = Json { ignoreUnknownKeys = true }
+    internal val installerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _available = MutableStateFlow<UpdateInfo?>(null)
     val available = _available.asStateFlow()
@@ -66,6 +82,7 @@ object AppUpdateChecker {
         data object Idle : DownloadState
         data class Downloading(val fraction: Float) : DownloadState
         data class Ready(val file: File) : DownloadState
+        data object Installing : DownloadState
         data class Failed(val message: String) : DownloadState
     }
 
@@ -108,7 +125,14 @@ object AppUpdateChecker {
      * out whether a leftover file is still good.
      */
     suspend fun clearCache(context: Context) = withContext(Dispatchers.IO) {
-        File(context.cacheDir, CACHE_SUBDIR).listFiles()?.forEach { it.delete() }
+        clearCacheFiles(context)
+    }
+
+    internal fun clearCacheFiles(context: Context) {
+        runCatching {
+            val dir = File(context.cacheDir, CACHE_SUBDIR)
+            dir.listFiles()?.forEach { it.delete() }
+        }
     }
 
     /**
@@ -176,9 +200,11 @@ object AppUpdateChecker {
 
         runCatching {
             val dir = File(context.cacheDir, CACHE_SUBDIR).apply { mkdirs() }
-            // Drop anything left over from an earlier attempt.
+            // Drop anything left over from an earlier attempt, and write into
+            // a `.part` temp file so an interrupted stream never appears ready.
             dir.listFiles()?.forEach { it.delete() }
             val target = File(dir, "bitchord-${info.version}.apk")
+            val partFile = File(dir, "${target.name}.part")
 
             val request = Request.Builder().url(url).build()
             val digest = MessageDigest.getInstance("SHA-256")
@@ -189,11 +215,11 @@ object AppUpdateChecker {
                 val total = body.contentLength().takeIf { it > 0 }
 
                 body.byteStream().use { input ->
-                    target.outputStream().use { output ->
+                    partFile.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
                             if (downloadCancelled) {
-                                target.delete()
+                                partFile.delete()
                                 _download.value = DownloadState.Idle
                                 return@withContext
                             }
@@ -210,19 +236,21 @@ object AppUpdateChecker {
                     }
                 }
             }
-            val actual = digest.digest().joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
-            val expectedSize = info.apkSize
-            val failure = when {
-                expectedSize != null && readTotal != expectedSize -> "Downloaded APK size does not match the release"
-                info.apkSha256 != null && !info.apkSha256.equals(actual, ignoreCase = true) ->
-                    "Downloaded APK failed its SHA-256 check"
-                else -> null
-            }
-            if (failure != null) {
+            val actual = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
+            val failure = verifyDownloadedApk(
+                context = context.applicationContext,
+                file = partFile,
+                expectedSize = info.apkSize,
+                actualSize = readTotal,
+                expectedSha256 = info.apkSha256,
+                actualSha256 = actual,
+            )
+            if (failure != null || !partFile.renameTo(target)) {
                 // Never leave a file that failed verification where a later
                 // install could pick it up.
+                partFile.delete()
                 target.delete()
-                error(failure)
+                error(failure ?: "Could not finalize downloaded APK")
             }
             _download.value = DownloadState.Ready(target)
         }.onFailure { error ->
@@ -245,76 +273,253 @@ object AppUpdateChecker {
     }
 
     /**
-     * Hands a downloaded APK to the system installer.
-     *
-     * Sideloaded apps need the user's blessing per app ("install unknown apps");
-     * without it the installer intent silently does nothing on most ROMs, so
-     * the user is sent to that one switch first and taps Install again after.
-     * Some TV builds have no such settings screen; there the installer is
-     * launched anyway and shows its own "not allowed" prompt with a way in.
+     * Re-verifies [file], streams it into Android's [PackageInstaller] session,
+     * and removes the cached APK immediately after commit so update files do not
+     * remain on storage.
      */
     fun installApk(context: Context, file: File) {
+        if (_download.value is DownloadState.Installing) return
+        val appContext = context.applicationContext
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !context.packageManager.canRequestPackageInstalls()
+            !appContext.packageManager.canRequestPackageInstalls()
         ) {
             val opened = runCatching {
-                context.startActivity(
+                appContext.startActivity(
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
-                        .setData(Uri.parse("package:${context.packageName}"))
+                        .setData(Uri.parse("package:${appContext.packageName}"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }.isSuccess
             if (opened) return
         }
-        // Digest and size are checked before this point; also refuse an APK
-        // that is a different package, which would otherwise hand the user a
-        // silent failed install after a 100 MB download.
-        //
-        // Reported through the download state, never thrown: both the phone
-        // and TV dialogs call this straight from a click handler, so an
-        // exception here would crash the app (e.g. a dev build offered the
-        // release package).
-        val archive = runCatching { context.packageManager.getPackageArchiveInfo(file.absolutePath, 0) }.getOrNull()
-        if (!isExpectedPackage(archive?.packageName, context.packageName)) {
-            file.delete()
-            _download.value = DownloadState.Failed("Downloaded APK is not ${context.packageName}")
-            return
+
+        val info = _available.value
+        _download.value = DownloadState.Installing
+        installerScope.launch {
+            var session: PackageInstaller.Session? = null
+            var committed = false
+            try {
+                val failure = verifyDownloadedApk(
+                    context = appContext,
+                    file = file,
+                    expectedSize = info?.apkSize,
+                    actualSize = null,
+                    expectedSha256 = info?.apkSha256,
+                    actualSha256 = null,
+                )
+                if (failure != null) {
+                    file.delete()
+                    _download.value = DownloadState.Failed(failure)
+                    return@launch
+                }
+
+                val installer = appContext.packageManager.packageInstaller
+                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                    setAppPackageName(appContext.packageName)
+                }
+                val sessionId = installer.createSession(params)
+                session = installer.openSession(sessionId)
+                file.inputStream().use { input ->
+                    session.openWrite("update.apk", 0L, file.length()).use { output ->
+                        input.copyTo(output, bufferSize = 64 * 1024)
+                        session.fsync(output)
+                    }
+                }
+                val callbackIntent = Intent(appContext, UpdateInstallReceiver::class.java).apply {
+                    action = ACTION_INSTALL_STATUS
+                }
+                val pendingFlags = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0) or
+                    PendingIntent.FLAG_UPDATE_CURRENT
+                val statusIntent = PendingIntent.getBroadcast(
+                    appContext,
+                    INSTALL_REQUEST_CODE,
+                    callbackIntent,
+                    pendingFlags,
+                )
+                session.commit(statusIntent.intentSender)
+                committed = true
+                // System PackageInstaller holds its own staged copy after commit,
+                // so wipe our cached APK right away regardless of install outcome.
+                clearCacheFiles(appContext)
+            } catch (error: Throwable) {
+                Log.w("BitChord", "Failed to stage update APK: ${error.message}")
+                if (!committed) runCatching { session?.abandon() }
+                clearCacheFiles(appContext)
+                _download.value = DownloadState.Failed(error.message ?: "Couldn’t start installer")
+            } finally {
+                runCatching { session?.close() }
+            }
         }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        context.startActivity(
-            Intent(Intent.ACTION_INSTALL_PACKAGE)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-                .putExtra(Intent.EXTRA_RETURN_RESULT, true)
-                .addFlags(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_ACTIVITY_NEW_TASK,
-                ),
-        )
+    }
+
+    internal fun onUserPromptDispatched(context: Context) {
+        clearCacheFiles(context)
+        if (_download.value is DownloadState.Installing) {
+            _download.value = DownloadState.Idle
+        }
+    }
+
+    internal fun onInstallSucceeded(context: Context) {
+        clearCacheFiles(context)
+        _download.value = DownloadState.Idle
+        _available.value = null
+    }
+
+    internal fun onInstallAborted(context: Context) {
+        clearCacheFiles(context)
+        if (_download.value !is DownloadState.Failed) {
+            _download.value = DownloadState.Idle
+        }
+    }
+
+    internal fun onInstallFailed(context: Context, message: String) {
+        clearCacheFiles(context)
+        _download.value = DownloadState.Failed(message)
+    }
+
+    /**
+     * Verifies a downloaded update APK on disk before surfacing it as ready or
+     * handing it to [PackageInstaller]: non-empty file, exact asset size and
+     * SHA-256 (when published), matching package name, non-downgrade version
+     * code, and matching signing certificate fingerprint.
+     */
+    private fun verifyDownloadedApk(
+        context: Context,
+        file: File,
+        expectedSize: Long?,
+        actualSize: Long?,
+        expectedSha256: String?,
+        actualSha256: String?,
+    ): String? {
+        if (!file.isFile || !file.exists()) return "Downloaded APK is missing"
+        val size = actualSize ?: file.length()
+        if (size <= 0L) return "Downloaded APK is empty"
+        if (expectedSize != null && size != expectedSize) {
+            return "Downloaded APK size does not match the release"
+        }
+        val sha256 = actualSha256 ?: computeSha256(file)
+        if (expectedSha256 != null && !expectedSha256.equals(sha256, ignoreCase = true)) {
+            return "Downloaded APK failed its SHA-256 check"
+        }
+
+        val pm = context.packageManager
+        val flags = signingQueryFlags()
+        val archive = runCatching { pm.getPackageArchiveInfo(file.absolutePath, flags) }.getOrNull()
+            ?: return "Downloaded APK archive could not be read"
+        if (!isExpectedPackage(archive.packageName, context.packageName)) {
+            return "Downloaded APK is not ${context.packageName}"
+        }
+        val installed = runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull()
+            ?: return "Could not inspect installed app signature"
+
+        val archiveVersionCode = PackageInfoCompat.getLongVersionCode(archive)
+        val installedVersionCode = PackageInfoCompat.getLongVersionCode(installed)
+        if (!isCompatibleVersionCode(archiveVersionCode, installedVersionCode)) {
+            return "Downloaded APK is older than the installed version"
+        }
+        val installedSigners = installed.extractSignerSha256()
+        val archiveSigners = archive.extractSignerSha256()
+        if (!haveMatchingSigners(installedSigners, archiveSigners)) {
+            return "Downloaded APK signature does not match the installed app"
+        }
+        return null
+    }
+
+    private fun computeSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signingQueryFlags(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+
+    @Suppress("DEPRECATION")
+    private fun PackageInfo.extractSignerSha256(): Set<String> {
+        val rawSignatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            signingInfo?.let { info ->
+                info.apkContentsSigners?.takeIf { it.isNotEmpty() }
+                    ?: info.signingCertificateHistory
+            }.orEmpty().ifEmpty { signatures.orEmpty() }
+        } else {
+            signatures.orEmpty()
+        }
+        if (rawSignatures.isEmpty()) return emptySet()
+        val digest = MessageDigest.getInstance("SHA-256")
+        return rawSignatures.mapTo(LinkedHashSet()) { sig ->
+            digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(Locale.ROOT, it) }
+        }
     }
 
     /** Whether a downloaded APK's package is the one installed; an unreadable archive is not. */
     internal fun isExpectedPackage(archivePackage: String?, ownPackage: String): Boolean =
         archivePackage != null && archivePackage == ownPackage
 
-    /** A version split into its numeric dotted parts and whether it carries a "-suffix" (e.g. "-beta2"). */
-    private data class ParsedVersion(val parts: List<Int>, val isPreRelease: Boolean)
+    internal fun isCompatibleVersionCode(archiveVersionCode: Long, installedVersionCode: Long): Boolean =
+        archiveVersionCode >= installedVersionCode
+
+    internal fun haveMatchingSigners(installedSha256: Set<String>, archiveSha256: Set<String>): Boolean =
+        installedSha256.isNotEmpty() && archiveSha256.isNotEmpty() && installedSha256.any { it in archiveSha256 }
+
+    /**
+     * Parsed version tuple supporting standard `X.Y.Z`, 4-digit hotfix `X.Y.Z.N`,
+     * hyphen hotfix suffixes (`-hotfixN`, `-hfN`, `-patchN`), and prereleases ordered as
+     * `alpha` (0) < `beta` / generic pre-release (1) < `rc` (2) < final/hotfix (3).
+     */
+    private data class ParsedVersion(
+        val parts: List<Int>,
+        val stageRank: Int,
+        val stageNum: Int = 0,
+    )
 
     private fun parseVersion(raw: String): ParsedVersion {
-        val dash = raw.indexOf('-')
-        val base = if (dash >= 0) raw.substring(0, dash) else raw
-        return ParsedVersion(base.split(".").map { it.toIntOrNull() ?: 0 }, dash >= 0)
+        val cleaned = raw.trim().removePrefix("v").removePrefix("V")
+        val dash = cleaned.indexOf('-')
+        val base = if (dash >= 0) cleaned.substring(0, dash) else cleaned
+        val parts = base.split(".").map { it.toIntOrNull() ?: 0 }.toMutableList()
+        if (dash < 0) return ParsedVersion(parts, stageRank = STAGE_FINAL)
+
+        val suffixTokens = cleaned.substring(dash + 1)
+            .split('-', '.')
+            .filter { it.isNotBlank() }
+            .toMutableList()
+        val firstHotfix = suffixTokens.firstOrNull()?.let { HOTFIX_TOKEN_REGEX.matchEntire(it) }
+        if (firstHotfix != null) {
+            while (parts.size < 3) parts.add(0)
+            parts.add(firstHotfix.groupValues[1].toIntOrNull() ?: 1)
+            suffixTokens.removeAt(0)
+        }
+        if (suffixTokens.isEmpty()) {
+            return ParsedVersion(parts = parts, stageRank = STAGE_FINAL)
+        }
+        val stageToken = suffixTokens.last().lowercase(Locale.ROOT)
+        val stageRank = when {
+            stageToken.startsWith("alpha") -> STAGE_ALPHA
+            stageToken.startsWith("rc") -> STAGE_RC
+            else -> STAGE_BETA
+        }
+        val stageNum = TRAILING_DIGITS_REGEX.find(stageToken)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        return ParsedVersion(parts = parts, stageRank = stageRank, stageNum = stageNum)
     }
 
     /**
-     * Numeric, dot-separated comparison — "1.10" outranks "1.9" — with one
-     * extra rule: a "-betaN" build (see the debug build type's
-     * `versionNameSuffix` in app/build.gradle.kts) is treated as older than a
-     * plain release of the same numbers, since the beta by definition predates
-     * the tag it was testing toward. Without this, a beta and the release it
-     * matches compare equal and testers never get nudged onto the real build.
+     * Numeric, dot-separated comparison — "1.10" outranks "1.9", hotfixes
+     * ("3.5.2.1" or "3.5.2-hotfix1") outrank "3.5.2", and prereleases order as
+     * alpha < beta < rc < final ("3.5.2-beta10" > "3.5.2-beta9").
      */
-    private fun isNewer(latest: String, current: String): Boolean {
+    internal fun isNewer(latest: String, current: String): Boolean {
         val l = parseVersion(latest)
         val c = parseVersion(current)
         for (i in 0 until maxOf(l.parts.size, c.parts.size)) {
@@ -322,6 +527,74 @@ object AppUpdateChecker {
             val b = c.parts.getOrElse(i) { 0 }
             if (a != b) return a > b
         }
-        return c.isPreRelease && !l.isPreRelease
+        if (l.stageRank != c.stageRank) return l.stageRank > c.stageRank
+        return l.stageNum > c.stageNum
+    }
+
+    private const val STAGE_ALPHA = 0
+    private const val STAGE_BETA = 1
+    private const val STAGE_RC = 2
+    private const val STAGE_FINAL = 3
+}
+
+/**
+ * Handles [PackageInstaller] session callbacks so user confirmations open cleanly
+ * and cached APK files / download states are reset immediately afterward.
+ */
+class UpdateInstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val appContext = context.applicationContext
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val confirmIntent = IntentCompat.getParcelableExtra(
+                    intent,
+                    Intent.EXTRA_INTENT,
+                    Intent::class.java,
+                )
+                if (confirmIntent != null) {
+                    runCatching {
+                        confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        appContext.startActivity(confirmIntent)
+                        AppUpdateChecker.onUserPromptDispatched(appContext)
+                    }.onFailure { error ->
+                        Log.w("BitChord", "Failed to launch update installer prompt: ${error.message}")
+                        AppUpdateChecker.onInstallFailed(
+                            appContext,
+                            error.message ?: "Couldn’t open system installer",
+                        )
+                    }
+                } else {
+                    AppUpdateChecker.onInstallFailed(appContext, "System installer returned no confirmation screen")
+                }
+            }
+            PackageInstaller.STATUS_SUCCESS -> AppUpdateChecker.onInstallSucceeded(appContext)
+            PackageInstaller.STATUS_FAILURE_ABORTED -> AppUpdateChecker.onInstallAborted(appContext)
+            else -> {
+                val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "Update failed (status $status)"
+                AppUpdateChecker.onInstallFailed(appContext, message)
+            }
+        }
+    }
+}
+
+/**
+ * Deletes any remaining cached update APKs immediately once Android finishes
+ * replacing the package, covering both in-app and external upgrades.
+ */
+class UpdateReplacedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        AppUpdateChecker.installerScope.launch {
+            try {
+                AppUpdateChecker.onInstallSucceeded(appContext)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }

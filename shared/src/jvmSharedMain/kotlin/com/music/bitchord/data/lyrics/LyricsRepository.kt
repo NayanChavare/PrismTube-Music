@@ -127,14 +127,20 @@ object LyricsRepository {
             prioritizeSyllableSync = prioritizeSyllableSync,
         )
         resultCache[cacheKey]?.let { cached ->
-            cached.sources.forEach { (source, res) -> onSourceResult?.invoke(source, res) }
-            if (cached.winner != null && cached.winner.source !in cached.sources) {
-                onSourceResult?.invoke(cached.winner.source, cached.winner)
+            val expired = cached.winner == null &&
+                System.currentTimeMillis() - cached.cachedAtMs > NEGATIVE_CACHE_TTL_MS
+            if (!expired) {
+                cached.sources.forEach { (source, res) -> onSourceResult?.invoke(source, res) }
+                if (cached.winner != null && cached.winner.source !in cached.sources) {
+                    onSourceResult?.invoke(cached.winner.source, cached.winner)
+                }
+                return cached.winner
             }
-            return cached.winner
+            resultCache.remove(cacheKey, cached)
         }
 
-        val lookupKey = LookupKey(cacheKey, durationMs)
+        // Bucket duration to 2s so rounded track lengths and exact decoder durations coalesce.
+        val lookupKey = LookupKey(cacheKey, durationMs / 2_000L)
         val listener = LookupListener(onSourceStarted, onSourceResult, onSourceCancelled)
         val shared = acquireLookup(lookupKey, listener) { shared ->
             runLookup(
@@ -213,10 +219,8 @@ object LyricsRepository {
 
         try {
             val winner = pick(racing.map { (source, job) -> source to suspend { job.await() } }, prioritizeSyllableSync)
-            if (winner != null) {
-                val snapshot = synchronized(shared.lock) { shared.results.toMap() }
-                resultCache[cacheKey] = CachedLookup(winner, snapshot)
-            }
+            val snapshot = synchronized(shared.lock) { shared.results.toMap() }
+            resultCache[cacheKey] = CachedLookup(winner, snapshot, System.currentTimeMillis())
             winner
         } finally {
             // Whoever lost the race is no longer worth waiting on, and
@@ -238,13 +242,16 @@ object LyricsRepository {
 
     private data class LookupKey(
         val cacheKey: CacheKey,
-        val durationMs: Long,
+        val durationBucket: Long,
     )
 
     private class CachedLookup(
-        val winner: Result,
+        val winner: Result?,
         val sources: Map<LyricsSource, Result?>,
+        val cachedAtMs: Long,
     )
+
+    private const val NEGATIVE_CACHE_TTL_MS = 10 * 60_000L
 
     private class LookupListener(
         val onStarted: ((LyricsSource) -> Unit)?,

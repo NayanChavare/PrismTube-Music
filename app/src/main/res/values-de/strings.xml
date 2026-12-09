@@ -107,10 +107,11 @@
     <string name="dolby_atmos_open_failed">Dolby-Atmos-Einstellungen konnten nicht geöffnet werden</string>
     <string name="update_available">Update verfügbar: v%1$s</string>
     <string name="software_update">Softwareupdate</string>
-    <string name="update_available_body">bitchord %1$s steht zum Download bereit.</string>
-    <string name="update_downloading_body">bitchord %1$s wird heruntergeladen…</string>
-    <string name="update_ready_body">bitchord %1$s ist bereit zur Installation.</string>
-    <string name="update_failed_body">bitchord %1$s konnte nicht heruntergeladen werden.</string>
+    <string name="update_available_body">PT Music %1$s steht zum Download bereit.</string>
+    <string name="update_downloading_body">PT Music %1$s wird heruntergeladen…</string>
+    <string name="update_ready_body">PT Music %1$s ist bereit zur Installation.</string>
+    <string name="update_installing_body">PT Music %1$s wird installiert…</string>
+    <string name="update_failed_body">PT Music %1$s konnte nicht heruntergeladen werden.</string>
     <string name="download_now">Jetzt herunterladen</string>
     <string name="install_now">Jetzt installieren</string>
     <string name="later">Später</string>

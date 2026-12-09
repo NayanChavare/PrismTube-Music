@@ -153,6 +153,8 @@ fun UpdateAvailableDialog(
                             stringResource(R.string.update_downloading_body, version)
                         is AppUpdateChecker.DownloadState.Ready ->
                             stringResource(R.string.update_ready_body, version)
+                        is AppUpdateChecker.DownloadState.Installing ->
+                            stringResource(R.string.update_installing_body, version)
                         is AppUpdateChecker.DownloadState.Failed ->
                             stringResource(R.string.update_failed_body, version)
                         else ->
@@ -247,6 +249,9 @@ fun UpdateAvailableDialog(
                 is AppUpdateChecker.DownloadState.Ready -> {
                     AlertAction(label = stringResource(R.string.install_now), emphasised = true, onClick = onInstall)
                     AlertRule()
+                    AlertAction(label = stringResource(R.string.later), emphasised = false, onClick = onDismiss)
+                }
+                is AppUpdateChecker.DownloadState.Installing -> {
                     AlertAction(label = stringResource(R.string.later), emphasised = false, onClick = onDismiss)
                 }
                 is AppUpdateChecker.DownloadState.Failed -> {

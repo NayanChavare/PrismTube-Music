@@ -4,8 +4,10 @@ import android.annotation.SuppressLint
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebViewDatabase
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,8 +30,8 @@ private const val MUSIC_ORIGIN = "https://music.youtube.com"
 
 private const val LOGIN_URL =
     "https://accounts.google.com/ServiceLogin" +
-        "?ltmpl=music&service=youtube&prompt=select_account" +
-    "&continue=https%3A%2F%2Fmusic.youtube.com%2F"
+        "?ltmpl=music&service=youtube&passive=false" +
+        "&continue=https%3A%2F%2Fmusic.youtube.com%2F"
 
 private const val TAG = "BitChord"
 
@@ -81,7 +83,19 @@ fun YtMusicLoginScreen(
     configureWebView: (WebView) -> Unit = {},
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
-    var autoCaptureSubmitted by remember(mode) { mutableStateOf(false) }
+    var autoCaptureSubmitted by remember(mode, initialCookie) { mutableStateOf(false) }
+    var cookiesPrepared by remember(mode, initialCookie) { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            val current = webView
+            webView = null
+            runCatching {
+                current?.stopLoading()
+                current?.destroy()
+            }
+        }
+    }
     val currentOnCaptured by rememberUpdatedState(onCaptured)
     val currentOnUnavailable by rememberUpdatedState(onCaptureUnavailable)
     val currentOnPageReady by rememberUpdatedState(onPageReady)
@@ -101,14 +115,12 @@ fun YtMusicLoginScreen(
     AndroidView(
         modifier = modifier.fillMaxSize(),
         factory = { context ->
-            if (mode == WebSessionMode.SIGN_IN) {
-                BrowserSession.clearGoogleCookies()
-            } else initialCookie?.let(BrowserSession::installGoogleCookies)
             WebView(context).apply {
                 if (mode == WebSessionMode.SIGN_IN) {
                     clearCache(true)
                     clearHistory()
                     clearFormData()
+                    runCatching { WebViewDatabase.getInstance(context).clearHttpAuthUsernamePassword() }
                 }
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
@@ -143,9 +155,10 @@ fun YtMusicLoginScreen(
                             )
 
                     private fun updateReady(view: WebView?, url: String?, finished: Boolean) {
-                        val ready = isYouTubeHostUrl(url)
+                        val ready = cookiesPrepared && isYouTubeHostUrl(url)
                         currentOnPageReady(ready)
                         if (mode == WebSessionMode.SIGN_IN &&
+                            cookiesPrepared &&
                             finished &&
                             ready &&
                             !autoCaptureSubmitted &&
@@ -178,7 +191,22 @@ fun YtMusicLoginScreen(
                 }
 
                 webView = this
-                loadUrl(if (mode == WebSessionMode.SIGN_IN) LOGIN_URL else "$MUSIC_ORIGIN/")
+                val startLoad: () -> Unit = {
+                    viewInstance.post {
+                        if (webView === viewInstance) {
+                            cookiesPrepared = true
+                            viewInstance.loadUrl(if (mode == WebSessionMode.SIGN_IN) LOGIN_URL else "$MUSIC_ORIGIN/")
+                        }
+                    }
+                }
+                when {
+                    mode == WebSessionMode.SIGN_IN -> BrowserSession.clearGoogleCookies(onComplete = startLoad)
+                    initialCookie != null -> BrowserSession.installGoogleCookies(initialCookie, onComplete = startLoad)
+                    else -> {
+                        cookiesPrepared = true
+                        loadUrl("$MUSIC_ORIGIN/")
+                    }
+                }
             }
         },
         onRelease = { view ->

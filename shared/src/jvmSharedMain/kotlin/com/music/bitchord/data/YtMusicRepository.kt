@@ -28,6 +28,7 @@ import com.music.bitchord.data.model.VersionTimeMap
 import com.music.bitchord.data.model.WatchTarget
 import com.music.bitchord.data.sources.TrackMatcher
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -50,6 +51,26 @@ object YtMusicRepository {
     // bytes were warmed, without repeating a 10–30 second catalogue search.
     private val audioVersionCache = ConcurrentHashMap<String, Song>()
     private val trackLinksCache = ConcurrentHashMap<String, Song>()
+    private val inFlightNext = ConcurrentHashMap<String, CompletableDeferred<JsonObject>>()
+    private val releaseLibraryCache = ConcurrentHashMap<String, Pair<Long, LibraryState?>>()
+
+    private suspend fun nextResponse(videoId: String): JsonObject {
+        val existing = inFlightNext[videoId]
+        if (existing != null) return existing.await()
+        val created = CompletableDeferred<JsonObject>()
+        val raced = inFlightNext.putIfAbsent(videoId, created)
+        if (raced != null) return raced.await()
+        return try {
+            val response = Innertube.next(videoId)
+            created.complete(response)
+            response
+        } catch (t: Throwable) {
+            created.completeExceptionally(t)
+            throw t
+        } finally {
+            inFlightNext.remove(videoId, created)
+        }
+    }
 
     // (from, to) -> YouTube's own alignment between two versions, kept for
     // both directions so switching back lines up without asking again.
@@ -664,7 +685,7 @@ object YtMusicRepository {
     suspend fun trackLinks(videoId: String): Result<Song> {
         trackLinksCache[videoId]?.let { return Result.success(it) }
         return call("links:$videoId") {
-            InnertubeParser.parseWatchQueue(Innertube.next(videoId))
+            InnertubeParser.parseWatchQueue(nextResponse(videoId))
                 .firstOrNull { it.videoId == videoId }
                 ?.also { song ->
                     if (trackLinksCache.size >= 128) trackLinksCache.clear()
@@ -988,7 +1009,16 @@ object YtMusicRepository {
      * is the only moment the answer is looked at.
      */
     suspend fun songMenu(videoId: String): Result<SongMenu> = call("menu:$videoId") {
-        InnertubeParser.parseSongMenu(Innertube.next(videoId), videoId)
+        val response = nextResponse(videoId)
+        if (!trackLinksCache.containsKey(videoId)) {
+            InnertubeParser.parseWatchQueue(response)
+                .firstOrNull { it.videoId == videoId }
+                ?.let { song ->
+                    if (trackLinksCache.size >= 128) trackLinksCache.clear()
+                    trackLinksCache.putIfAbsent(videoId, song)
+                }
+        }
+        InnertubeParser.parseSongMenu(response, videoId)
             ?: error("no menu for $videoId")
     }
 
@@ -1009,11 +1039,25 @@ object YtMusicRepository {
      * only knows the browse id has neither. Null where the page offers no save
      * button (a signed-out response, or a release YouTube marks unsaveable).
      */
-    suspend fun releaseLibraryState(browseId: String): Result<LibraryState?> =
-        call("library-state:$browseId") { InnertubeParser.parseLibraryState(Innertube.browse(browseId)) }
+    suspend fun releaseLibraryState(browseId: String): Result<LibraryState?> {
+        val now = System.currentTimeMillis()
+        val key = "${Innertube.cookie.orEmpty().hashCode()}:$browseId"
+        releaseLibraryCache[key]?.let { (cachedAt, state) ->
+            if (now - cachedAt < 60_000L) return Result.success(state)
+        }
+        return call("library-state:$browseId") {
+            val state = InnertubeParser.parseLibraryState(Innertube.browse(browseId))
+            if (releaseLibraryCache.size >= 64) releaseLibraryCache.clear()
+            releaseLibraryCache[key] = System.currentTimeMillis() to state
+            state
+        }
+    }
 
     suspend fun setSaved(playlistId: String, saved: Boolean): Result<Unit> =
-        call("library:$playlistId") { Innertube.ratePlaylist(playlistId, saved) }
+        call("library:$playlistId") {
+            Innertube.ratePlaylist(playlistId, saved)
+            releaseLibraryCache.clear()
+        }
 
     /**
      * Subscribes to an artist's channel, or unsubscribes. [channelId] is the one

@@ -133,7 +133,6 @@ import com.music.bitchord.data.innertube.PlayerClient
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.model.isUnresolvedSpotify
 import com.music.bitchord.data.remote.RemoteArtworkStore
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.AudioQuality
@@ -1352,7 +1351,7 @@ class PlaybackService : MediaLibraryService() {
             // change — codec name, sample rate — still refreshes the route, so the
             // readout follows it; only the update timestamp is ignored.
             bluetoothTracker.telemetry
-                .map { it.copy(lastUpdatedMs = 0L) }
+                .map { it.copy(lastUpdatedMs = 0L, selectableCodecs = emptyList()) }
                 .distinctUntilChanged()
                 .collect { requestOutputReconfiguration() }
         }
@@ -1465,7 +1464,7 @@ class PlaybackService : MediaLibraryService() {
         // playback starts and when the queue moves on while already playing.
         lastRepeatMode = exoPlayer.repeatMode
         exoPlayer.addListener(playbackListener)
-        loadAutoplayForCurrentTrack()
+        if (exoPlayer.playWhenReady) loadAutoplayForCurrentTrack()
 
         // Only the analytics listener reports the format the audio renderer was
         // configured with. Treated as a trigger rather than a source: the
@@ -2779,7 +2778,6 @@ class PlaybackService : MediaLibraryService() {
 
         val source = request.source
         val requestedSongs = request.songs
-            .filterNot { it.isUnresolvedSpotify }
             .map { it.copy(
                 queueTier = QueueTier.CONTEXT,
                 playbackSource = source.title,
@@ -3154,6 +3152,10 @@ class PlaybackService : MediaLibraryService() {
                 // plays at the end of the queue, and stops with it.
                 val at = latestPlayer.currentMediaItemIndex
                 if (at < 0 || at != latestPlayer.mediaItemCount - 1) return@launch
+                if (latestPlayer.playWhenReady != true) {
+                    autoplaySeed = null
+                    return@launch
+                }
                 if (emptyRefreshesRemaining-- > 0) {
                     delay(AUTOPLAY_EMPTY_REFRESH_DELAY_MS)
                 } else {
@@ -3328,11 +3330,10 @@ class PlaybackService : MediaLibraryService() {
         .setLoadControl(farBufferingLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
         .setHandleAudioBecomingNoisy(ownsSession)
-        // Keeps the CPU awake while this player is playing. Normal output gets
-        // that from Android's audio server, but direct USB and AAudio exclusive
-        // feed the DAC from this process, and without it a screen-off phone
-        // suspends mid-track and the stream underruns.
-        .setWakeMode(C.WAKE_MODE_LOCAL)
+        // Only direct USB / exclusive AAudio need a CPU partial wake lock from
+        // this process; normal Android/speaker/Bluetooth output gets wake management
+        // from AudioFlinger/AudioDSP.
+        .setWakeMode(C.WAKE_MODE_NONE)
         // Back restarts the track once you're this far into it; only a
         // press before that steps to the previous one.
         .setMaxSeekToPreviousPositionMs(BACK_RESTARTS_AFTER_MS)
@@ -3350,6 +3351,8 @@ class PlaybackService : MediaLibraryService() {
     private fun adoptPlayer(outgoing: ExoPlayer, incoming: ExoPlayer) {
         setSessionOwner(outgoing, owns = false)
         setSessionOwner(incoming, owns = true)
+        syncWakeMode(outgoing, isOwner = false)
+        syncWakeMode(incoming, isOwner = true)
 
         outgoing.removeListener(playbackListener)
         outgoing.removeAnalyticsListener(formatListener)
@@ -3406,6 +3409,14 @@ class PlaybackService : MediaLibraryService() {
     private fun setSessionOwner(target: ExoPlayer, owns: Boolean) {
         target.setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns)
         target.setHandleAudioBecomingNoisy(owns)
+    }
+
+    private fun syncWakeMode(
+        target: ExoPlayer?,
+        isOwner: Boolean,
+        bitPerfectStatus: BitPerfectOutput.Status = BitPerfectOutput.status.value,
+    ) {
+        target?.setWakeMode(if (isOwner && bitPerfectStatus.active) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NONE)
     }
 
     /**
@@ -4869,9 +4880,8 @@ class PlaybackService : MediaLibraryService() {
             // written from onTimelineChanged, never from this loop.
             savePlaybackState(player)
         }
-        // The renderer can settle on its format a moment after the
-        // track change, which no callback of ours follows up on.
-        publishNerdStats()
+        // Skip periodic format/decoder polling when the Nerd Stats overlay is hidden.
+        if (AppSettings.showNerdStats.value) publishNerdStats()
     }
 
     private fun startProgressReporter() {
@@ -5401,6 +5411,8 @@ class PlaybackService : MediaLibraryService() {
         crossfade?.release()
         oldActive.removeListener(playbackListener)
         oldActive.removeAnalyticsListener(formatListener)
+        setSessionOwner(oldActive, owns = false)
+        syncWakeMode(oldActive, isOwner = false)
 
         configuredFloatOutput = enableFloat
         activeFilter = transitionFilterA
@@ -5426,6 +5438,8 @@ class PlaybackService : MediaLibraryService() {
         applySettings(newActive)
         applySettings(newSpare)
         newActive.repeatMode = repeatMode
+        syncWakeMode(newActive, isOwner = true)
+        syncWakeMode(newSpare, isOwner = false)
         applyEqualizer()
         applySpatialAudioEnabled()
         if (items.isNotEmpty()) {
@@ -5540,6 +5554,16 @@ class PlaybackService : MediaLibraryService() {
         UsbDirectDevices.init(this)
         BitPerfectOutput.watch(this)
         scope.launch {
+            BitPerfectOutput.status
+                .map { it.active }
+                .distinctUntilChanged()
+                .collect { active ->
+                    val status = BitPerfectOutput.status.value.copy(active = active)
+                    syncWakeMode(player, isOwner = true, bitPerfectStatus = status)
+                    syncWakeMode(spare, isOwner = false, bitPerfectStatus = status)
+                }
+        }
+        scope.launch {
             var available = false
             DacVolume.level.collect { level ->
                 val now = level != null
@@ -5598,7 +5622,7 @@ class PlaybackService : MediaLibraryService() {
                 AppSettings.lyricsSources,
                 AppSettings.lyricsSourceOrder,
                 AppSettings.prioritizeSyllableSync,
-            ).collect {
+            ).drop(1).collect {
                 loadLyricsForCurrentTrack()
             }
         }
@@ -7094,13 +7118,10 @@ class PlaybackService : MediaLibraryService() {
                     )
                 }
                 if (bounded != null) return@future bounded
-                // Cast uses an explicit queue. Resolve browser-only ids to real tracks.
                 val songs = context.page.songs
-                require(!songs[index].isUnresolvedSpotify) { "Selected track is unavailable" }
-                val castIndex = (0 until index).count { !songs[it].isUnresolvedSpotify }
-                val items = songs.filterNot { it.isUnresolvedSpotify }.map { it.toMediaItem() }
+                val items = songs.map { it.toMediaItem() }
                 return@future MediaSession.MediaItemsWithStartPosition(
-                    ImmutableList.copyOf(items), castIndex, startPositionMs.coerceAtLeast(0L),
+                    ImmutableList.copyOf(items), index, startPositionMs.coerceAtLeast(0L),
                 )
             }
             val resolved = resolveMediaItems(mediaItems)

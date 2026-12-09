@@ -68,10 +68,10 @@ object BrowserSession {
      * happened to sign in most recently. Replace the local jar with that
      * account's snapshot before loading YouTube Music.
      */
-    fun installGoogleCookies(cookieHeader: String) {
-        clearGoogleCookies()
+    fun installGoogleCookies(cookieHeader: String, onComplete: (() -> Unit)? = null) {
         val manager = runCatching { CookieManager.getInstance() }.getOrElse {
             Log.w("BitChord", "no cookie manager to restore: ${it.message}")
+            onComplete?.invoke()
             return
         }
         val entries = cookieHeader.split(';').mapNotNull { entry ->
@@ -79,67 +79,49 @@ object BrowserSession {
             val value = entry.substringAfter('=', "").trim()
             if (name.isEmpty() || value.isEmpty()) null else "$name=$value; Path=/; Secure"
         }
-        YOUTUBE_ORIGINS.forEach { origin ->
-            entries.forEach { cookie -> manager.setCookie(origin, cookie) }
+        clearGoogleCookies {
+            YOUTUBE_ORIGINS.forEach { origin ->
+                entries.forEach { cookie -> manager.setCookie(origin, cookie) }
+            }
+            runCatching { manager.flush() }
+            Log.d("BitChord", "restored ${entries.size} browser cookies for the selected account")
+            onComplete?.invoke()
         }
-        runCatching { manager.flush() }
-        Log.d("BitChord", "restored ${entries.size} browser cookies for the selected account")
     }
 
     /**
-     * Forgets the Google login the in-app browser is holding.
+     * Forgets every Google and YouTube session held in Chromium's WebView jar.
      *
-     * Google's cookies only, by name, rather than [CookieManager.removeAllCookies]:
-     * the same jar holds the Discord and Last.fm logins from their own in-app
-     * browsers, and signing out of YouTube Music is not a reason to sign out of
-     * those. There is no per-domain removal in the API, so each cookie is
-     * overwritten with an expired one of the same name.
+     * Since this app uses YouTube Music exclusively, clearing the entire jar and
+     * [android.webkit.WebStorage] removes HttpOnly, `__Host-`, regional, and
+     * path-scoped login cookies that manual expiry overwrites miss, and invoking
+     * [onComplete] strictly after [CookieManager.removeAllCookies] finishes
+     * prevents `loadUrl` from racing ahead with a stale session.
      */
-    fun clearGoogleCookies() {
+    fun clearGoogleCookies(onComplete: (() -> Unit)? = null) {
         // Best effort throughout. CookieManager needs a WebView provider, and
         // on a device that is mid-update or has none there isn't one — which is
         // a reason for the next sign-in to be less convenient, not a reason for
         // signing out to crash.
         val manager = runCatching { CookieManager.getInstance() }.getOrElse {
             Log.w("BitChord", "no cookie manager to clear: ${it.message}")
+            onComplete?.invoke()
             return
         }
-        var cleared = 0
-        GOOGLE_ORIGINS.forEach { origin ->
-            val jar = manager.getCookie(origin) ?: return@forEach
-            val host = origin.substringAfter("://")
-            jar.split(';').forEach { entry ->
-                val name = entry.substringBefore('=').trim()
-                if (name.isEmpty()) return@forEach
-                // Both the host-only and the domain-wide form: a cookie set on
-                // `.google.com` is not removed by expiring it on the host, and
-                // which of the two a given cookie used is not recorded here.
-                val expired = "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0"
-                manager.setCookie(origin, "$expired; Path=/")
-                manager.setCookie(origin, "$expired; Path=/; Domain=$host")
-                manager.setCookie(origin, "$expired; Path=/; Domain=.$host")
-                manager.setCookie(origin, "$expired; Path=/accounts")
-                manager.setCookie(origin, "$expired; Path=/ServiceLogin")
-                cleared++
-            }
-        }
+        runCatching { android.webkit.WebStorage.getInstance().deleteAllData() }
+        var callbackDispatched = false
         runCatching {
-            val storage = android.webkit.WebStorage.getInstance()
-            GOOGLE_ORIGINS.forEach { origin -> storage.deleteOrigin(origin) }
-            manager.flush()
+            manager.removeAllCookies { removed ->
+                callbackDispatched = true
+                runCatching { manager.flush() }
+                Log.d("BitChord", "cleared WebView cookies (removed=$removed)")
+                onComplete?.invoke()
+            }
+        }.onFailure {
+            Log.w("BitChord", "failed to clear WebView cookies: ${it.message}")
+            if (!callbackDispatched) onComplete?.invoke()
         }
-        Log.d("BitChord", "cleared $cleared browser cookies for Google")
     }
-
-    private val GOOGLE_ORIGINS = listOf(
-        "https://music.youtube.com",
-        "https://www.youtube.com",
-        "https://m.youtube.com",
-        "https://youtube.com",
-        "https://accounts.google.com",
-        "https://www.google.com",
-        "https://google.com",
-    )
 
     private val YOUTUBE_ORIGINS = listOf(
         "https://music.youtube.com",

@@ -20,8 +20,6 @@ sealed interface AppRoute {
     data object AccountScrobbling : AppRoute
     data object Equalizer : AppRoute
     data object History : AppRoute
-    data object Discord : AppRoute
-    data object Spotify : AppRoute
     data object Downloads : AppRoute
 
     /** Settings → Backup and Restore → Google Drive backup. */

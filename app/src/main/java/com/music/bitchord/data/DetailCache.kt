@@ -37,8 +37,8 @@ object DetailCache {
     private const val DIR_NAME = "detail_cache"
     private const val MEMORY_LIMIT = 48
 
-    /** Opening the same complete, clean page within 30s needs zero network round-trips. */
-    const val FRESH_WINDOW_MS = 30_000L
+    /** Opening the same complete, clean page within 5 minutes needs zero network round-trips. */
+    const val FRESH_WINDOW_MS = 300_000L
 
     private val json = Json {
         ignoreUnknownKeys = true
