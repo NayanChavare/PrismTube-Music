@@ -51,6 +51,19 @@ object YtMusicRepository {
     // bytes were warmed, without repeating a 10–30 second catalogue search.
     private val audioVersionCache = ConcurrentHashMap<String, Song>()
     private val trackLinksCache = ConcurrentHashMap<String, Song>()
+
+    fun cachedTrackLinks(videoId: String?): Song? =
+        videoId?.takeIf { it.isNotBlank() }?.let { trackLinksCache[it] }
+
+    private fun seedTrackLinks(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        if (trackLinksCache.size >= 256) trackLinksCache.clear()
+        for (song in songs) {
+            if (song.videoId.isNotBlank() && (song.albumId != null || song.artistId != null)) {
+                trackLinksCache.putIfAbsent(song.videoId, song)
+            }
+        }
+    }
     private val inFlightNext = ConcurrentHashMap<String, CompletableDeferred<JsonObject>>()
     private val releaseLibraryCache = ConcurrentHashMap<String, Pair<Long, LibraryState?>>()
 
@@ -364,6 +377,7 @@ object YtMusicRepository {
             InnertubeParser.parseSearchPage(
                 Innertube.search(query, filter.params, anonymous),
                 includeVideos = filter == SearchFilter.VIDEOS,
+                includeMusicVideos = filter == SearchFilter.ALL,
             ).let { page ->
                 SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
             }
@@ -374,6 +388,7 @@ object YtMusicRepository {
         InnertubeParser.parseSearchPage(
             Innertube.searchContinuation(token),
             includeVideos = filter == SearchFilter.VIDEOS,
+            includeMusicVideos = filter == SearchFilter.ALL,
         ).let { page ->
             SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
         }
@@ -397,38 +412,36 @@ object YtMusicRepository {
      * field's typeahead. Unfiltered on purpose: a suggestion is a query, and
      * which tab it is then run against is the user's to pick afterwards.
      */
+    data class SuggestionBundle(
+        val queries: List<String>,
+        val entities: List<SearchResult>,
+    )
+
     suspend fun searchSuggestions(input: String): Result<List<String>> =
         call("suggest") {
             InnertubeParser.parseSearchSuggestions(Innertube.searchSuggestions(input))
         }
 
     /**
-     * Live media results for the typeahead phase: tracks, artists and albums
-     * so the dropdown can show playable cards alongside text completions.
-     *
-     * Read from the suggestions endpoint first, signed in, the way YouTube
-     * Music's own search box does it. That is the only way to get cards
-     * ranked by the account's listening without filing every debounced
-     * keystroke in its search history: a signed-in `search` records the
-     * query, and an anonymous one answers with what is popular rather than
-     * what this listener plays — which is how the cards came to be full of
-     * songs the user never listens to.
-     *
-     * Only when the suggestions carry no cards (some short or odd prefixes)
-     * does it fall back to [Innertube.searchTypeahead], the anonymous search,
-     * so the dropdown still has something to play.
+     * Fetches both text query completions and personalized live media cards in
+     * a single `music/get_search_suggestions` call, without falling back to
+     * unpersonalized anonymous search results.
      */
+    suspend fun searchSuggestionsBundle(input: String): Result<SuggestionBundle> =
+        call("suggest:bundle") {
+            val response = Innertube.searchSuggestions(input)
+            SuggestionBundle(
+                queries = InnertubeParser.parseSearchSuggestions(response),
+                entities = InnertubeParser.parseSearchSuggestionEntities(response)
+                    .distinctBy { it.identityKey() },
+            )
+        }
+
     suspend fun searchTypeahead(input: String): Result<SearchPage> =
         call("typeahead:$input") {
             val cards = InnertubeParser.parseSearchSuggestionEntities(Innertube.searchSuggestions(input))
                 .distinctBy { it.identityKey() }
-            if (cards.isNotEmpty()) return@call SearchPage(cards, continuation = null)
-            InnertubeParser.parseSearchPage(
-                Innertube.searchTypeahead(input),
-                includeVideos = false,
-            ).let { page ->
-                SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
-            }
+            SearchPage(cards, continuation = null)
         }
 
     /**
@@ -647,6 +660,7 @@ object YtMusicRepository {
     suspend fun radio(videoId: String, preferVideo: Boolean = false): Result<List<Song>> =
         call("radio:$videoId:$preferVideo") {
             InnertubeParser.parseWatchQueue(Innertube.next(videoId), preferVideo = preferVideo)
+                .also(::seedTrackLinks)
         }
 
     /**
@@ -685,12 +699,9 @@ object YtMusicRepository {
     suspend fun trackLinks(videoId: String): Result<Song> {
         trackLinksCache[videoId]?.let { return Result.success(it) }
         return call("links:$videoId") {
-            InnertubeParser.parseWatchQueue(nextResponse(videoId))
-                .firstOrNull { it.videoId == videoId }
-                ?.also { song ->
-                    if (trackLinksCache.size >= 128) trackLinksCache.clear()
-                    trackLinksCache[videoId] = song
-                }
+            val queue = InnertubeParser.parseWatchQueue(nextResponse(videoId))
+            seedTrackLinks(queue)
+            queue.firstOrNull { it.videoId == videoId }
                 ?: error("no watch entry for $videoId")
         }
     }
@@ -992,8 +1003,7 @@ object YtMusicRepository {
     private val LIBRARY_FEEDS = listOf(
         PLAYLISTS_SHELF to LIBRARY_PLAYLISTS,
         "Albums" to "FEmusic_liked_albums",
-        "Artists" to "FEmusic_library_corpus_track_artists",
-        "Subscriptions" to "FEmusic_library_corpus_artists",
+        "Artists" to "FEmusic_library_corpus_artists",
         "Podcasts" to "FEmusic_library_non_music_audio_list",
     )
 
@@ -1010,14 +1020,7 @@ object YtMusicRepository {
      */
     suspend fun songMenu(videoId: String): Result<SongMenu> = call("menu:$videoId") {
         val response = nextResponse(videoId)
-        if (!trackLinksCache.containsKey(videoId)) {
-            InnertubeParser.parseWatchQueue(response)
-                .firstOrNull { it.videoId == videoId }
-                ?.let { song ->
-                    if (trackLinksCache.size >= 128) trackLinksCache.clear()
-                    trackLinksCache.putIfAbsent(videoId, song)
-                }
-        }
+        seedTrackLinks(InnertubeParser.parseWatchQueue(response))
         InnertubeParser.parseSongMenu(response, videoId)
             ?: error("no menu for $videoId")
     }
@@ -1172,35 +1175,7 @@ object YtMusicRepository {
      * their complete discography.
      */
     suspend fun artistPage(browseId: String): Result<ArtistPage> = call("artist:$browseId") {
-        val page = InnertubeParser.parseArtistPage(Innertube.browse(browseId))
-        coroutineScope {
-            val fullSongsDeferred = async {
-                page.moreSongsBrowseId?.let { playlistId ->
-                    runCatching { songsPaged(playlistId) }.getOrNull()
-                }
-            }
-            val shelvesDeferred = page.sections.map { shelf ->
-                async {
-                    val moreBrowseId = shelf.moreBrowseId
-                    if (moreBrowseId != null) {
-                        val fullItems = runCatching {
-                            itemsPaged(moreBrowseId, shelf.moreParams)
-                        }.getOrNull()
-                        if (!fullItems.isNullOrEmpty()) {
-                            shelf.copy(items = fullItems)
-                        } else {
-                            shelf
-                        }
-                    } else {
-                        shelf
-                    }
-                }
-            }
-            val fullSongs = fullSongsDeferred.await()
-            val fullShelves = shelvesDeferred.awaitAll()
-            val resolvedSongs = if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs
-            page.copy(songs = resolvedSongs, sections = fullShelves)
-        }
+        hydrateArtistPage(InnertubeParser.parseArtistPage(Innertube.browse(browseId)))
     }
 
     /**
@@ -1214,6 +1189,43 @@ object YtMusicRepository {
     }
 
     /**
+     * Completes an already-fetched [landing] page by paging its full song list
+     * and full discography shelves in parallel.
+     */
+    suspend fun artistPageRemaining(landing: ArtistPage): Result<ArtistPage> = call("artistRest") {
+        hydrateArtistPage(landing)
+    }
+
+    private suspend fun hydrateArtistPage(page: ArtistPage): ArtistPage = coroutineScope {
+        val fullSongsDeferred = async {
+            page.moreSongsBrowseId?.let { playlistId ->
+                runCatching { songsPaged(playlistId) }.getOrNull()
+            }
+        }
+        val shelvesDeferred = page.sections.map { shelf ->
+            async {
+                val moreBrowseId = shelf.moreBrowseId
+                if (moreBrowseId != null) {
+                    val fullItems = runCatching {
+                        itemsPaged(moreBrowseId, shelf.moreParams)
+                    }.getOrNull()
+                    if (!fullItems.isNullOrEmpty()) {
+                        shelf.copy(items = fullItems)
+                    } else {
+                        shelf
+                    }
+                } else {
+                    shelf
+                }
+            }
+        }
+        val fullSongs = fullSongsDeferred.await()
+        val fullShelves = shelvesDeferred.awaitAll()
+        val resolvedSongs = if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs
+        page.copy(songs = resolvedSongs, sections = fullShelves)
+    }
+
+    /**
      * The queue a watch target starts — a mix, a playlist radio, or an artist's
      * Mix or Shuffle button. Music videos are dropped, as everywhere a queue is
      * built for the listener rather than picked by them.
@@ -1221,7 +1233,7 @@ object YtMusicRepository {
     suspend fun watchQueue(target: WatchTarget): Result<List<Song>> = call("watch:${target.playlistId}") {
         InnertubeParser.parseWatchQueue(
             Innertube.nextPlaylist(target.playlistId, target.videoId, target.params),
-        ).filterNot { it.isVideo }
+        ).also(::seedTrackLinks).filterNot { it.isVideo }
     }
 
     /**
@@ -1235,6 +1247,7 @@ object YtMusicRepository {
     suspend fun playlistAsAudio(playlistId: String): Result<List<Song>> = call("watchAudio:$playlistId") {
         val response = Innertube.nextPlaylist(playlistId)
         val songs = InnertubeParser.parseWatchQueue(response, preferAudio = true)
+            .also(::seedTrackLinks)
         val (pairs, audioPairs) = InnertubeParser.watchQueuePairs(response)
         Log.d(TAG, "watchAudio $playlistId rows=${songs.size} pairs=$pairs audioPairs=$audioPairs videosLeft=${songs.count { it.isVideo }}")
         songs

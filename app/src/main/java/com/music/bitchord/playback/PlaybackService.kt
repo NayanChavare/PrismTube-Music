@@ -19,6 +19,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.TelemetryProvenance
 import com.music.bitchord.data.model.durationMillis
 import kotlinx.coroutines.sync.Mutex
@@ -619,6 +620,8 @@ class PlaybackService : MediaLibraryService() {
     private var configuredFloatOutput = false
     private var outputReconfigureJob: Job? = null
     private var pausedForCall = false
+    private var resumingFromCall = false
+    private var transientAudioFocusLossAtMs = 0L
     private var callResumeJob: Job? = null
     private val audioModeListener: AudioManager.OnModeChangedListener? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -662,6 +665,7 @@ class PlaybackService : MediaLibraryService() {
      * off for as long as this is true — see [applySpatialAudioEnabled].
      */
     private var activeTrackIsDolbyAtmos = false
+    private val decodedMimeByMediaId = ConcurrentHashMap<String, String>()
 
     private var activeFilter: TransitionFilterProcessor = transitionFilterA
     private var spareFilter: TransitionFilterProcessor = transitionFilterB
@@ -875,7 +879,7 @@ class PlaybackService : MediaLibraryService() {
      * a song scrolls out of the live queue or the queue itself is replaced.
      * Never persisted — a fresh process means a fresh session.
      */
-    private val sessionSongHistory = mutableListOf<Song>()
+    private val sessionSongHistory = ArrayDeque<Song>()
 
     private var serviceLyricsJob: Job? = null
     private var serviceLyrics: List<LyricLine>? = null
@@ -961,17 +965,25 @@ class PlaybackService : MediaLibraryService() {
          * response is to tap it again. `playWhenReady` flips on the command, not
          * on the audio, which is what the media notification shows too.
          */
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
+                transientAudioFocusLossAtMs = SystemClock.elapsedRealtime()
+            }
+        }
+
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (!playWhenReady) {
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST ||
                     reason == Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE
                 ) {
                     pausedForCall = false
+                    transientAudioFocusLossAtMs = 0L
                     callResumeJob?.cancel()
                 }
-                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
-                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
-                ) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
+                    transientAudioFocusLossAtMs = SystemClock.elapsedRealtime()
+                    flushSpatialProcessors()
+                } else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
                     flushSpatialProcessors()
                 }
             } else if (isInCallAudioMode()) {
@@ -979,6 +991,12 @@ class PlaybackService : MediaLibraryService() {
                 // hold paused until the mode settles back to MODE_NORMAL.
                 pausePlaybackForCall()
                 return
+            } else {
+                transientAudioFocusLossAtMs = 0L
+                if (!resumingFromCall) {
+                    pausedForCall = false
+                    callResumeJob?.cancel()
+                }
             }
             // Something started the phone's own player while a receiver is the
             // speaker — an internal path, since the session player's door
@@ -1186,7 +1204,15 @@ class PlaybackService : MediaLibraryService() {
             // Taken off the event's own window rather than off the player,
             // so it names the track this format arrived for even if the
             // queue has moved on again since. See [audioFormatFor].
-            audioFormatFor = eventTime.mediaId()
+            val mediaId = eventTime.mediaId()
+            audioFormatFor = mediaId
+            val mimeType = format.sampleMimeType
+            if (mediaId != null && !mimeType.isNullOrBlank()) {
+                if (decodedMimeByMediaId.size >= MAX_DECODED_MIME_CACHE) {
+                    decodedMimeByMediaId.clear()
+                }
+                decodedMimeByMediaId[mediaId] = mimeType
+            }
             // Ground truth for a real-device listening test: this is the
             // renderer's own Format, straight off the decoder with none of
             // the app's caching/upgrade logic in between, so it's the one
@@ -1201,11 +1227,15 @@ class PlaybackService : MediaLibraryService() {
             val channels = measured.channels?.let { "${it}ch" } ?: "?ch"
             TrackLog.i(
                 "DECODE",
-                "$audioFormatFor <- ${format.sampleMimeType} $khz $kbps $depth $channels",
+                "$audioFormatFor <- $mimeType $khz $kbps $depth $channels",
                 about = audioFormatFor,
             )
-            activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(format.sampleMimeType)
-            applySpatialAudioEnabled()
+            val currentId = player?.currentMediaItem?.mediaId
+            if (mediaId == null || mediaId == currentId) {
+                activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(mimeType) ||
+                    NerdStats.declaredFormat(currentId)?.isDolbyAtmos == true
+                applySpatialAudioEnabled()
+            }
             publishNerdStats()
             currentAudioInputFormat = format
             applyOutputRoute()
@@ -1298,6 +1328,7 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         localBitrateCache.clear()
         measuredBitrateCache.clear()
+        decodedMimeByMediaId.clear()
 
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this)
@@ -2197,8 +2228,17 @@ class PlaybackService : MediaLibraryService() {
      * to come, and now there is a listener to hear it.
      */
     private fun adoptFormatOf(incoming: ExoPlayer) {
-        if (incoming.audioFormat == null) return
-        audioFormatFor = incoming.currentMediaItem?.mediaId
+        val format = incoming.audioFormat ?: return
+        val mediaId = incoming.currentMediaItem?.mediaId
+        audioFormatFor = mediaId
+        currentAudioInputFormat = format
+        val mimeType = format.sampleMimeType
+        if (mediaId != null && !mimeType.isNullOrBlank()) {
+            if (decodedMimeByMediaId.size >= MAX_DECODED_MIME_CACHE) {
+                decodedMimeByMediaId.clear()
+            }
+            decodedMimeByMediaId[mediaId] = mimeType
+        }
     }
 
     private fun adoptPlayerForVersionSwap(outgoing: ExoPlayer, incoming: ExoPlayer) {
@@ -3100,6 +3140,15 @@ class PlaybackService : MediaLibraryService() {
      * replaced by a new one appended after the ones still waiting instead of
      * everything arriving in one burst at the end of the queue.
      */
+    private fun recordSessionHistory(songs: Collection<Song>) {
+        for (song in songs) {
+            if (sessionSongHistory.size >= MAX_SESSION_HISTORY) {
+                sessionSongHistory.removeFirst()
+            }
+            sessionSongHistory.addLast(song)
+        }
+    }
+
     private fun loadAutoplayForCurrentTrack() {
         val exoPlayer = player ?: return
         if (isQueueUndoRestoring(exoPlayer)) return
@@ -3110,7 +3159,7 @@ class PlaybackService : MediaLibraryService() {
             return
         }
         val current = exoPlayer.currentMediaItem?.toSong() ?: return
-        if (AppSettings.dontRepeatSuggestions.value) sessionSongHistory += current
+        if (AppSettings.dontRepeatSuggestions.value) recordSessionHistory(listOf(current))
         val queuedAutoplay = (exoPlayer.currentMediaItemIndex + 1 until exoPlayer.mediaItemCount)
             .count { exoPlayer.getMediaItemAt(it).fromAutoplay }
         val needed = MAX_QUEUED_AUTOPLAY - queuedAutoplay
@@ -3120,6 +3169,7 @@ class PlaybackService : MediaLibraryService() {
         autoplayLoadJob = scope.launch {
             var remaining = needed
             var emptyRefreshesRemaining = MAX_AUTOPLAY_EMPTY_REFRESHES
+            var watchdogAttempts = 0
             // Which song seeds the radio: this one first, then — when its radio
             // has nothing new left — the songs before it, one further back each
             // time, as the web player's watchdog does.
@@ -3175,18 +3225,10 @@ class PlaybackService : MediaLibraryService() {
                         .filterNot { song -> queuedNow.any { QueueBuilder.isSameRecording(it, song) } }
                         .take(room.coerceAtLeast(0))
                     if (fresh.isNotEmpty()) latestPlayer.addMediaItems(fresh.map { it.toMediaItem() })
-                    if (AppSettings.dontRepeatSuggestions.value) sessionSongHistory += resolved
+                    if (AppSettings.dontRepeatSuggestions.value) recordSessionHistory(resolved)
                     return@launch
                 }
 
-                // Empty and failed responses used to leave [autoplaySeed]
-                // latched to this track, suppressing every later callback and
-                // leaving AutoPlay visibly on with no queue. While the current
-                // item is genuinely the end of the queue, make a delayed fresh
-                // request. Keep it bounded: a radio with no usable unique songs
-                // must not turn into a permanent background polling loop: it
-                // asks again every [AUTOPLAY_WATCHDOG_MS] only while this song
-                // plays at the end of the queue, and stops with it.
                 val at = latestPlayer.currentMediaItemIndex
                 if (at < 0 || at != latestPlayer.mediaItemCount - 1) return@launch
                 if (latestPlayer.playWhenReady != true) {
@@ -3196,8 +3238,12 @@ class PlaybackService : MediaLibraryService() {
                 if (emptyRefreshesRemaining-- > 0) {
                     delay(AUTOPLAY_EMPTY_REFRESH_DELAY_MS)
                 } else {
-                    delay(AUTOPLAY_WATCHDOG_MS)
-                    // Paused or offline: stop spinning in a 15s watchdog while idle;
+                    if (++watchdogAttempts > MAX_AUTOPLAY_WATCHDOG_ATTEMPTS) {
+                        TrackLog.d("BitChord", "autoplay watchdog exhausted after $MAX_AUTOPLAY_WATCHDOG_ATTEMPTS attempts", about = current.videoId)
+                        return@launch
+                    }
+                    delay(AUTOPLAY_WATCHDOG_MS * watchdogAttempts)
+                    // Paused or offline: stop spinning in the watchdog while idle;
                     // resuming playback (onPlayWhenReadyChanged) will re-arm AutoPlay.
                     if (player?.playWhenReady != true || AppSettings.meteredConnection.value == null) {
                         autoplaySeed = null
@@ -3556,7 +3602,9 @@ class PlaybackService : MediaLibraryService() {
         if (boundedContextWindow != null) {
             saveBoundedContextSnapshot(exoPlayer)
         }
-        currentAudioInputFormat = null
+        if (!alreadyAudible) {
+            currentAudioInputFormat = null
+        }
         NerdStats.onTrackTransition(mediaItem?.mediaId)
         // A rendition discarded and fetched again comes back under the same
         // URI, so a size measured for the last track isn't kept past it.
@@ -3570,14 +3618,14 @@ class PlaybackService : MediaLibraryService() {
             resolveLocalBitrate(id, mediaItem)
         }
 
-        // A crossfade handoff never fires [formatListener] for the entering
-        // track — [CrossfadeController] starts its decoder during ARMING,
-        // while the listener is still on the outgoing player, and it isn't
-        // reattached until this handoff, by which point the format has
-        // already been reported once and won't be again. The claim from
-        // source resolution stands in until the decoder itself confirms or
-        // corrects it — see [formatListener]'s onAudioInputFormatChanged.
-        activeTrackIsDolbyAtmos = NerdStats.declaredFormat(mediaItem?.mediaId)?.isDolbyAtmos == true
+        // Crossfade handoff and gapless reuse can transition onto a track whose
+        // format was already reported (or not re-emitted if identical), so
+        // evaluate both the decoded MIME map for this track and source claims.
+        val trackId = mediaItem?.mediaId
+        val decodedMime = trackId?.let { decodedMimeByMediaId[it] }
+            ?: currentAudioInputFormat?.takeIf { audioFormatFor == trackId }?.sampleMimeType
+        activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(decodedMime) ||
+            NerdStats.declaredFormat(trackId)?.isDolbyAtmos == true
         applySpatialAudioEnabled()
 
         // A genuinely different track, so the gain is re-read for it. A
@@ -5384,7 +5432,10 @@ class PlaybackService : MediaLibraryService() {
     private fun isCallAudioMode(mode: Int): Boolean =
         mode == AudioManager.MODE_RINGTONE ||
             mode == AudioManager.MODE_IN_CALL ||
-            mode == AudioManager.MODE_IN_COMMUNICATION
+            mode == AudioManager.MODE_IN_COMMUNICATION ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mode == AudioManager.MODE_CALL_SCREENING) ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                (mode == AudioManager.MODE_CALL_REDIRECT || mode == AudioManager.MODE_COMMUNICATION_REDIRECT))
 
     private fun isInCallAudioMode(): Boolean =
         audioManager?.let { isCallAudioMode(it.mode) } == true
@@ -5398,10 +5449,15 @@ class PlaybackService : MediaLibraryService() {
     private fun pausePlaybackForCall() {
         if (speakers.active) return
         callResumeJob?.cancel()
+        resumingFromCall = false
         val active = player
+        val recentFocusLoss = transientAudioFocusLossAtMs != 0L &&
+            (SystemClock.elapsedRealtime() - transientAudioFocusLossAtMs) <= CALL_FOCUS_LOSS_WINDOW_MS
         val wasActive = pausedForCall ||
             active?.playWhenReady == true ||
-            crossfade?.isTransitioning() == true
+            crossfade?.isTransitioning() == true ||
+            active?.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS ||
+            recentFocusLoss
         if (!wasActive) return
         pausedForCall = true
         crossfade?.onSkipRequested()
@@ -5420,11 +5476,31 @@ class PlaybackService : MediaLibraryService() {
                 // Let the OS audio HAL and Bluetooth HFP->A2DP teardown settle before resuming,
                 // preventing 1-3s of AudioTrack underrun / sample-rate switching crackling.
                 delay(CALL_SETTLE_DELAY_MS)
-                if (!pausedForCall || isInCallAudioMode()) return@launch
-                pausedForCall = false
-                flushSpatialProcessors()
-                applyOutputRoute()
-                player?.play()
+                val retryDelays = longArrayOf(0L, 600L, 1_200L)
+                resumingFromCall = true
+                try {
+                    for (waitMs in retryDelays) {
+                        if (waitMs > 0L) delay(waitMs)
+                        if (!pausedForCall || isInCallAudioMode()) return@launch
+                        flushSpatialProcessors()
+                        applyOutputRoute()
+                        val active = player ?: return@launch
+                        active.play()
+                        // Allow Telecom's audio focus release + ExoPlayer playWhenReady to settle.
+                        delay(150L)
+                        if (active.playWhenReady &&
+                            active.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+                        ) {
+                            pausedForCall = false
+                            transientAudioFocusLossAtMs = 0L
+                            return@launch
+                        }
+                    }
+                    pausedForCall = false
+                    transientAudioFocusLossAtMs = 0L
+                } finally {
+                    resumingFromCall = false
+                }
             }
         }
     }
@@ -5432,8 +5508,9 @@ class PlaybackService : MediaLibraryService() {
     /**
      * Rebuilds Media3's immutable AudioSink configuration without restarting
      * the app or service. Queue, item, position and play state are transferred
-     * to the replacement player; the old AudioTrack is released only after the
-     * MediaSession points at the new one.
+     * to the replacement player; the old players are released before preparing
+     * the new one so their `AudioSink.reset()` cannot zero out the shared DSP
+     * processors after the replacement configures them.
      */
     private fun rebuildPlayersForOutput(enableFloat: Boolean) {
         val oldActive = player ?: return
@@ -5468,6 +5545,9 @@ class PlaybackService : MediaLibraryService() {
             loudnessB,
             ownsSession = false,
         )
+        // Release old sinks BEFORE preparing newActive so their reset() doesn't
+        // clear the shared DSP processors after newActive configures them.
+        retireThenStart(oldActive, oldSpare, newActive, playWhenReady)
         player = newActive
         spare = newSpare
         newSpare.audioSessionId = newActive.audioSessionId
@@ -5496,8 +5576,6 @@ class PlaybackService : MediaLibraryService() {
         switchSessionPlayer(newActive, newCrossfade)
         applyOutputRoute()
         if (items.isNotEmpty()) newActive.prepare()
-        // Retire both old focus owners before the new one starts playing.
-        retireThenStart(oldActive, oldSpare, newActive, playWhenReady)
         TrackLog.i(
             "AUDIO_OUT",
             "live output switch: ${if (enableFloat) "PCM_FLOAT" else "PCM_16BIT"}",
@@ -5664,6 +5742,18 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         scope.launch {
+            AppSettings.lyricsPageOpen.drop(1).collect { open ->
+                if (open) {
+                    loadLyricsForCurrentTrack()
+                } else {
+                    serviceLyricsJob?.cancel()
+                    serviceLyricsJob = null
+                    serviceLyrics = null
+                    stopLyricsTicker()
+                }
+            }
+        }
+        scope.launch {
             AppSettings.spatialAudio.collect { applySpatialAudioEnabled() }
         }
         scope.launch {
@@ -5749,6 +5839,13 @@ class PlaybackService : MediaLibraryService() {
         spatialAudioProcessorB.speakerMode = onSpeaker
         spatialAudioProcessorA.enabled = enabled
         spatialAudioProcessorB.enabled = enabled
+        if (BuildConfig.DEBUG) {
+            TrackLog.d(
+                "AUDIO_OUT",
+                "spatial enabled=$enabled (setting=${AppSettings.spatialAudio.value} atmos=$activeTrackIsDolbyAtmos) speakerMode=$onSpeaker route=${AudioOutputStatus.current.value.routeKind}",
+                about = player?.currentMediaItem?.mediaId,
+            )
+        }
     }
 
     /**
@@ -5923,6 +6020,7 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         localBitrateCache.clear()
         measuredBitrateCache.clear()
+        decodedMimeByMediaId.clear()
         super.onDestroy()
     }
 
@@ -5933,7 +6031,9 @@ class PlaybackService : MediaLibraryService() {
             return
         }
 
-        if (!AppSettings.syncedLyrics.value) {
+        if (!AppSettings.syncedLyrics.value || !AppSettings.lyricsPageOpen.value) {
+            serviceLyricsJob?.cancel()
+            serviceLyricsJob = null
             serviceLyrics = null
             stopLyricsTicker()
             return
@@ -5973,6 +6073,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun shouldRunLyricsTicker(): Boolean =
         AppSettings.syncedLyrics.value &&
+            AppSettings.lyricsPageOpen.value &&
             !serviceLyrics.isNullOrEmpty() &&
             (screenInteractive || carControllers.isNotEmpty())
 
@@ -7712,6 +7813,10 @@ class PlaybackService : MediaLibraryService() {
          * long as the song plays. The web player's watchdog does the same.
          */
         const val AUTOPLAY_WATCHDOG_MS = 15_000L
+        const val MAX_AUTOPLAY_WATCHDOG_ATTEMPTS = 3
+        const val MAX_SESSION_HISTORY = 250
+        const val MAX_DECODED_MIME_CACHE = 64
+        const val CALL_FOCUS_LOSS_WINDOW_MS = 15_000L
     }
 }
 

@@ -63,6 +63,7 @@ class PoTokenWebView private constructor(
         Collections.synchronizedMap(ArrayMap<String, Continuation<String>>())
     // Makes each generatePoToken call's continuation key unique (see generatePoToken).
     private val requestCounter = java.util.concurrent.atomic.AtomicLong()
+    private val activeMintCount = java.util.concurrent.atomic.AtomicInteger(0)
     private val exceptionHandler = CoroutineExceptionHandler { _, t ->
         onInitializationErrorCloseAndCancel(t)
     }
@@ -251,6 +252,11 @@ class PoTokenWebView private constructor(
     fun onMinterCreated() {
         TrackLog.d(TAG, "poToken minter created successfully, initialization complete")
         if (initResumed.compareAndSet(false, true)) {
+            Handler(Looper.getMainLooper()).post {
+                if (!closed && activeMintCount.get() == 0) {
+                    runCatching { webView.onPause() }
+                }
+            }
             continuation.resume(this)
         }
     }
@@ -284,28 +290,37 @@ class PoTokenWebView private constructor(
 
     private suspend fun generatePoTokenInternal(identifier: String, requestKey: String): String {
         return withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { cont ->
-                TrackLog.d(TAG, "PO-token generation requested")
-                addPoTokenEmitter(requestKey, cont)
-                // The IIFE keeps requestKey/u8Identifier lexically captured per call: bare globals
-                // here would let a concurrent call reassign them before this call's promise
-                // resolves, delivering this token to the other call's continuation.
-                webView.evaluateJavascript(
-                    """(function() {
-                        var requestKey = "$requestKey"
-                        try {
-                            var u8Identifier = ${stringToU8(identifier)}
-                            obtainPoToken(u8Identifier).then(function(poTokenU8) {
-                                $JS_INTERFACE.onObtainPoTokenResult(requestKey, poTokenU8.join(","))
-                            }).catch(function(error) {
-                                $JS_INTERFACE.onObtainPoTokenError(requestKey, error + "\n" + (error.stack || ''))
-                            })
-                        } catch (error) {
-                            $JS_INTERFACE.onObtainPoTokenError(requestKey, error + "\n" + error.stack)
-                        }
-                    })()""",
-                    null
-                )
+            if (activeMintCount.incrementAndGet() == 1 && !closed) {
+                runCatching { webView.onResume() }
+            }
+            try {
+                suspendCancellableCoroutine { cont ->
+                    TrackLog.d(TAG, "PO-token generation requested")
+                    addPoTokenEmitter(requestKey, cont)
+                    // The IIFE keeps requestKey/u8Identifier lexically captured per call: bare globals
+                    // here would let a concurrent call reassign them before this call's promise
+                    // resolves, delivering this token to the other call's continuation.
+                    webView.evaluateJavascript(
+                        """(function() {
+                            var requestKey = "$requestKey"
+                            try {
+                                var u8Identifier = ${stringToU8(identifier)}
+                                obtainPoToken(u8Identifier).then(function(poTokenU8) {
+                                    $JS_INTERFACE.onObtainPoTokenResult(requestKey, poTokenU8.join(","))
+                                }).catch(function(error) {
+                                    $JS_INTERFACE.onObtainPoTokenError(requestKey, error + "\n" + (error.stack || ''))
+                                })
+                            } catch (error) {
+                                $JS_INTERFACE.onObtainPoTokenError(requestKey, error + "\n" + error.stack)
+                            }
+                        })()""",
+                        null
+                    )
+                }
+            } finally {
+                if (activeMintCount.decrementAndGet() == 0 && !closed) {
+                    runCatching { webView.onPause() }
+                }
             }
         }
     }

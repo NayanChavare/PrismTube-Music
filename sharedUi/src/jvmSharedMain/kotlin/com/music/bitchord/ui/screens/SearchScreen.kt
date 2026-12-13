@@ -230,11 +230,21 @@ fun SearchScreen(
             // They are YouTube's categories, so the Library source has none.
             // The same selector as the sources above it and a folder's tabs, so
             // the app has one look for "pick one of these".
+            val searchFilters = remember {
+                listOf(
+                    SearchFilter.ALL,
+                    SearchFilter.SONGS,
+                    SearchFilter.VIDEOS,
+                    SearchFilter.ALBUMS,
+                    SearchFilter.ARTISTS,
+                    SearchFilter.PLAYLISTS,
+                )
+            }
             if (results != null && !suggesting && !searchingLibrary) {
                 PillSegmentedControl(
-                    options = SearchFilter.entries.map { it.label },
-                    selectedIndex = filter.ordinal,
-                    onSelect = { onFilterChange(SearchFilter.entries[it]) },
+                    options = searchFilters.map { it.label },
+                    selectedIndex = searchFilters.indexOf(filter).coerceAtLeast(0),
+                    onSelect = { onFilterChange(searchFilters[it]) },
                     modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 6.dp),
                 )
             }
@@ -393,12 +403,13 @@ private data class SearchSection(val title: String?, val rows: List<SearchResult
 /** The unfiltered page is useful only when its mixed result types are readable at a glance. */
 private fun searchSections(rows: List<SearchResult>, filter: SearchFilter): List<SearchSection> {
     if (filter != SearchFilter.ALL) return listOf(SearchSection(null, rows))
+    val tracks = rows.filterIsInstance<SearchResult.Track>()
     return listOf(
-        SearchSection("Songs", rows.filterIsInstance<SearchResult.Track>()),
+        SearchSection("Songs", tracks.filterNot { it.song.isVideo }),
+        SearchSection("Music videos", tracks.filter { it.song.isVideo }),
         SearchSection("Artists", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.ARTIST }),
         SearchSection("Albums", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.ALBUM }),
         SearchSection("Playlists", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.PLAYLIST }),
-        SearchSection("More", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.OTHER }),
     ).filter { it.rows.isNotEmpty() }
 }
 

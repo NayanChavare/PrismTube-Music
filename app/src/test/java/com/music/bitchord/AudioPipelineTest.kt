@@ -4,6 +4,9 @@ import android.media.AudioFormat
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.sources.StreamFormat
 import com.music.bitchord.playback.AudioOutputStatus
+import com.music.bitchord.playback.SpatialAudioProcessor
+import com.music.bitchord.playback.audio.AudioBlock
+import com.music.bitchord.playback.audio.DspChain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -301,5 +304,27 @@ class AudioPipelineTest {
 
         assertEquals("Resampler", type)
         assertEquals("Resampled", quality)
+    }
+
+    @Test
+    fun `DspChain self-heals SpatialAudioProcessor when reset unexpectedly while enabled`() {
+        val spatial = SpatialAudioProcessor().apply { enabled = true }
+        val chain = DspChain(spatial = spatial)
+        chain.configure(48000, 2)
+        assertTrue(spatial.isConfigured)
+
+        // Simulate stale player release zeroing delay buffers mid-handoff.
+        spatial.reset()
+        assertFalse(spatial.isConfigured)
+
+        val block = AudioBlock(channelCount = 2, capacityFrames = 128).apply {
+            setFrameCount(64)
+            repeat(64) { i ->
+                samples[i * 2] = 0.25f
+                samples[i * 2 + 1] = -0.15f
+            }
+        }
+        chain.process(block)
+        assertTrue(spatial.isConfigured)
     }
 }

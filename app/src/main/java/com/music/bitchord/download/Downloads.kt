@@ -665,6 +665,7 @@ object Downloads {
         tracksOnlyIn(id, _collections.value, _saved.value)
             .forEach { videoId -> if (delete(context, videoId)) any = true }
         forgetCollection(id)
+        com.music.bitchord.data.LocalPlaylistArtworkStore.remove(pageIdFor(id))
         return any
     }
 

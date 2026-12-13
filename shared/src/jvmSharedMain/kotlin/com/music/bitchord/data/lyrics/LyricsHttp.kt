@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  * after the second chorus is of no use to anyone, and the fallbacks behind it
  * are the better answer.
  */
-private const val LYRICS_TIMEOUT_SECONDS = 6L
+private const val LYRICS_TIMEOUT_SECONDS = 3L
 
 internal const val LYRICS_AGENT = "BitChord (https://github.com/bitchord)"
 
@@ -25,7 +25,7 @@ private val client by lazy {
     // common — only the deadline differs.
     Http.client.newBuilder()
         .callTimeout(LYRICS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .connectTimeout(3, TimeUnit.SECONDS)
+        .connectTimeout(2, TimeUnit.SECONDS)
         .build()
 }
 

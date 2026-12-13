@@ -102,7 +102,7 @@ class PodcastTest {
     }
 
     @Test
-    fun searchEpisode_isCreditedToItsShowAndKeptOnTheAllTab() {
+    fun searchEpisode_isExcludedFromSearchResults() {
         val response = json(
             """
             { "contents": [ { "musicResponsiveListItemRenderer": {
@@ -132,10 +132,8 @@ class PodcastTest {
             } } ] }
             """,
         )
-        val song = InnertubeParser.parseSearchSongs(response).single()
-        assertEquals("Y566_T-YlNQ", song.videoId)
-        assertEquals("Figuring Out With Raj Shamani", song.artist)
-        assertFalse(song.isVideo)
-        assertTrue(song.isPodcast)
+        assertTrue(InnertubeParser.parseSearchPage(response, includeVideos = false).rows.isEmpty())
+        assertTrue(InnertubeParser.parseSearchPage(response, includeVideos = true).rows.isEmpty())
+        assertTrue(InnertubeParser.parseSearchPage(response, includeMusicVideos = true).rows.isEmpty())
     }
 }

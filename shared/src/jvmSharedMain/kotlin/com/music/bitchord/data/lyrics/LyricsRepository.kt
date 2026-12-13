@@ -3,6 +3,7 @@ package com.music.bitchord.data.lyrics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -11,7 +12,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import java.util.Collections
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -138,6 +142,11 @@ object LyricsRepository {
             }
             resultCache.remove(cacheKey, cached)
         }
+        persistedLyricsFor(videoId, searchTitle, searchArtist, sequence, prioritizeSyllableSync)?.let { persisted ->
+            resultCache[cacheKey] = CachedLookup(persisted, mapOf(persisted.source to persisted), System.currentTimeMillis())
+            onSourceResult?.invoke(persisted.source, persisted)
+            return persisted
+        }
 
         // Bucket duration to 2s so rounded track lengths and exact decoder durations coalesce.
         val lookupKey = LookupKey(cacheKey, durationMs / 2_000L)
@@ -175,42 +184,42 @@ object LyricsRepository {
         cacheKey: CacheKey,
         shared: SharedLookup,
     ): Result? = coroutineScope {
-        // Settled before anyone is asked for words, so every source that can
-        // name the recording does. What the caller knows beats what we worked
-        // out last time, and both beat asking again.
-        val known = isrc?.takeIf { it.isNotBlank() } ?: isrcs[videoId]
-        val hit = if (known == null) {
-            identify(videoId, searchTitle, searchArtist, durationMs, album, sequence)
-        } else {
-            null
-        }
-        val recording = known ?: hit?.isrc?.takeIf { it.isNotBlank() }
+        val knownIsrc = isrc?.takeIf { it.isNotBlank() } ?: isrcs[videoId]
         val documents = SharedDocuments(this)
+        val ordered = orderForLookup(sequence, videoId, searchTitle, searchArtist)
 
-        // Genius is a plain text web scraper. To preserve bandwidth and avoid rate-limiting,
-        // it starts lazily and is only contacted if all higher-priority synced sources miss.
-        val racing: List<Pair<LyricsSource, Deferred<Result?>>> = sequence.map { source ->
-            val startMode = if (source == LyricsSource.GENIUS) kotlinx.coroutines.CoroutineStart.LAZY else kotlinx.coroutines.CoroutineStart.DEFAULT
-            source to async(Dispatchers.IO, start = startMode) {
+        // Lazy one-by-one execution: try the cached sticky provider first.
+        // Only if it misses do we move on to the next enabled source.
+        val racing: List<Pair<LyricsSource, Deferred<Result?>>> = ordered.map { source ->
+            source to async(Dispatchers.IO, start = CoroutineStart.LAZY) {
                 shared.notifyStarted(source)
                 try {
-                    val found = fetch(
-                        source,
-                        videoId,
-                        searchTitle,
-                        searchArtist,
-                        durationMs,
-                        album,
-                        recording,
-                        hit,
-                        documents::get,
-                    )?.let { result(source, it) }
+                    val fetched = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
+                        fetch(
+                            source,
+                            videoId,
+                            searchTitle,
+                            searchArtist,
+                            durationMs,
+                            album,
+                            knownIsrc,
+                            hit = null,
+                            documents::get,
+                        )
+                    }
+                    val found = fetched?.let { result(source, it) }
+                    if (found != null) {
+                        sourceCooldownUntilMs.remove(source)
+                    }
                     shared.notifyResult(source, found)
                     found
                 } catch (cancelled: CancellationException) {
                     shared.notifyCancelled(source)
                     throw cancelled
                 } catch (_: Exception) {
+                    if (ordered.size > 1) {
+                        sourceCooldownUntilMs[source] = System.currentTimeMillis() + FAILURE_COOLDOWN_MS
+                    }
                     shared.notifyResult(source, null)
                     null
                 }
@@ -221,10 +230,11 @@ object LyricsRepository {
             val winner = pick(racing.map { (source, job) -> source to suspend { job.await() } }, prioritizeSyllableSync)
             val snapshot = synchronized(shared.lock) { shared.results.toMap() }
             resultCache[cacheKey] = CachedLookup(winner, snapshot, System.currentTimeMillis())
+            if (winner != null) {
+                recordProviderHit(videoId, searchTitle, searchArtist, winner)
+            }
             winner
         } finally {
-            // Whoever lost the race is no longer worth waiting on, and
-            // coroutineScope will not return while they are still running.
             racing.forEach { it.second.cancel() }
             documents.cancel()
         }
@@ -452,6 +462,242 @@ object LyricsRepository {
      * worse failure than a fuzzy match.
      */
     private const val IDENTIFY_TIMEOUT_MS = 2_500L
+    private const val PROVIDER_TIMEOUT_MS = 3_000L
+    private const val FAILURE_COOLDOWN_MS = 3 * 60_000L
+    private const val MAX_ARTIST_SOURCES = 80
+    private const val MAX_TRACK_SOURCES = 160
+    private const val MAX_PERSISTED_LYRICS = 48
+
+    private val cacheLock = Any()
+
+    @Volatile
+    private var preferredSource: LyricsSource? = null
+
+    private val artistSources = lruMap<String, LyricsSource>(MAX_ARTIST_SOURCES)
+    private val trackSources = lruMap<String, LyricsSource>(MAX_TRACK_SOURCES)
+    private val persistedLyrics = lruMap<String, StoredSongLyrics>(MAX_PERSISTED_LYRICS)
+    private val sourceCooldownUntilMs = ConcurrentHashMap<LyricsSource, Long>()
+
+    /** Invoked after a provider or lyrics cache change so callers can persist & sync it. */
+    @Volatile
+    var onProviderCacheUpdated: ((providerJson: String, lyricsJson: String) -> Unit)? = null
+
+    @Serializable
+    private data class ProviderCachePayload(
+        val preferred: String? = null,
+        val artists: Map<String, String> = emptyMap(),
+        val tracks: Map<String, String> = emptyMap(),
+    )
+
+    @Serializable
+    private data class StoredSyllable(
+        val startMs: Long,
+        val endMs: Long,
+        val startChar: Int,
+        val endChar: Int,
+    )
+
+    @Serializable
+    private data class StoredWord(
+        val startMs: Long,
+        val endMs: Long,
+        val text: String,
+        val syllables: List<StoredSyllable> = emptyList(),
+    )
+
+    @Serializable
+    private data class StoredLine(
+        val timeMs: Long,
+        val text: String,
+        val words: List<StoredWord> = emptyList(),
+        val sungUntilMs: Long? = null,
+        val background: StoredLine? = null,
+        val alignment: String = LyricAlignment.Start.name,
+    )
+
+    @Serializable
+    private data class StoredSongLyrics(
+        val key: String,
+        val source: String,
+        val lines: List<StoredLine>,
+        val savedAtMs: Long,
+    )
+
+    @Serializable
+    private data class LyricsCachePayload(
+        val entries: List<StoredSongLyrics> = emptyList(),
+    )
+
+    fun exportProviderCacheJson(): String = synchronized(cacheLock) {
+        lyricsJson.encodeToString(
+            ProviderCachePayload(
+                preferred = preferredSource?.name,
+                artists = artistSources.mapValues { it.value.name },
+                tracks = trackSources.mapValues { it.value.name },
+            ),
+        )
+    }
+
+    fun exportCachedLyricsJson(): String = synchronized(cacheLock) {
+        lyricsJson.encodeToString(LyricsCachePayload(entries = persistedLyrics.values.toList()))
+    }
+
+    fun importProviderCache(providerJson: String?, lyricsCacheJson: String? = null) {
+        if (!providerJson.isNullOrBlank()) {
+            runCatching { lyricsJson.decodeFromString(ProviderCachePayload.serializer(), providerJson) }
+                .getOrNull()?.let { payload ->
+                    synchronized(cacheLock) {
+                        preferredSource = payload.preferred
+                            ?.let { name -> LyricsSource.entries.firstOrNull { it.name == name && !it.hidden } }
+                        artistSources.clear()
+                        payload.artists.forEach { (k, v) ->
+                            LyricsSource.entries.firstOrNull { it.name == v && !it.hidden }?.let { artistSources[k] = it }
+                        }
+                        trackSources.clear()
+                        payload.tracks.forEach { (k, v) ->
+                            LyricsSource.entries.firstOrNull { it.name == v && !it.hidden }?.let { trackSources[k] = it }
+                        }
+                    }
+                }
+        }
+        if (!lyricsCacheJson.isNullOrBlank()) {
+            runCatching { lyricsJson.decodeFromString(LyricsCachePayload.serializer(), lyricsCacheJson) }
+                .getOrNull()?.let { payload ->
+                    synchronized(cacheLock) {
+                        persistedLyrics.clear()
+                        payload.entries.takeLast(MAX_PERSISTED_LYRICS).forEach { entry ->
+                            if (entry.key.isNotBlank() && entry.lines.isNotEmpty()) {
+                                persistedLyrics[entry.key] = entry
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    fun clearSyncedCache() {
+        synchronized(cacheLock) {
+            preferredSource = null
+            artistSources.clear()
+            trackSources.clear()
+            persistedLyrics.clear()
+        }
+        resultCache.clear()
+        sourceCooldownUntilMs.clear()
+    }
+
+    internal fun orderForLookup(
+        sequence: List<LyricsSource>,
+        videoId: String,
+        title: String,
+        artist: String,
+    ): List<LyricsSource> {
+        if (sequence.size <= 1) return sequence
+        val trackKey = normalizedTrackKey(title, artist)
+        val artistKey = normalizedArtistKey(artist)
+        val sticky = synchronized(cacheLock) {
+            (videoId.takeIf { it.isNotBlank() }?.let { trackSources[it] }
+                ?: trackSources[trackKey]
+                ?: artistSources[artistKey]
+                ?: preferredSource)
+        }?.takeIf { it in sequence }
+
+        val now = System.currentTimeMillis()
+        val ordered = buildList {
+            if (sticky != null) add(sticky)
+            sequence.forEach { if (it != sticky) add(it) }
+        }
+        val healthy = ordered.filter { (sourceCooldownUntilMs[it] ?: 0L) <= now }
+        val cooled = ordered.filter { (sourceCooldownUntilMs[it] ?: 0L) > now }
+        return healthy + cooled
+    }
+
+    private fun persistedLyricsFor(
+        videoId: String,
+        title: String,
+        artist: String,
+        sequence: List<LyricsSource>,
+        prioritizeSyllableSync: Boolean,
+    ): Result? {
+        val tKey = normalizedTrackKey(title, artist)
+        val stored = synchronized(cacheLock) {
+            (videoId.takeIf { it.isNotBlank() }?.let { persistedLyrics[it] } ?: persistedLyrics[tKey])
+        } ?: return null
+        val source = LyricsSource.entries.firstOrNull { it.name == stored.source && it in sequence } ?: return null
+        val lines = stored.lines.map(::toLyricLine)
+        if (lines.isEmpty()) return null
+        // If user enabled syllable priority cleanly, only serve cached line-synced if no other provider was asked.
+        if (prioritizeSyllableSync && sequence.any { it.wordSynced && it != source } && lines.none { it.isWordSynced }) {
+            return null
+        }
+        return Result(source, lines)
+    }
+
+    private fun recordProviderHit(videoId: String, title: String, artist: String, winner: Result) {
+        val tKey = normalizedTrackKey(title, artist)
+        val aKey = normalizedArtistKey(artist)
+        val stored = StoredSongLyrics(
+            key = videoId.ifBlank { tKey },
+            source = winner.source.name,
+            lines = winner.lines.map(::toStoredLine),
+            savedAtMs = System.currentTimeMillis(),
+        )
+        synchronized(cacheLock) {
+            preferredSource = winner.source
+            if (aKey.isNotBlank()) artistSources[aKey] = winner.source
+            if (videoId.isNotBlank()) {
+                trackSources[videoId] = winner.source
+                persistedLyrics[videoId] = stored
+            }
+            if (tKey.isNotBlank()) {
+                trackSources[tKey] = winner.source
+                persistedLyrics[tKey] = stored.copy(key = tKey)
+            }
+        }
+        onProviderCacheUpdated?.invoke(exportProviderCacheJson(), exportCachedLyricsJson())
+    }
+
+    private fun normalizedTrackKey(title: String, artist: String): String =
+        "${title.trim().lowercase(Locale.ROOT)}|${artist.trim().lowercase(Locale.ROOT)}"
+
+    private fun normalizedArtistKey(artist: String): String =
+        artist.trim().lowercase(Locale.ROOT)
+
+    private fun <K, V> lruMap(maxSize: Int): MutableMap<K, V> = object : LinkedHashMap<K, V>(maxSize, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<K, V>) = size > maxSize
+    }
+
+    private fun toStoredLine(line: LyricLine): StoredLine = StoredLine(
+        timeMs = line.timeMs,
+        text = line.text,
+        words = line.words.map { w ->
+            StoredWord(
+                startMs = w.startMs,
+                endMs = w.endMs,
+                text = w.text,
+                syllables = w.syllables.map { s -> StoredSyllable(s.startMs, s.endMs, s.startChar, s.endChar) },
+            )
+        },
+        sungUntilMs = line.sungUntilMs,
+        background = line.background?.let(::toStoredLine),
+        alignment = line.alignment.name,
+    )
+
+    private fun toLyricLine(line: StoredLine): LyricLine = LyricLine(
+        timeMs = line.timeMs,
+        text = line.text,
+        words = line.words.map { w ->
+            LyricWord(
+                startMs = w.startMs,
+                endMs = w.endMs,
+                text = w.text,
+                syllables = w.syllables.map { s -> LyricSyllable(s.startMs, s.endMs, s.startChar, s.endChar) },
+            )
+        },
+        sungUntilMs = line.sungUntilMs,
+        background = line.background?.let(::toLyricLine),
+        alignment = runCatching { LyricAlignment.valueOf(line.alignment) }.getOrDefault(LyricAlignment.Start),
+    )
 
     /**
      * The one request made before the race: which recording is this?

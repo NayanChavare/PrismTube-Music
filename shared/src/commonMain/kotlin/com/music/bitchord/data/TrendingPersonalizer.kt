@@ -142,12 +142,28 @@ object TrendingPersonalizer {
             lower.contains("top 100")
     }
 
+    private val BLOCKED_COMMUNITY_TEXTS = setOf(
+        "from the community",
+        "từ cộng đồng",
+        "コミュニティより",
+        "trending community playlists",
+        "danh sách phát cộng đồng thịnh hành",
+        "danh sách phát thịnh hành trong cộng đồng người dùng",
+        "急上昇のコミュニティ再生リスト",
+    )
+
+    fun isBlockedHomeShelf(shelf: HomeShelf): Boolean {
+        val title = shelf.title.trim().lowercase(Locale.ROOT)
+        val subtitle = shelf.subtitle.trim().lowercase(Locale.ROOT)
+        return title in BLOCKED_COMMUNITY_TEXTS || subtitle in BLOCKED_COMMUNITY_TEXTS
+    }
+
     fun personalize(
         shelves: List<HomeShelf>,
         taste: TasteProfile,
         region: TrendingRegion = TrendingRegion.AUTO,
     ): List<HomeShelf> = shelves.mapNotNull { shelf ->
-        personalizeShelf(shelf, taste, region)
+        if (isBlockedHomeShelf(shelf)) null else personalizeShelf(shelf, taste, region)
     }
 
     fun personalizeShelf(
@@ -155,6 +171,7 @@ object TrendingPersonalizer {
         taste: TasteProfile,
         region: TrendingRegion = TrendingRegion.AUTO,
     ): HomeShelf? {
+        if (isBlockedHomeShelf(shelf)) return null
         if (!isTrendingShelfTitle(shelf.title)) return shelf
         // Explicit India override intentionally lets Indian Trending through unfiltered.
         if (region == TrendingRegion.IN) return shelf

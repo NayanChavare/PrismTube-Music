@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.model.LibraryState
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.download.DownloadState
@@ -79,6 +80,8 @@ data class BrowseTarget(
      * questions about the download record, not about what this menu is.
      */
     val downloadId: String? = null,
+    /** Library state when known (used to offer "Remove from library" in overflow). */
+    val library: LibraryState? = null,
 )
 
 /**
@@ -110,6 +113,7 @@ fun BrowseActionsMenu(
     onPlay: (() -> Unit)? = null,
     onShuffle: (() -> Unit)? = null,
     onAddToPlaylists: (() -> Unit)? = null,
+    onRemoveFromLibrary: (() -> Unit)? = null,
     /** Null where the menu was opened from the page it would navigate to. */
     onOpen: (() -> Unit)? = null,
     onDownloadAll: (() -> Unit)? = null,
@@ -128,6 +132,7 @@ fun BrowseActionsMenu(
      */
     isPinned: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
+    onCustomizeArtwork: (() -> Unit)? = null,
     onRename: ((String) -> Unit)? = null,
     /**
      * Opens the reorder page for one of the account's own playlists — set
@@ -251,6 +256,13 @@ fun BrowseActionsMenu(
                     onClick = it,
                 )
             }
+            onRemoveFromLibrary?.let {
+                ActionRow(
+                    SfIcons.RemoveFromPlaylist,
+                    stringResource(R.string.remove_from_library),
+                    onClick = it,
+                )
+            }
             onShare?.let {
                 ActionRow(SfIcons.Share, stringResource(R.string.share), onClick = it)
             }
@@ -260,6 +272,9 @@ fun BrowseActionsMenu(
                     stringResource(if (isPinned) R.string.unpin else R.string.pin),
                     onClick = it,
                 )
+            }
+            onCustomizeArtwork?.let {
+                ActionRow(SfIcons.Appearance, stringResource(R.string.customize_artwork), onClick = it)
             }
             if (onRename != null) {
                 ActionRow(SfIcons.Pencil, stringResource(R.string.rename)) {

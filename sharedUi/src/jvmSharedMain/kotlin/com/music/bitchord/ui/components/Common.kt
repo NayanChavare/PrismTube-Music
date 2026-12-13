@@ -16,10 +16,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
-import com.music.bitchord.ui.player.MESH_CYCLE_MILLIS
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.WelcomeMeshPalettes
-import com.music.bitchord.ui.player.cyclingMeshPalette
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.compositionLocalOf
@@ -855,16 +853,15 @@ fun SignInBanner(
             .clip(RoundedCornerShape(22.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onSignIn),
     ) {
-        // A card is a few hundred dp the reader is looking straight at, which
-        // is the case the mesh lets keep moving — see its `continuous` note.
+        // Settled ambient mesh card: avoids running a continuous 120Hz RenderEffect blur loop
+        // over the Home feed and navigation bar glass while sitting idle.
         MeshGradientBackground(
-            palette = cyclingMeshPalette(WelcomeMeshPalettes, running = motion),
+            palette = WelcomeMeshPalettes.first(),
             modifier = Modifier.matchParentSize(),
-            continuous = true,
+            continuous = false,
             paused = !motion,
             driftMillis = 6_000,
             blurRadius = 36.dp,
-            colorFadeMillis = MESH_CYCLE_MILLIS,
         )
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp)) {
             Text(

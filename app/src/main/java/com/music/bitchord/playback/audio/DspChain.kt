@@ -39,10 +39,12 @@ class DspChain(
 ) : FloatAudioProcessor {
 
     private var currentSampleRate: Int = 0
+    private var currentChannelCount: Int = 0
     private var processCounter: Long = 0L
 
     override fun configure(sampleRate: Int, channelCount: Int) {
         this.currentSampleRate = sampleRate
+        this.currentChannelCount = channelCount
         spatial.configure(sampleRate, channelCount)
         equalizer.configure(sampleRate, channelCount)
         transition.configure(sampleRate, channelCount)
@@ -83,6 +85,9 @@ class DspChain(
             }
         }
 
+        if (spatial.enabled && block.channelCount == 2 && !spatial.isConfigured && currentSampleRate > 0) {
+            spatial.configure(currentSampleRate, block.channelCount)
+        }
         spatial.process(block)
         equalizer.process(block)
         transition.process(block)

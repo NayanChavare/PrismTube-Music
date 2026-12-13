@@ -5,10 +5,11 @@ import com.music.bitchord.sharedui.resources.*
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -48,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -96,12 +98,11 @@ private val LANDSCAPE_GUTTER_COMPACT = 20.dp
 
 /**
  * How the right column hands over between the player, the lyrics and the
- * queue. The left column never moves, so a crossfade is the whole transition —
- * the same page being turned, not a panel being opened.
+ * queue. A clipped horizontal slide keeps [PlayerPane.Main] at full alpha so
+ * [vibrantChrome] (`BlendMode.ColorDodge`) never gets isolated into an
+ * offscreen buffer or flashes white during switches.
  */
-private const val LANDSCAPE_PANE_FADE_IN_MS = 220
-private const val LANDSCAPE_PANE_FADE_IN_DELAY_MS = 90
-private const val LANDSCAPE_PANE_FADE_OUT_MS = 140
+private const val LANDSCAPE_PANE_SLIDE_MS = 300
 
 /** Which of its three things the player's content column is showing. */
 internal enum class PlayerPane { Main, Lyrics, Queue }
@@ -200,17 +201,19 @@ internal fun LandscapePlayerLayout(
                 AnimatedContent(
                     targetState = pane,
                     transitionSpec = {
-                        fadeIn(
-                            tween(
-                                LANDSCAPE_PANE_FADE_IN_MS,
-                                delayMillis = LANDSCAPE_PANE_FADE_IN_DELAY_MS,
-                            ),
-                        ) togetherWith fadeOut(tween(LANDSCAPE_PANE_FADE_OUT_MS))
+                        val forward = targetState.ordinal > initialState.ordinal
+                        slideInHorizontally(
+                            tween(LANDSCAPE_PANE_SLIDE_MS, easing = FastOutSlowInEasing),
+                        ) { fullWidth -> if (forward) fullWidth else -fullWidth } togetherWith
+                            slideOutHorizontally(
+                                tween(LANDSCAPE_PANE_SLIDE_MS, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> if (forward) -fullWidth else fullWidth }
                     },
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .clipToBounds(),
                     label = "landscapePane",
                 ) { shown ->
                     when (shown) {
@@ -445,19 +448,20 @@ internal fun LandscapeCredits(
     overlayOpen: () -> Boolean = { false },
 ) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        val chrome = LocalPlayerChrome.current
         SlidingSongInfo(
             song = song,
             transition = infoTransition,
-            modifier = Modifier.weight(1f).additiveChrome(LocalPlayerChrome.current),
+            modifier = Modifier.weight(1f).vibrantChrome(chrome),
         ) { infoSong ->
             val song = infoSong
             Column {
                 var titleOverflowing by remember { mutableStateOf(false) }
-                val artistColor = chromeWhite(0.55f)
+                val artistColor = if (chrome) brightRowInk().copy(alpha = 0.72f) else chromeWhite(0.55f)
                 MarqueeText(
                     text = song.title,
                     style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
+                    color = if (chrome) sliderChromeInk() else Color.White,
                     onOverflowChange = { titleOverflowing = it },
                     // Before the title, in the artist line's colour.
                     leading = if (song.isExplicit == true) {

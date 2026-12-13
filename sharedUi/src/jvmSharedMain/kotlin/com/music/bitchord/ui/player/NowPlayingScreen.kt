@@ -906,6 +906,7 @@ fun NowPlayingScreen(
      * rather than a still of it.
      */
     onLiveCanvasChanged: (Boolean) -> Unit = {},
+    onLyricsOpenChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -1107,6 +1108,13 @@ fun NowPlayingScreen(
     val playerDeckReveal = remember { Animatable(1f) }
     val playerDeckSettledOpen by remember(playerDeckReveal) {
         derivedStateOf { playerDeckReveal.value >= 0.999f }
+    }
+    val reportLyricsOpen by rememberUpdatedState(onLyricsOpenChange)
+    LaunchedEffect(lyricsOpen) {
+        reportLyricsOpen(lyricsOpen)
+    }
+    DisposableEffect(Unit) {
+        onDispose { reportLyricsOpen(false) }
     }
     LaunchedEffect(lyricsOpen, queueOpen) {
         PlayerSettings.setLastPlayerScreen(
@@ -3500,23 +3508,24 @@ fun NowPlayingScreen(
                                 val scrolls = {
                                     !(lyricsOpen || queueOpen || queueDragging) && !collapsePastSettling
                                 }
+                                val chrome = LocalPlayerChrome.current
                                 SlidingSongInfo(
                                     song = song,
                                     transition = infoTransition,
-                                    modifier = Modifier.additiveChrome(LocalPlayerChrome.current),
+                                    modifier = Modifier.vibrantChrome(chrome),
                                 ) { infoSong ->
                                     val song = infoSong
                                     // Stagger each block's artist only if its own title crawls.
                                     var titleOverflowing by remember { mutableStateOf(false) }
                                     val scrolling = scrolls()
-                                    val artistColor = chromeWhite(0.55f)
+                                    val artistColor = if (chrome) brightRowInk().copy(alpha = 0.72f) else chromeWhite(0.55f)
                                     Column {
                                         MarqueeText(
                                             text = song.title,
                                             style = MaterialTheme.typography.titleLarge.copy(
                                                 fontSize = 20.sp,
                                             ),
-                                            color = Color.White,
+                                            color = if (chrome) sliderChromeInk() else Color.White,
                                             enabled = scrolling,
                                             // Before the title, in the artist line's
                                             // colour.
@@ -3623,7 +3632,7 @@ fun NowPlayingScreen(
                         // panel, and doesn't then listen for the sleeve leaving the
                         // header — which is its first frame of moving.
                         val lyricsPanelVisible = lyricsOpen && collapseDone
-                        if (lyricsPanelVisible || playerPrewarmStage >= 2) {
+                        if (lyricsPanelVisible || (lyricsOpen && playerPrewarmStage >= 2)) {
                                 LyricsTranslationMotion(
                                     trigger = lyricsTranslation.transition,
                                     reduceMotion = lyricsTranslation.reduceMotion,

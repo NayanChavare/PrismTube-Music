@@ -12,7 +12,10 @@ import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.TrendingRegion
 import com.music.bitchord.data.innertube.MorpheClientType
 import com.music.bitchord.data.innertube.StreamResolver
+import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.LyricsSource
+import com.music.bitchord.data.spotify.LocalPlaylistStore
+import java.io.File
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -576,6 +579,12 @@ object AppSettings {
      */
     val syncedLyrics = MutableStateFlow(true)
 
+    /** Runtime flag indicating whether the player lyrics view is currently open/active. */
+    val lyricsPageOpen = MutableStateFlow(false)
+
+    /** Last bottom navigation tab index opened by the user. */
+    val lastSelectedTab = MutableStateFlow(0)
+
     /** The databases [syncedLyrics] may ask. Empty is the same as off. */
     val lyricsSources = MutableStateFlow(LyricsSource.offered.toSet())
 
@@ -730,8 +739,12 @@ object AppSettings {
      * each open of the encrypted store is a keystore round trip, and a second
      * one here was a measurable slice of cold start.
      */
+    private lateinit var appFilesDir: File
+
     fun init(context: Context, authStore: AuthStore) {
-        prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
+        val appContext = context.applicationContext
+        appFilesDir = appContext.filesDir
+        prefs = appContext.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
         this.authStore = authStore
         moveSecretsOutOfSettings()
         com.music.bitchord.data.spotify.LocalPlaylistStore.init(context)
@@ -739,6 +752,10 @@ object AppSettings {
             context,
             likedTitle = context.getString(com.music.bitchord.R.string.auto_liked),
         )
+        com.music.bitchord.data.LocalPlaylistArtworkStore.init(context)
+        LyricsRepository.onProviderCacheUpdated = { providerJson, lyricsJson ->
+            persistLyricsCaches(providerJson, lyricsJson)
+        }
         readAll()
         watchConnection(context)
     }
@@ -890,6 +907,11 @@ object AppSettings {
             )
         }.getOrDefault(LastPlayerScreen.MAIN)
         syncedLyrics.value = true
+        lastSelectedTab.value = prefs.getInt(KEY_LAST_SELECTED_TAB, 0).coerceIn(0, 4)
+        LyricsRepository.importProviderCache(
+            providerJson = prefs.getString(KEY_LYRICS_PROVIDER_CACHE, null),
+            lyricsCacheJson = readLyricsCacheFile(),
+        )
         lyricsSources.value = readLyricsSources()
         lyricsSourceOrder.value = readLyricsSourceOrder()
         prioritizeSyllableSync.value = prefs.getBoolean(KEY_PRIORITIZE_SYLLABLE_SYNC, false)
@@ -1300,6 +1322,40 @@ object AppSettings {
     fun setTranslationLanguage(value: String) {
         translationLanguage.value = value
         prefs.edit().putString(KEY_TRANSLATION_LANGUAGE, value).apply()
+    }
+
+    fun setLyricsPageOpen(open: Boolean) {
+        lyricsPageOpen.value = open
+    }
+
+    fun setLastSelectedTab(tab: Int) {
+        val clamped = tab.coerceIn(0, 4)
+        if (lastSelectedTab.value == clamped && this::prefs.isInitialized && prefs.contains(KEY_LAST_SELECTED_TAB)) return
+        lastSelectedTab.value = clamped
+        if (this::prefs.isInitialized) {
+            prefs.edit().putInt(KEY_LAST_SELECTED_TAB, clamped).apply()
+        }
+    }
+
+    private fun persistLyricsCaches(providerJson: String, lyricsJson: String) {
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_LYRICS_PROVIDER_CACHE, providerJson).apply()
+        }
+        if (this::appFilesDir.isInitialized) {
+            runCatching {
+                val file = File(appFilesDir, LYRICS_CACHE_FILE)
+                val tmp = File(appFilesDir, "$LYRICS_CACHE_FILE.tmp")
+                tmp.writeText(lyricsJson)
+                if (file.exists()) file.delete()
+                tmp.renameTo(file)
+            }
+        }
+    }
+
+    private fun readLyricsCacheFile(): String? {
+        if (!this::appFilesDir.isInitialized) return null
+        val file = File(appFilesDir, LYRICS_CACHE_FILE)
+        return if (file.exists()) runCatching { file.readText() }.getOrNull() else null
     }
 
     fun setSyncedLyrics(value: Boolean) {
@@ -1780,6 +1836,7 @@ object AppSettings {
         KEY_LOCAL_MUSIC_FOLDER_URI,
         KEY_LAST_VERSION_CODE,
         KEY_ONBOARDING_COMPLETE,
+        KEY_LAST_SELECTED_TAB,
     )
 
     const val DEFAULT_CACHE_LIMIT_BYTES = 512L * 1024 * 1024
@@ -1890,6 +1947,9 @@ object AppSettings {
     private const val KEY_SMB_USERNAME = "smb_username"
     private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
     private const val KEY_LAST_VERSION_CODE = "last_version_code"
+    private const val KEY_LAST_SELECTED_TAB = "last_selected_tab"
+    private const val KEY_LYRICS_PROVIDER_CACHE = "lyrics_provider_cache"
+    private const val LYRICS_CACHE_FILE = "lyrics_lines_cache.json"
 }
 
 

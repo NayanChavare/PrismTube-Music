@@ -52,6 +52,9 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     @Volatile
     var speakerMode: Boolean = false
 
+    val isConfigured: Boolean
+        get() = delaySize > 0 && sampleRate > 0 && channelCount == 2
+
     private var sampleRate: Int = 0
     private var channelCount: Int = 0
 

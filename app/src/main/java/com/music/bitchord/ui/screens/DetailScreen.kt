@@ -55,6 +55,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import com.music.bitchord.data.model.LibraryState
+import com.music.bitchord.download.DownloadState
+import com.music.bitchord.download.Downloads
+import com.music.bitchord.ui.icons.SfIcons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -340,6 +343,12 @@ fun DetailScreen(
      * wouldn't just be refused.
      */
     onToggleLibrary: (() -> Unit)? = null,
+    /** True when this page is one of the signed-in user's own playlists. */
+    ownedPlaylist: Boolean = false,
+    /** Downloads the entire remote release (used when already saved or owned). */
+    onDownloadRelease: (() -> Unit)? = null,
+    /** Opens the local playlist cover art customizer when this page is an eligible local playlist. */
+    onCustomizeArtwork: (() -> Unit)? = null,
     /**
      * Subscribes to this artist's channel, or unsubscribes —
      * [DetailPage.subscription] says which way round. The artist page's answer
@@ -438,9 +447,14 @@ fun DetailScreen(
             if (signature != null) return@LaunchedEffect
         }
     }
+    val canvasEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
+    // Keep YouTube's fresh artist banner photo unless Apple Music has an
+    // animated video clip to play on top of it — never swap a newer YouTube
+    // portrait for an older static Apple Music photo.
+    val appleBannerArt = appleArt?.takeIf { !it.videoUrl.isNullOrBlank() && canvasEnabled }
     val palette = rememberArtworkPalette(
-        imageUrl = appleArt?.heroUrl ?: page.thumbnailUrl,
-        keyColors = appleArt?.keyColors(),
+        imageUrl = appleBannerArt?.heroUrl ?: page.thumbnailUrl,
+        keyColors = appleBannerArt?.keyColors(),
     )
 
     // Narrowing the running order in place — the release equivalent of the
@@ -495,7 +509,6 @@ fun DetailScreen(
     // Animated cover art on the header, the same feature the player has.
     // Albums only: a playlist's artwork is a collage and an artist page's is a
     // photograph, and neither is something a label publishes a canvas for.
-    val canvasEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
     val fullBleedArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val credit = page.headerLines(songs.size).first.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
     var canvas by remember(page.browseId) { mutableStateOf<CanvasArtwork?>(null) }
@@ -570,7 +583,7 @@ fun DetailScreen(
                         canvas = visibleCanvas,
                         artHeight = artHeight,
                         listState = listState,
-                        heroUrl = appleArt?.heroUrl,
+                        heroUrl = appleBannerArt?.heroUrl,
                         modifier = Modifier.matchParentSize(),
                     )
                 }
@@ -600,6 +613,9 @@ fun DetailScreen(
                         // A folder's credit says where its tracks live, not who made them.
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
+                        ownedPlaylist = ownedPlaylist,
+                        onDownloadRelease = onDownloadRelease,
+                        onCustomizeArtwork = onCustomizeArtwork,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                     )
                 }
@@ -629,7 +645,7 @@ fun DetailScreen(
                         subscription = page.subscription?.takeIf { onToggleSubscription != null },
                         onToggleSubscription = onToggleSubscription,
                         bottomSpace = 22.dp,
-                        playColor = appleArt?.keyColor?.let { Color(it) },
+                        playColor = appleBannerArt?.keyColor?.let { Color(it) },
                     )
                 }
             }
@@ -948,6 +964,9 @@ private fun ReleaseHeader(
     onShuffle: () -> Unit,
     onArtistClick: ((String, String) -> Unit)?,
     onToggleLibrary: (() -> Unit)?,
+    ownedPlaylist: Boolean = false,
+    onDownloadRelease: (() -> Unit)? = null,
+    onCustomizeArtwork: (() -> Unit)? = null,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
 ) {
@@ -1034,7 +1053,14 @@ private fun ReleaseHeader(
                 .size(sleeveSize)
                 .shadow(SLEEVE_SHADOW, SLEEVE_SHAPE)
                 .background(palette.elevated)
-                .thumbnailBorder(SLEEVE_SHAPE),
+                .thumbnailBorder(SLEEVE_SHAPE)
+                .then(
+                    if (onCustomizeArtwork != null) {
+                        Modifier.clickable(onClick = onCustomizeArtwork)
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             // A cover that isn't there, or wouldn't load — a device folder, a
             // playlist with nothing on it yet, files with no picture — gets a
@@ -1066,6 +1092,25 @@ private fun ReleaseHeader(
                     pausedForTransition = !LocalPlayingBarsMotion.current,
                     modifier = Modifier.matchParentSize(),
                 )
+            }
+            if (onCustomizeArtwork != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.56f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = SfIcons.Appearance,
+                        contentDescription = stringResource(R.string.customize_artwork),
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
 
@@ -1178,18 +1223,38 @@ private fun ReleaseHeader(
                     size = RELEASE_SIDE_BUTTON,
                     modifier = Modifier.weight(1f),
                 )
-                if (library != null) {
+                if ((library?.saved == true || ownedPlaylist) && onDownloadRelease != null) {
+                    val active by Downloads.active.collectAsStateWithLifecycle()
+                    val requested by Downloads.requested.collectAsStateWithLifecycle()
+                    val saved by Downloads.saved.collectAsStateWithLifecycle()
+                    val waiting = requested[page.browseId].orEmpty().any { id ->
+                        when (active[id]) {
+                            is DownloadState.Queued, is DownloadState.Running -> true
+                            else -> false
+                        }
+                    }
+                    val ids = remember(songs) { songs.mapTo(HashSet()) { it.videoId } }
+                    val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
                     CircleIconButton(
-                        // A tick, not a filled-in plus: the pair reads as
-                        // "not yet / done", which is what the state is.
-                        icon = if (library.saved) BitChordIcons.Check else BitChordIcons.Plus,
-                        contentDescription = if (library.saved) {
-                            stringResource(R.string.remove_from_library)
-                        } else {
-                            stringResource(R.string.add_to_library)
+                        icon = when {
+                            waiting -> SfIcons.Clock
+                            downloaded -> SfIcons.Downloaded
+                            else -> SfIcons.Download
                         },
+                        contentDescription = when {
+                            waiting -> stringResource(R.string.downloading)
+                            downloaded -> stringResource(R.string.downloaded)
+                            else -> stringResource(R.string.download_all)
+                        },
+                        onClick = onDownloadRelease,
+                        size = RELEASE_SIDE_BUTTON,
+                    )
+                } else if (library != null) {
+                    CircleIconButton(
+                        icon = BitChordIcons.Plus,
+                        contentDescription = stringResource(R.string.add_to_library),
                         onClick = { onToggleLibrary?.invoke() },
-                        haptic = if (library.saved) Haptic.ToggleOff else Haptic.ToggleOn,
+                        haptic = Haptic.ToggleOn,
                         size = RELEASE_SIDE_BUTTON,
                     )
                 } else {

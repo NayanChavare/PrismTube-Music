@@ -136,6 +136,7 @@ import com.music.bitchord.auth.YtMusicLoginScreen
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.DetailCache
 import com.music.bitchord.data.LocalMediaRepository
+import com.music.bitchord.data.LocalPlaylistArtworkStore
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.InnertubeParser
@@ -161,8 +162,10 @@ import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.settings.LibrarySort
 import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.ui.components.AccountProfileSelector
+import com.music.bitchord.ui.components.CustomizeArtworkTarget
 import com.music.bitchord.ui.components.DacVolumeHud
 import com.music.bitchord.ui.components.DacVolumeKeys
+import com.music.bitchord.ui.components.LocalPlaylistArtworkSheet
 import com.music.bitchord.ui.components.LocalPlayingBarsMotion
 import com.music.bitchord.ui.components.handleDacVolumeKey
 import com.music.bitchord.ui.components.VolumeHud
@@ -514,9 +517,10 @@ private fun BitChordApp(
     // rather than inside the bar because the page's scroll is what drives it,
     // and the page is a sibling of the bar rather than a child.
     val navBarScroll = rememberFloatingTabBarScrollConnection()
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(AppSettings.lastSelectedTab.value) }
     // Explore loads the first time it's shown, not at launch beside Home.
     LaunchedEffect(selectedTab) {
+        AppSettings.setLastSelectedTab(selectedTab)
         if (selectedTab == TAB_EXPLORE) viewModel.onExploreShown()
     }
     /**
@@ -526,6 +530,7 @@ private fun BitChordApp(
      * permanent pane.
      */
     var showNowPlaying by remember { mutableStateOf(false) }
+    var nowPlayingLyricsOpen by remember { mutableStateOf(false) }
     // The DAC's own volume while direct USB output owns it; the full player
     // has its own bar for that, so the HUD stays out of its way.
     androidx.compose.runtime.SideEffect { VolumeHud.suppressed = showNowPlaying }
@@ -696,6 +701,8 @@ private fun BitChordApp(
     var browseMenuAnchor by remember { mutableStateOf<Rect?>(null) }
     /** Rename asked for from the menu, which hands it on to a sheet holding only the form. */
     var browseRenameInSheet by remember { mutableStateOf(false) }
+    /** Local/offline playlist currently open in the Apple-style cover art studio. */
+    var artworkCustomizeTarget by remember { mutableStateOf<CustomizeArtworkTarget?>(null) }
     /** The playlist being rearranged, or null when the reorder page is shut. */
     var reorderTarget by remember { mutableStateOf<UserPlaylist?>(null) }
     /** Its entries as YouTube has them now — fetched fresh when the sheet opens. */
@@ -882,7 +889,10 @@ private fun BitChordApp(
     // surface that draws a heart — the player and the track menu alike.
     val offlineLiked by OfflinePlaylists.liked.collectAsStateWithLifecycle()
     val offlinePlaylists by OfflinePlaylists.playlists.collectAsStateWithLifecycle()
-    val offlinePlaylistGroups = remember(offlinePlaylists) { offlinePlaylists.map { it.toGroup() } }
+    val localPlaylistCovers by LocalPlaylistArtworkStore.covers.collectAsStateWithLifecycle()
+    val offlinePlaylistGroups = remember(offlinePlaylists, localPlaylistCovers) {
+        offlinePlaylists.map { it.toGroup() }
+    }
     val likeStatusOf: (Song) -> LikeStatus = { song ->
         val uri = song.localUri
         when {
@@ -921,12 +931,13 @@ private fun BitChordApp(
     // Playlists imported without (or instead of) a YouTube Music account live
     // in the app's own store, and sit on the same shelf as the downloaded ones.
     val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
-    val localPlaylistItems = remember(localPlaylists, context) {
+    val localPlaylistItems = remember(localPlaylists, localPlaylistCovers, context) {
         localPlaylists.map { playlist ->
             ShelfItem(
                 title = playlist.title,
                 subtitle = context.getString(R.string.local_playlist_subtitle, playlist.songs.size),
-                thumbnailUrl = playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+                thumbnailUrl = localPlaylistCovers[playlist.browseId]
+                    ?: playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
                 videoId = null,
                 browseId = playlist.browseId,
             )
@@ -1086,10 +1097,16 @@ private fun BitChordApp(
     val lyricsSourceOrder by AppSettings.lyricsSourceOrder.collectAsStateWithLifecycle()
     val prioritizeSyllableSync by AppSettings.prioritizeSyllableSync.collectAsStateWithLifecycle()
     LaunchedEffect(
-        player.song?.videoId, player.durationMs, player.isPlaying, showNowPlaying,
+        player.song?.videoId, player.durationMs,
+        showNowPlaying, nowPlayingLyricsOpen,
         syncedLyricsEnabled, lyricsSources, lyricsSourceOrder, prioritizeSyllableSync,
     ) {
-        if (!player.isPlaying && !showNowPlaying) return@LaunchedEffect
+        val lyricsActive = showNowPlaying && nowPlayingLyricsOpen && syncedLyricsEnabled
+        AppSettings.setLyricsPageOpen(lyricsActive)
+        if (!lyricsActive) {
+            viewModel.stopLyricsActivity()
+            return@LaunchedEffect
+        }
         player.song?.let {
             viewModel.loadLyrics(
                 it.videoId,
@@ -2248,9 +2265,11 @@ private fun BitChordApp(
     // to read the same source the page does or the bars stay the YouTube photo's
     // colour while the page beneath them has moved on.
     val appleArtVersion by AppleArtistArtRepository.updates.collectAsStateWithLifecycle()
-    val detailApple = remember(topDetail?.browseId, topDetail?.type, appleArtVersion) {
+    val detailCanvasEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
+    val detailApple = remember(topDetail?.browseId, topDetail?.type, appleArtVersion, detailCanvasEnabled) {
         topDetail?.takeIf { it.type == BrowseType.ARTIST }
             ?.let { AppleArtistArtRepository.cached(it.browseId) }
+            ?.takeIf { !it.videoUrl.isNullOrBlank() && detailCanvasEnabled }
     }
     val detailPalette = rememberArtworkPalette(
         imageUrl = detailApple?.heroUrl ?: topDetail?.thumbnailUrl,
@@ -2264,14 +2283,19 @@ private fun BitChordApp(
     // mini player still costs nothing.
     val playerShowing = showNowPlaying
     var links by remember { mutableStateOf<Song?>(null) }
-    LaunchedEffect(player.song?.videoId, playerShowing) {
+    LaunchedEffect(player.song?.videoId) {
         links = null
         linksLoading = false
-        if (!playerShowing) return@LaunchedEffect
         val current = player.song ?: return@LaunchedEffect
+        if (current.localUri != null || current.videoId.isBlank()) return@LaunchedEffect
         if (current.albumId != null && current.artistId != null) return@LaunchedEffect
+        val cached = YtMusicRepository.cachedTrackLinks(current.videoId)
+        if (cached != null) {
+            links = cached
+            if (cached.albumId != null && cached.artistId != null) return@LaunchedEffect
+        }
         linksLoading = true
-        links = YtMusicRepository.trackLinks(current.videoId).getOrNull()
+        links = YtMusicRepository.trackLinks(current.videoId).getOrNull() ?: links
         linksLoading = false
     }
     val playerSong = player.song?.let { current ->
@@ -2319,6 +2343,7 @@ private fun BitChordApp(
             // the parameter.
             menuOpen = { songActions != null && menuFromPlayer && songMenuOrigin == null },
             onLiveCanvasChanged = { playerLiveCanvas = it },
+            onLyricsOpenChange = { nowPlayingLyricsOpen = it },
             isPlaying = player.isPlaying,
             isLoading = playPauseBusy,
             position = player.position,
@@ -2936,11 +2961,19 @@ private fun BitChordApp(
                             // queue or the track menu. Without it every track saved from an
                             // album arrives in the Downloads folder with nothing to group it
                             // under, and its Albums tab stays empty however much is in it.
+                            val pageArtistId = (page.songs as? UiState.Success)?.data
+                                ?.firstNotNullOfOrNull { it.artistId }
                             val withAlbum: (Song) -> Song = { song ->
-                                if (page.type == BrowseType.ALBUM) {
-                                    song.copy(albumName = song.albumName ?: page.title)
-                                } else {
-                                    song
+                                when (page.type) {
+                                    BrowseType.ALBUM -> song.copy(
+                                        albumId = song.albumId ?: page.browseId,
+                                        albumName = song.albumName ?: page.title,
+                                        artistId = song.artistId ?: pageArtistId,
+                                    )
+                                    BrowseType.ARTIST -> song.copy(
+                                        artistId = song.artistId ?: page.browseId.takeIf { it.startsWith("UC") },
+                                    )
+                                    else -> song
                                 }
                             }
                             // The visible list can be one render behind the page
@@ -2988,6 +3021,11 @@ private fun BitChordApp(
                             }
                             // This page's songs being rearranged, drawn in place of its list.
                             val reordering = reorderTarget?.takeIf { it.browseId == page.browseId }
+                            val detailOwnedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
+                            val isOwnedDetailPlaylist = page.type == BrowseType.PLAYLIST && signedIn && (
+                                detailOwnedPlaylists[page.browseId] == true ||
+                                    playlists.any { it.browseId == page.browseId }
+                                )
                             DetailScreen(
                                 page = page,
                                 currentSong = player.song,
@@ -3053,6 +3091,55 @@ private fun BitChordApp(
                                     { viewModel.toggleLibrary(page.browseId) }
                                 } else {
                                     null
+                                },
+                                ownedPlaylist = isOwnedDetailPlaylist,
+                                onDownloadRelease = if (!page.browseId.startsWith("local:") && page.type != BrowseType.ARTIST) {
+                                    {
+                                        val releaseTracks = ((page.songs as? UiState.Success)?.data).orEmpty()
+                                            .sortedForDetail(songSort)
+                                            .map { song ->
+                                                if (page.type == BrowseType.ALBUM) {
+                                                    song.copy(albumName = song.albumName ?: page.title)
+                                                } else {
+                                                    song
+                                                }
+                                            }
+                                        if (releaseTracks.isNotEmpty()) {
+                                            startDownload(
+                                                releaseTracks,
+                                                DownloadTarget(
+                                                    id = page.browseId,
+                                                    title = page.title,
+                                                    subtitle = page.subtitle,
+                                                    thumbnailUrl = page.thumbnailUrl,
+                                                    playlist = page.type == BrowseType.PLAYLIST,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                onCustomizeArtwork = run {
+                                    val offlineMatch = OfflinePlaylists.get(page.browseId)?.takeUnless { it.isLiked }
+                                    val importMatch = localPlaylists.firstOrNull { it.browseId == page.browseId }
+                                    val downloadedMatch = Downloads.recordIdOf(page.browseId)
+                                        ?.let { savedCollections[it] }
+                                        ?.takeIf { it.playlist }
+                                    if (offlineMatch != null || importMatch != null || downloadedMatch != null) {
+                                        val fallbackArt = offlineMatch?.songs?.firstNotNullOfOrNull { it.thumbnailUrl }
+                                            ?: importMatch?.songs?.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                                            ?: downloadedMatch?.thumbnailUrl
+                                        {
+                                            artworkCustomizeTarget = CustomizeArtworkTarget(
+                                                browseId = page.browseId,
+                                                title = page.title,
+                                                fallbackThumbnailUrl = fallbackArt,
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    }
                                 },
                                 // Same rule for the artist page's subscribe circle:
                                 // a channel subscription is the account's, so a
@@ -3414,7 +3501,10 @@ private fun BitChordApp(
                                 pullState = libraryPull,
                                 contentPadding = listPadding,
                                 links = libraryLinks(),
-                                deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
+                                deviceItems = (libraryDeviceItems(downloadedReleases) + localPlaylistItems).map { item ->
+                                    val custom = item.browseId?.let { localPlaylistCovers[it] }
+                                    if (custom != null) item.copy(thumbnailUrl = custom) else item
+                                },
                             )
                         }
                     }
@@ -3692,7 +3782,10 @@ private fun BitChordApp(
                                         tint = MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
-                                if (isReleaseDetail && releaseSongs.isNotEmpty()) {
+                                val canOpenLocalArtworkMenu = OfflinePlaylists.get(detail.browseId)?.takeUnless { it.isLiked } != null ||
+                                    localPlaylists.any { it.browseId == detail.browseId } ||
+                                    (Downloads.recordIdOf(detail.browseId)?.let { savedCollections[it]?.playlist == true } == true)
+                                if (isReleaseDetail && (releaseSongs.isNotEmpty() || canOpenLocalArtworkMenu)) {
                                     // The page's own tracks, in the order the page
                                     // shows them, so the sheet has them already and
                                     // Play, Shuffle and Open are the buttons beside
@@ -3719,6 +3812,7 @@ private fun BitChordApp(
                                                 },
                                                 fromCard = false,
                                                 downloadId = downloadIdFor(detail.browseId),
+                                                library = detail.library,
                                             ))
                                         },
                                     ) {
@@ -3950,24 +4044,34 @@ private fun BitChordApp(
             // way to get there. Ask as the menu opens, the way the player
             // backfills its own track — the player's copy is already kept in
             // sync above, so it is left alone here.
-            val needsLinks = (!fromPlayer || fromQueue) && heldSong.localUri == null &&
-                heldSong.videoId.isNotBlank() &&
-                (heldSong.albumId == null || heldSong.artistId == null)
-            var menuLinks by remember(heldSong.videoId) { mutableStateOf<Song?>(null) }
+            val cachedLinks = remember(heldSong.videoId) { YtMusicRepository.cachedTrackLinks(heldSong.videoId) }
+            val preMerged = remember(heldSong, cachedLinks) {
+                cachedLinks?.let { extra ->
+                    heldSong.copy(
+                        artistId = heldSong.artistId ?: extra.artistId,
+                        albumId = heldSong.albumId ?: extra.albumId,
+                        albumName = heldSong.albumName ?: extra.albumName,
+                    )
+                } ?: heldSong
+            }
+            val needsLinks = (!fromPlayer || fromQueue) && preMerged.localUri == null &&
+                preMerged.videoId.isNotBlank() &&
+                (preMerged.albumId == null || preMerged.artistId == null)
+            var menuLinks by remember(heldSong.videoId) { mutableStateOf<Song?>(cachedLinks) }
             var menuLinksLoading by remember(heldSong.videoId) { mutableStateOf(needsLinks) }
             LaunchedEffect(heldSong.videoId, needsLinks) {
                 if (!needsLinks) return@LaunchedEffect
                 menuLinksLoading = true
-                menuLinks = YtMusicRepository.trackLinks(heldSong.videoId).getOrNull()
+                menuLinks = YtMusicRepository.trackLinks(heldSong.videoId).getOrNull() ?: menuLinks
                 menuLinksLoading = false
             }
-            val song = menuLinks?.takeIf { needsLinks && it.videoId == heldSong.videoId }?.let { extra ->
+            val song = menuLinks?.takeIf { it.videoId == heldSong.videoId }?.let { extra ->
                 heldSong.copy(
                     artistId = heldSong.artistId ?: extra.artistId,
                     albumId = heldSong.albumId ?: extra.albumId,
                     albumName = heldSong.albumName ?: extra.albumName,
                 )
-            } ?: heldSong
+            } ?: preMerged
             val share: () -> Unit = {
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -4491,7 +4595,7 @@ private fun BitChordApp(
                 offlinePlaylistTarget = null
                 creatingOfflinePlaylist = false
             }
-            val choices = remember(offlinePlaylists) {
+            val choices = remember(offlinePlaylists, localPlaylistCovers) {
                 offlinePlaylists.map { playlist ->
                     UserPlaylist(
                         playlistId = playlist.id,
@@ -4501,7 +4605,8 @@ private fun BitChordApp(
                             playlist.songs.size,
                             playlist.songs.size,
                         ),
-                        thumbnailUrl = playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl }
+                        thumbnailUrl = (localPlaylistCovers[playlist.browseId]
+                            ?: playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl })
                             .takeUnless { playlist.isLiked },
                     )
                 }
@@ -4562,6 +4667,9 @@ private fun BitChordApp(
             // playlist, rather than offering to delete a stranger's.
             LaunchedEffect(target.browseId) {
                 viewModel.resolvePlaylistOwnership(target.browseId)
+                target.browseId
+                    ?.takeIf { signedIn && !it.startsWith("local:") && target.type != BrowseType.ARTIST }
+                    ?.let { viewModel.loadReleaseLibrary(it) }
             }
             // Spelt out here rather than left to MainViewModel.editablePlaylist,
             // which is the same rule over the same two lists: that reads them as
@@ -4569,9 +4677,19 @@ private fun BitChordApp(
             // Compose. Both are read from collected state so this sheet actually
             // recomposes when the answer arrives.
             val ownedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
+            val releaseLibraryMap by viewModel.releaseLibrary.collectAsStateWithLifecycle()
             val playlist = target.browseId
                 ?.takeIf { signedIn && ownedPlaylists[it] == true }
                 ?.let { id -> playlists.firstOrNull { it.browseId == id } }
+            val onPageDetailSaved = target.browseId != null &&
+                detail?.browseId == target.browseId &&
+                detail.library?.saved == true
+            val onCardSaved = target.browseId != null &&
+                releaseLibraryMap[target.browseId]?.saved == true
+            val canRemoveFromLibrary = signedIn &&
+                target.browseId?.startsWith("local:") == false &&
+                playlist == null &&
+                ((target.library?.saved == true && onPageDetailSaved) || onCardSaved)
             val remote = target.browseId?.startsWith("local:") == false
             // Spotify playlists saved on this device ("local:playlist:sp_local_…")
             // carry real YouTube video ids, so they download like a remote
@@ -4593,6 +4711,10 @@ private fun BitChordApp(
             // A playlist imported onto this device (signed out, or YouTube
             // refused it) is the user's to rename and delete as well.
             val importEditable = localPlaylists.firstOrNull { it.browseId == target.browseId }
+            val downloadedPlaylistEditable = target.browseId
+                ?.let { Downloads.recordIdOf(it) }
+                ?.let { savedCollections[it] }
+                ?.takeIf { it.playlist }
             BrowseActionsMenu(
                 // The live answer, not the one the target was built with.
                 target = target.copy(
@@ -4626,6 +4748,20 @@ private fun BitChordApp(
                         viewModel.loadPlaylists()
                         withBrowseSongs(target) { songs ->
                             if (songs.isNotEmpty()) albumPlaylistTarget = target.copy(songs = songs)
+                        }
+                    }
+                } else {
+                    null
+                },
+                onRemoveFromLibrary = if (canRemoveFromLibrary) {
+                    target.browseId?.let { id ->
+                        {
+                            browseActions = null
+                            if (onPageDetailSaved) {
+                                viewModel.toggleLibrary(id)
+                            } else {
+                                viewModel.toggleReleaseLibrary(id)
+                            }
                         }
                     }
                 } else {
@@ -4708,6 +4844,25 @@ private fun BitChordApp(
                         browseActions = null
                     }
                 },
+                onCustomizeArtwork = (offlineEditable != null || importEditable != null || downloadedPlaylistEditable != null)
+                    .takeIf { it }
+                    ?.let {
+                        val id = offlineEditable?.browseId ?: importEditable?.browseId ?: target.browseId
+                        val title = offlineEditable?.title ?: importEditable?.title ?: downloadedPlaylistEditable?.title ?: target.title
+                        val defaultThumb = offlineEditable?.songs?.firstNotNullOfOrNull { it.thumbnailUrl }
+                            ?: importEditable?.songs?.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                            ?: downloadedPlaylistEditable?.thumbnailUrl
+                        id?.let { browseId ->
+                            {
+                                browseActions = null
+                                artworkCustomizeTarget = CustomizeArtworkTarget(
+                                    browseId = browseId,
+                                    title = title,
+                                    fallbackThumbnailUrl = defaultThumb,
+                                )
+                            }
+                        }
+                    },
                 onRename = playlist?.let { p ->
                     { name: String ->
                         browseActions = null
@@ -4791,6 +4946,27 @@ private fun BitChordApp(
                     containerColor = MaterialTheme.colorScheme.background,
                 ) {
                     browseMenuBody(target)
+                }
+            }
+            artworkCustomizeTarget?.let { artTarget ->
+                ModalBottomSheet(
+                    onDismissRequest = { artworkCustomizeTarget = null },
+                    containerColor = MaterialTheme.colorScheme.background,
+                ) {
+                    LocalPlaylistArtworkSheet(
+                        target = artTarget,
+                        hasCustomCover = localPlaylistCovers[artTarget.browseId] != null,
+                        onSaved = { newUrl ->
+                            viewModel.updateLocalArtwork(artTarget.browseId, newUrl)
+                            artworkCustomizeTarget = null
+                        },
+                        onReset = {
+                            LocalPlaylistArtworkStore.remove(artTarget.browseId)
+                            viewModel.updateLocalArtwork(artTarget.browseId, artTarget.fallbackThumbnailUrl)
+                            artworkCustomizeTarget = null
+                        },
+                        onDismiss = { artworkCustomizeTarget = null },
+                    )
                 }
             }
             HeldContextMenu(

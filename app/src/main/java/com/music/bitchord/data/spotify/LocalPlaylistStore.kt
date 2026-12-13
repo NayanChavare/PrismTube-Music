@@ -2,6 +2,7 @@ package com.music.bitchord.data.spotify
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.music.bitchord.data.LocalPlaylistArtworkStore
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -73,7 +74,9 @@ object LocalPlaylistStore {
     }
 
     fun deletePlaylist(id: String) {
-        val updated = _playlists.value.filterNot { it.id == id || it.browseId == id || it.id == id.removePrefix("local:playlist:") }
+        val cleanId = id.removePrefix("local:playlist:")
+        LocalPlaylistArtworkStore.remove("local:playlist:$cleanId")
+        val updated = _playlists.value.filterNot { it.id == id || it.browseId == id || it.id == cleanId }
         _playlists.value = updated
         persist(updated)
     }

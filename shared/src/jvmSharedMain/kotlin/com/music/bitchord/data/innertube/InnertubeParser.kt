@@ -56,7 +56,11 @@ object InnertubeParser {
      */
     fun parseSearch(response: JsonObject): List<SearchResult> = parseSearchPage(response).rows
 
-    fun parseSearchPage(response: JsonObject, includeVideos: Boolean = false): SearchPage {
+    fun parseSearchPage(
+        response: JsonObject,
+        includeVideos: Boolean = false,
+        includeMusicVideos: Boolean = false,
+    ): SearchPage {
         // The "All" tab spreads results across several shelf types (card shelf
         // for the top result, then one shelf per category). Its promoted top
         // result lives on the card itself, not in a responsive row, so read it
@@ -86,12 +90,17 @@ object InnertubeParser {
             topResults.forEach { result ->
                 when (result) {
                     is SearchResult.TopTrack -> {
-                        // The mixed All page stays music-only; music-video uploads
-                        // belong exclusively to the dedicated Videos tab.
-                        if (!result.song.isVideo && seen.add("v:${result.song.videoId}")) add(result)
+                        if (!result.song.isPodcast &&
+                            (!result.song.isVideo || includeMusicVideos) &&
+                            seen.add("v:${result.song.videoId}")
+                        ) {
+                            add(result)
+                        }
                     }
                     is SearchResult.Browse -> {
-                        if (seen.add("b:${result.item.browseId}")) add(result)
+                        if (result.item.type != BrowseType.OTHER && seen.add("b:${result.item.browseId}")) {
+                            add(result)
+                        }
                     }
                     is SearchResult.Track -> Unit
                 }
@@ -102,13 +111,18 @@ object InnertubeParser {
             // first would misread every album as a single song.
                 val browse = parseBrowseItem(renderer)
                 if (browse != null) {
-                    if (seen.add("b:${browse.browseId}")) add(SearchResult.Browse(browse))
+                    if (browse.type != BrowseType.OTHER && seen.add("b:${browse.browseId}")) {
+                        add(SearchResult.Browse(browse))
+                    }
                 } else {
                     val fallback = cardCredits.firstOrNull { it.first === renderer }?.second
                     parseResponsiveListItem(renderer, fallback ?: Credits())?.let { song ->
-                        // The mixed All page stays music-only; the dedicated Videos
-                        // filter is the one place music-video uploads belong.
-                        if (song.isVideo == includeVideos && seen.add("v:${song.videoId}")) {
+                        val keepTrack = !song.isPodcast && when {
+                            includeVideos -> song.isVideo
+                            includeMusicVideos -> true
+                            else -> !song.isVideo
+                        }
+                        if (keepTrack && seen.add("v:${song.videoId}")) {
                             add(SearchResult.Track(song))
                         }
                     }
@@ -765,7 +779,7 @@ object InnertubeParser {
         // A podcast episode is billed to its show — "Episode • Sep 1 • Huberman
         // Lab" — and the show links to a podcast page, not an artist, so
         // neither credit reader above finds it and the date stood in instead.
-        val episode = rowType == "episode" || renderer.isPodcastEpisode()
+        val episode = rowType == "episode" || rowType == "podcast" || renderer.isPodcastEpisode()
         val show = if (episode) showNameFromRuns(subtitleRuns) else null
 
         val thumbnails = renderer.o("thumbnail").o("musicThumbnailRenderer")
@@ -907,6 +921,7 @@ object InnertubeParser {
         }
         val thumbnails = renderer.o("thumbnail").o("musicThumbnailRenderer")
             .o("thumbnail").a("thumbnails")
+        val episode = rowType == "episode" || rowType == "podcast" || renderer.isPodcastEpisode()
 
         return Song(
             videoId = videoId,
@@ -921,7 +936,8 @@ object InnertubeParser {
             artists = completeArtistCredits(artist.orEmpty(), credits.artists),
             albumId = credits.albumId,
             albumName = credits.albumName,
-            isVideo = rowType == "video" || thumbnails.isNotSquare(),
+            isVideo = !episode && (rowType == "video" || thumbnails.isNotSquare()),
+            isPodcast = episode,
             isExplicit = renderer["subtitleBadges"].hasExplicitBadge(),
         )
     }

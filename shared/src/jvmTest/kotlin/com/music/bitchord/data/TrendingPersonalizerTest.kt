@@ -97,4 +97,33 @@ class TrendingPersonalizerTest {
             TrendingPersonalizer.resolveBrowseRegion(TrendingRegion.JP, "IN", englishOnly),
         )
     }
+
+    @Test
+    fun `excludes from the community and trending community playlists home shelves`() {
+        val taste = TrendingPersonalizer.TasteProfile.fromSongs(
+            listOf(song("e1", "Blinding Lights", "The Weeknd")),
+        )
+        val shelves = listOf(
+            HomeShelf(
+                title = "From the community",
+                items = listOf(item("c1", "Chill Mix", "Community User")),
+            ),
+            HomeShelf(
+                title = "Community Picks",
+                subtitle = "From the community",
+                items = listOf(item("c2", "Night Drive", "Another User")),
+            ),
+            HomeShelf(
+                title = "Trending community playlists",
+                items = listOf(item("c3", "Workout Jams", "Public")),
+            ),
+            HomeShelf(
+                title = "Quick picks",
+                items = listOf(item("q1", "Starboy", "The Weeknd")),
+            ),
+        )
+
+        val filtered = TrendingPersonalizer.personalize(shelves, taste, TrendingRegion.AUTO)
+        assertEquals(listOf("Quick picks"), filtered.map { it.title })
+    }
 }

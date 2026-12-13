@@ -165,6 +165,7 @@ object OfflinePlaylists {
     fun delete(browseId: String) {
         val id = browseId.removePrefix(PREFIX)
         if (id == LIKED_ID) return
+        LocalPlaylistArtworkStore.remove(PREFIX + id)
         mutate { list -> list.filterNot { it.id == id } }
     }
 
@@ -283,7 +284,7 @@ fun OfflinePlaylist.toGroup(): LocalGroup = LocalGroup(
     browseId = browseId,
     title = title,
     subtitle = "",
-    thumbnailUrl = if (isLiked) null else songs.firstNotNullOfOrNull { it.thumbnailUrl },
+    thumbnailUrl = if (isLiked) null else (LocalPlaylistArtworkStore.coverFor(browseId) ?: songs.firstNotNullOfOrNull { it.thumbnailUrl }),
     type = com.music.bitchord.data.model.BrowseType.PLAYLIST,
     songs = songs,
 )

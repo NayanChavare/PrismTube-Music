@@ -43,6 +43,7 @@ import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.BrowserSession
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.AccountChannel
+import com.music.bitchord.data.model.ArtistPage
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.HomeShelf
@@ -458,6 +459,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             _lyricsChecked.value = true
         }
+    }
+
+    /** Cancels in-flight lyrics lookups and clears active state when the lyrics page closes. */
+    fun stopLyricsActivity() {
+        lyricsFor = null
+        lyricsHadDuration = false
+        lyricsGeneration += 1
+        currentLyricsRequest = null
+        selectedLyricsSource = null
+        lyricsJob?.cancel()
+        lyricsJob = null
+        manualLyricsJobs.values.forEach(Job::cancel)
+        manualLyricsJobs.clear()
+        lyricsProviderResults.clear()
+        _lyricsProviderStates.value =
+            LyricsSource.entries.associateWith { LyricsProviderState.NOT_FETCHED }
+        _lyrics.value = null
+        _lyricsSource.value = null
+        _lyricsChecked.value = false
     }
 
     /**
@@ -1781,7 +1801,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         DetailCache.init(app)
         startSearchPipeline()
         startSuggestPipeline()
-        startTypeaheadMediaPipeline()
         loadHome()
         // Explore waits for its tab (see [onExploreShown]). Stagger secondary
         // signed-in calls slightly behind Home so startup doesn't burst 7+ simultaneous
@@ -2816,46 +2835,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .debounce(SUGGEST_DEBOUNCE_MS)
             .collectLatest { input ->
                 if (!stillWanted(input)) return@collectLatest
-                val fetched = YtMusicRepository.searchSuggestions(input).getOrNull()
+                val bundle = YtMusicRepository.searchSuggestionsBundle(input).getOrNull()
                     ?: return@collectLatest
                 // Asked again on the way back; the field is live throughout.
                 if (!stillWanted(input)) return@collectLatest
                 _suggestions.value = listOf(input) +
-                    fetched.filterNot { it.equals(input, ignoreCase = true) }
-            }
-    }
-
-    /**
-     * Parallel pipeline that fetches live media results (tracks, artists,
-     * albums) for the current query text. Runs alongside [startSuggestPipeline]
-     * with its own debounce so a fast typist doesn't saturate the network.
-     */
-    @OptIn(FlowPreview::class)
-    private fun startTypeaheadMediaPipeline() = viewModelScope.launch {
-        suggestRequests
-            .debounce(TYPEAHEAD_MEDIA_DEBOUNCE_MS)
-            .collectLatest { input ->
-                if (input.isBlank()) {
-                    _typeaheadResults.value = emptyList()
-                    return@collectLatest
-                }
-                // Only show media results while the user is still typing — not
-                // reading committed search results. The query-text check on its
-                // own isn't enough: a late suggestion callback can repopulate
-                // _suggestions after submission, and we must not re-open the
-                // typeahead dropdown under an already-committed search.
-                if (searchSubmitted) {
-                    _typeaheadResults.value = emptyList()
-                    return@collectLatest
-                }
-                val result = YtMusicRepository.searchTypeahead(input).getOrNull()
-                // If the field moved on, drop the result silently.
-                if (_query.value != input) {
-                    _typeaheadResults.value = emptyList()
-                    return@collectLatest
-                }
-                // Cap results so the dropdown doesn't grow unbounded.
-                _typeaheadResults.value = result?.rows.orEmpty().take(TYPEAHEAD_MAX_RESULTS)
+                    bundle.queries.filterNot { it.equals(input, ignoreCase = true) }
+                _typeaheadResults.value = bundle.entities.take(TYPEAHEAD_MAX_RESULTS)
             }
     }
 
@@ -2892,14 +2878,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
          * list is up by the time the thumb has left the key.
          */
         const val SUGGEST_DEBOUNCE_MS = 180L
-
-        /**
-         * Debounce for the parallel media-search pipeline. Slightly longer than
-         * text suggestions so it doesn't fire on every single keystroke — a
-         * full search is heavier than a suggestion request, and the UI only
-         * needs a few results to fill the dropdown.
-         */
-        const val TYPEAHEAD_MEDIA_DEBOUNCE_MS = 350L
 
         /**
          * Maximum number of live media results shown in the typeahead dropdown.
@@ -3083,19 +3061,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (localPlaylist != null) {
                 name = localPlaylist.title
                 credit = getApplication<Application>().getString(R.string.local_playlist_subtitle, localPlaylist.songs.size)
-                artwork = localPlaylist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                artwork = com.music.bitchord.data.LocalPlaylistArtworkStore.coverFor(browseId)
+                    ?: localPlaylist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
             }
             // Named by the store rather than by whatever opened it, which
             // may be a "Playing from" label from before a rename.
-            OfflinePlaylists.get(browseId)?.let { name = it.title }
+            OfflinePlaylists.get(browseId)?.let { offline ->
+                name = offline.title
+                if (!offline.isLiked) {
+                    artwork = com.music.bitchord.data.LocalPlaylistArtworkStore.coverFor(browseId)
+                        ?: artwork
+                }
+            }
             // Reopened by id alone — the player's "Playing from" — a page off
             // the device arrives with only its title, and offline nothing from
             // YouTube or Apple ever lends it a cover. It takes the cover and
             // credit its own card had instead.
+            if (Downloads.recordIdOf(browseId)?.let { Downloads.collections.value[it]?.playlist == true } == true) {
+                artwork = com.music.bitchord.data.LocalPlaylistArtworkStore.coverFor(browseId) ?: artwork
+            }
             if (local is UiState.Success) {
                 val record = Downloads.recordIdOf(browseId)?.let { Downloads.collections.value[it] }
                 val group = LocalGroups.groupOf(browseId, local.data)
-                if (thumbnailUrl == null) artwork = record?.thumbnailUrl ?: group?.thumbnailUrl
+                if (artwork == null && thumbnailUrl == null) artwork = record?.thumbnailUrl ?: group?.thumbnailUrl
                 if (subtitle.isBlank()) credit = (record?.subtitle ?: group?.subtitle)?.ifBlank { null }
             }
             val state = local ?: UiState.Error(text(R.string.no_tracks_here))
@@ -3164,58 +3152,111 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 if (resolved == BrowseType.ARTIST) {
-                    YtMusicRepository.artistPage(browseId).fold(
-                        onSuccess = { artist ->
+                    val landingResult = YtMusicRepository.artistLanding(browseId)
+                    val landing = landingResult.getOrElse { err ->
+                        if (!hasCachedOnScreen && !onDevicePresent) {
+                            _detailStack.value = _detailStack.value.map { cur ->
+                                if (cur.browseId == browseId && cur.songs is UiState.Loading) {
+                                    cur.copy(songs = UiState.Error(err.friendly()))
+                                } else {
+                                    cur
+                                }
+                            }
+                        } else if (forceRefresh) {
+                            _playlistNotices.tryEmit(err.friendly())
+                        }
+                        return@launch
+                    }
+                    currentCoroutineContext().ensureActive()
+                    if (expectedScope != detailScopeKey()) return@launch
+
+                    fun buildArtistDetail(artist: ArtistPage): DetailPage {
+                        val artwork = artist.thumbnailUrl
+                        val artFallback = initialThumbnailUrl ?: artwork
+                        val songs = artist.songs.withArtwork(artFallback)
+                        val songsState = if (songs.isEmpty()) {
+                            UiState.Error(text(R.string.no_tracks_here))
+                        } else {
+                            UiState.Success(songs)
+                        }
+                        return DetailPage(
+                            browseId = browseId,
+                            title = artist.name ?: initialTitle,
+                            subtitle = initialSubtitle,
+                            thumbnailUrl = artwork ?: initialThumbnailUrl,
+                            songs = songsState,
+                            type = BrowseType.ARTIST,
+                            sections = artist.sections,
+                            description = artist.description,
+                            subscriberCountText = artist.subscriberCountText,
+                            monthlyListenerCount = artist.monthlyListenerCount,
+                            subscription = artist.subscription,
+                        )
+                    }
+
+                    val landingDetail = buildArtistDetail(landing)
+                    val landingSongs = (landingDetail.songs as? UiState.Success)?.data.orEmpty()
+                    val fp = DetailCache.firstPageFingerprint(landingDetail, landingSongs)
+                    if (!forceRefresh &&
+                        existingEntry != null &&
+                        !existingEntry.dirty &&
+                        existingEntry.isComplete &&
+                        fp == existingEntry.firstPageFingerprint
+                    ) {
+                        val refreshedMeta = existingEntry.page.copy(
+                            thumbnailUrl = landingDetail.thumbnailUrl,
+                            title = landingDetail.title,
+                            subscriberCountText = landingDetail.subscriberCountText,
+                            monthlyListenerCount = landingDetail.monthlyListenerCount,
+                            subscription = landingDetail.subscription,
+                            description = landingDetail.description,
+                        )
+                        DetailCache.put(
+                            scopeKey = expectedScope,
+                            page = refreshedMeta,
+                            firstPageFingerprint = existingEntry.firstPageFingerprint,
+                            isComplete = true,
+                            owned = null,
+                        )
+                        _detailStack.value = _detailStack.value.map { cur ->
+                            if (cur.browseId != browseId) cur else refreshedMeta.copy(subtitle = cur.subtitle)
+                        }
+                        return@launch
+                    }
+
+                    val needsHydration = landing.moreSongsBrowseId != null ||
+                        landing.sections.any { it.moreBrowseId != null }
+                    if (landingDetail.songs is UiState.Success) {
+                        DetailCache.put(
+                            scopeKey = expectedScope,
+                            page = landingDetail,
+                            firstPageFingerprint = fp,
+                            isComplete = !needsHydration,
+                            owned = null,
+                        )
+                    }
+                    _detailStack.value = _detailStack.value.map { cur ->
+                        if (cur.browseId != browseId) cur
+                        else if (cur.songs is UiState.Loading || !onDevicePresent || landingDetail.songs is UiState.Success) {
+                            landingDetail.copy(
+                                title = landing.name ?: cur.title,
+                                subtitle = cur.subtitle,
+                                thumbnailUrl = landing.thumbnailUrl ?: cur.thumbnailUrl,
+                            )
+                        } else {
+                            cur
+                        }
+                    }
+
+                    if (needsHydration) {
+                        YtMusicRepository.artistPageRemaining(landing).onSuccess { fullArtist ->
                             currentCoroutineContext().ensureActive()
                             if (expectedScope != detailScopeKey()) return@launch
-                            val artwork = artist.thumbnailUrl
-                            val artFallback = initialThumbnailUrl ?: artwork
-                            val songs = artist.songs.withArtwork(artFallback)
-                            val songsState = if (songs.isEmpty()) {
-                                UiState.Error(text(R.string.no_tracks_here))
-                            } else {
-                                UiState.Success(songs)
-                            }
-                            val built = DetailPage(
-                                browseId = browseId,
-                                title = artist.name ?: initialTitle,
-                                subtitle = initialSubtitle,
-                                thumbnailUrl = artwork ?: initialThumbnailUrl,
-                                songs = songsState,
-                                type = BrowseType.ARTIST,
-                                sections = artist.sections,
-                                description = artist.description,
-                                subscriberCountText = artist.subscriberCountText,
-                                monthlyListenerCount = artist.monthlyListenerCount,
-                                subscription = artist.subscription,
-                            )
-                            val fp = DetailCache.firstPageFingerprint(built, songs)
-                            if (!forceRefresh &&
-                                existingEntry != null &&
-                                !existingEntry.dirty &&
-                                existingEntry.isComplete &&
-                                fp == existingEntry.firstPageFingerprint
-                            ) {
+                            val fullDetail = buildArtistDetail(fullArtist)
+                            if (fullDetail.songs is UiState.Success) {
                                 DetailCache.put(
                                     scopeKey = expectedScope,
-                                    page = existingEntry.page.copy(
-                                        thumbnailUrl = built.thumbnailUrl,
-                                        title = built.title,
-                                        subscriberCountText = built.subscriberCountText,
-                                        monthlyListenerCount = built.monthlyListenerCount,
-                                        subscription = built.subscription,
-                                        description = built.description,
-                                    ),
-                                    firstPageFingerprint = existingEntry.firstPageFingerprint,
-                                    isComplete = true,
-                                    owned = null,
-                                )
-                                return@launch
-                            }
-                            if (songsState is UiState.Success) {
-                                DetailCache.put(
-                                    scopeKey = expectedScope,
-                                    page = built,
+                                    page = fullDetail,
                                     firstPageFingerprint = fp,
                                     isComplete = true,
                                     owned = null,
@@ -3223,31 +3264,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             }
                             _detailStack.value = _detailStack.value.map { cur ->
                                 if (cur.browseId != browseId) cur
-                                else if (cur.songs is UiState.Loading || !onDevicePresent || songsState is UiState.Success) {
-                                    built.copy(
-                                        title = artist.name ?: cur.title,
-                                        subtitle = cur.subtitle,
-                                        thumbnailUrl = artwork ?: cur.thumbnailUrl,
-                                    )
-                                } else {
-                                    cur
-                                }
+                                else fullDetail.copy(
+                                    title = fullArtist.name ?: cur.title,
+                                    subtitle = cur.subtitle,
+                                    thumbnailUrl = fullArtist.thumbnailUrl ?: cur.thumbnailUrl,
+                                )
                             }
-                        },
-                        onFailure = { err ->
-                            if (!hasCachedOnScreen && !onDevicePresent) {
-                                _detailStack.value = _detailStack.value.map { cur ->
-                                    if (cur.browseId == browseId && cur.songs is UiState.Loading) {
-                                        cur.copy(songs = UiState.Error(err.friendly()))
-                                    } else {
-                                        cur
-                                    }
-                                }
-                            } else if (forceRefresh) {
-                                _playlistNotices.tryEmit(err.friendly())
-                            }
-                        },
-                    )
+                        }
+                    }
                     return@launch
                 }
 
@@ -3492,6 +3516,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun retitleDetail(browseId: String, title: String) {
         if (title.isBlank()) return
         _detailStack.value = _detailStack.value.map { if (it.browseId == browseId) it.copy(title = title) else it }
+    }
+
+    /** Updates the custom cover on an open local/offline playlist page in place. */
+    fun updateLocalArtwork(browseId: String, thumbnailUrl: String?) {
+        _detailStack.value = _detailStack.value.map {
+            if (it.browseId == browseId) it.copy(thumbnailUrl = thumbnailUrl) else it
+        }
     }
 
     fun reloadLocalDetail(browseId: String) {
