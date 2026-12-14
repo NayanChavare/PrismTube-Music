@@ -56,9 +56,12 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,11 +81,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -153,32 +160,101 @@ internal fun keepScrollInList(listState: LazyListState) = object : NestedScrollC
  */
 private val QUEUE_ROW_MOTION = tween<IntOffset>(durationMillis = 200, easing = FastOutSlowInEasing)
 
-/** Softens the list where it meets the header and the scrubber. */
-internal fun Modifier.fadingEdges(bottomInset: Dp = 0.dp): Modifier = this
-    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithContent {
-        val bottom = (size.height - bottomInset.toPx()).coerceAtLeast(0f)
-        clipRect(bottom = bottom) {
-            this@drawWithContent.drawContent()
-            val fade = 28.dp.toPx()
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, Color.Black),
-                    startY = 0f,
-                    endY = fade,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Black, Color.Transparent),
-                    startY = bottom - fade,
-                    endY = bottom,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-        }
+/**
+ * Scroll viewport bounds shared with items inside a list so edge feathering
+ * runs per-item *inside* `.vibrantChrome(chrome)` instead of wrapping the
+ * whole `LazyColumn` in an `Offscreen` layer (which isolates `BlendMode.ColorDodge`
+ * from the live artwork backdrop and turns list text opaque flat grey).
+ */
+@Stable
+internal class ScrollFadeWindow {
+    var topPx: Float = 0f
+    var bottomPx: Float = 0f
+    var valid: Boolean = false
+}
+
+internal val LocalScrollFadeWindow = compositionLocalOf<ScrollFadeWindow?> { null }
+
+/** Clips list content at [bottomInset] without allocating an offscreen layer. */
+internal fun Modifier.fadingEdges(
+    bottomInset: Dp = 0.dp,
+): Modifier = drawWithContent {
+    val bottom = (size.height - bottomInset.toPx()).coerceAtLeast(0f)
+    clipRect(bottom = bottom) {
+        this@drawWithContent.drawContent()
     }
+}
+
+private class ScrollNodeBounds {
+    var topInWindow: Float = 0f
+}
+
+/**
+ * Softens a single item (or chrome leaf) inside the top/bottom [fadeDp] bands
+ * of [LocalScrollFadeWindow]. Must sit *inside* `.vibrantChrome(chrome)` so the
+ * per-item `saveLayer` feathers before dodging onto the backdrop.
+ */
+@Composable
+internal fun Modifier.scrollEdgeFade(fadeDp: Dp = 28.dp): Modifier {
+    val window = LocalScrollFadeWindow.current ?: return this
+    val node = remember { ScrollNodeBounds() }
+    val savePaint = remember { Paint() }
+    return this
+        .onGloballyPositioned { node.topInWindow = it.positionInWindow().y }
+        .drawWithContent {
+            if (!window.valid || size.height <= 0f || size.width <= 0f) {
+                drawContent()
+                return@drawWithContent
+            }
+            val fade = fadeDp.toPx()
+            val vpTop = window.topPx - node.topInWindow
+            val vpBottom = window.bottomPx - node.topInWindow
+            val needTop = vpTop + fade > 0f && vpTop < size.height
+            val needBottom = vpBottom - fade < size.height && vpBottom > 0f
+            if (!needTop && !needBottom) {
+                drawContent()
+                return@drawWithContent
+            }
+            val canvas = drawContext.canvas
+            canvas.saveLayer(Rect(Offset.Zero, size), savePaint)
+            try {
+                drawContent()
+                if (needTop) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black),
+                            startY = vpTop,
+                            endY = vpTop + fade,
+                        ),
+                        topLeft = Offset(0f, vpTop.coerceAtLeast(0f)),
+                        size = Size(
+                            size.width,
+                            ((vpTop + fade).coerceAtMost(size.height) - vpTop.coerceAtLeast(0f)).coerceAtLeast(0f),
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+                if (needBottom) {
+                    val bandTop = (vpBottom - fade).coerceAtLeast(0f)
+                    val bandBottom = vpBottom.coerceAtMost(size.height)
+                    if (bandBottom > bandTop) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color.Black, Color.Transparent),
+                                startY = vpBottom - fade,
+                                endY = vpBottom,
+                            ),
+                            topLeft = Offset(0f, bandTop),
+                            size = Size(size.width, bandBottom - bandTop),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+                }
+            } finally {
+                canvas.restore()
+            }
+        }
+}
 
 /** One track in [InlineQueue], and where it sits in the player's timeline. */
 internal data class QueueTrack(
@@ -553,24 +629,33 @@ internal fun InlineQueue(
                 .fillMaxWidth()
                 .bleedHorizontally(PLAYER_GUTTER),
         ) {
-            LazyColumn(
-                state = listState,
-                // Keep queue content at its scroll bounds without a separate elastic translation.
-                overscrollEffect = null,
-                modifier = (if (collapsePlayerOnScroll) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
-                    .fadingEdges(bottomInset = playerDeckInset)
-                    .then(
-                        if (!reduceDynamicBlur) {
-                            // Composite queue rows above the sibling player artwork.
-                            Modifier.hazeSource(hazeState, zIndex = 1f)
-                        } else Modifier,
-                    )
-                    // Without this the sheet treats the list's leftover scroll as a
-                    // drag on itself and slides the whole player away.
-                    .nestedScroll(keepScroll)
-                    .then(if (collapsePlayerOnScroll) Modifier.nestedScroll(controlsOnScroll) else Modifier),
-                contentPadding = PaddingValues(start = PLAYER_GUTTER, end = PLAYER_GUTTER, bottom = footerHeight + playerDeckInset),
-            ) {
+            val fadeWindow = remember { ScrollFadeWindow() }
+            val insetPx = with(density) { playerDeckInset.toPx() }
+            CompositionLocalProvider(LocalScrollFadeWindow provides fadeWindow) {
+                LazyColumn(
+                    state = listState,
+                    // Keep queue content at its scroll bounds without a separate elastic translation.
+                    overscrollEffect = null,
+                    modifier = (if (collapsePlayerOnScroll) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                        .onGloballyPositioned { coords ->
+                            val top = coords.positionInWindow().y
+                            fadeWindow.topPx = top
+                            fadeWindow.bottomPx = top + coords.size.height - insetPx
+                            fadeWindow.valid = coords.size.height > 0
+                        }
+                        .fadingEdges(bottomInset = playerDeckInset)
+                        .then(
+                            if (!reduceDynamicBlur) {
+                                // Composite queue rows above the sibling player artwork.
+                                Modifier.hazeSource(hazeState, zIndex = 1f)
+                            } else Modifier,
+                        )
+                        // Without this the sheet treats the list's leftover scroll as a
+                        // drag on itself and slides the whole player away.
+                        .nestedScroll(keepScroll)
+                        .then(if (collapsePlayerOnScroll) Modifier.nestedScroll(controlsOnScroll) else Modifier),
+                    contentPadding = PaddingValues(start = PLAYER_GUTTER, end = PLAYER_GUTTER, bottom = footerHeight + playerDeckInset),
+                ) {
                 queueHeadingItem(
                     "header-history", tracks.history.isNotEmpty(), reduceAnimation,
                     hasPreviousSection = false,
@@ -655,6 +740,7 @@ internal fun InlineQueue(
                     queueSection(tracks.autoplay, QueueSection.AUTOPLAY, drag, controlsLocked, jumpTo, onSongMenu,
                         swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState)
                 }
+            }
             }
             // The held row, drawn over the list where the finger is. Positioned
             // from the finger alone, so nothing the list does underneath — a
@@ -809,7 +895,7 @@ private fun QueueHeading(
     trailing: @Composable () -> Unit = {},
 ) {
     val chrome = LocalPlayerChrome.current
-    Row(modifier.fillMaxWidth().vibrantChrome(chrome), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().vibrantChrome(chrome).scrollEdgeFade(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
@@ -896,6 +982,7 @@ private fun AutoplayHeading(
         modifier = modifier
             .fillMaxWidth()
             .vibrantChrome(chrome)
+            .scrollEdgeFade()
             .padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1182,17 +1269,19 @@ private fun InlineQueueRow(
 ) {
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val chrome = LocalPlayerChrome.current
+    val panelAlpha = LocalChromeAlpha.current
 
     val handle: @Composable () -> Unit = {
         if (draggable) {
             Icon(
                 Icons.Rounded.DragHandle,
                 contentDescription = stringResource(Res.string.drag_to_reorder),
-                tint = if (chrome) brightRowInk().copy(alpha = 0.65f) else Color.White.copy(alpha = 0.4f),
+                tint = (if (chrome) brightRowInk().copy(alpha = 0.65f) else Color.White.copy(alpha = 0.4f))
+                    .let { if (controlsVisible) it else it.copy(alpha = 0f) },
                 modifier = Modifier
                     .size(20.dp)
                     .vibrantChrome(chrome)
-                    .alpha(if (controlsVisible) 1f else 0f)
+                    .scrollEdgeFade()
                     .then(if (controlsVisible) Modifier else Modifier.clearAndSetSemantics {})
                     .offset(x = if (ltr) 4.dp else (-4).dp)
                     .pointerInput(controlsVisible) {
@@ -1217,7 +1306,7 @@ private fun InlineQueueRow(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (lifted || selectionChecked == true) Color.White.copy(alpha = 0.06f) else Color.Transparent)
+            .background(if (lifted || selectionChecked == true) Color.White.copy(alpha = 0.06f * panelAlpha()) else Color.Transparent)
             // Disabled rather than ignored: a tap that ripples and then does
             // nothing reads as the app having missed it.
             .then(
@@ -1232,7 +1321,7 @@ private fun InlineQueueRow(
                 checked = selectionChecked,
                 onCheckedChange = { onClick() },
                 enabled = !locked,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(32.dp).graphicsLayer { alpha = panelAlpha() },
             )
         } else if (!preview && !ltr) {
             handle()
@@ -1243,12 +1332,14 @@ private fun InlineQueueRow(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .trackArtSize(44.dp, song.isVideo)
+                .graphicsLayer { alpha = panelAlpha() }
+                .scrollEdgeFade()
                 .clip(RoundedCornerShape(6.dp))
                 .thumbnailBorder(RoundedCornerShape(6.dp))
                 .background(Color.White.copy(alpha = 0.08f)),
         )
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).vibrantChrome(chrome)) {
+        Column(Modifier.weight(1f).vibrantChrome(chrome).scrollEdgeFade()) {
             ExplicitSongTitle(
                 song = song,
                 style = MaterialTheme.typography.titleMedium,

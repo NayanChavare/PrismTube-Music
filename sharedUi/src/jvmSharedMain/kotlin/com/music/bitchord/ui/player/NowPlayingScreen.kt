@@ -305,10 +305,10 @@ private const val SUBVIEW_STATUS_SCRIM_MIN_ALPHA = 0.40f
  * that decides how many of them there are; the fade is the cheap half and is
  * over well inside the gap, which leaves the backdrop still for most of it.
  */
-private const val MESH_REFRESH_MS = 3_000L
+private const val MESH_REFRESH_MS = 7_500L
 
 /** How long the mesh's seam takes to reach a clip's edge, in step with the clip's own fade. */
-private const val MESH_SEAM_MOVE_MS = 320
+private const val MESH_SEAM_MOVE_MS = 480
 
 /**
  * The widest portrait clip that still gets [PortraitClipScrim]. Narrower than a
@@ -970,7 +970,8 @@ fun NowPlayingScreen(
     // Square video thumbnails: the picture takes the sleeve's own slot, cropped
     // to it, in place of the full-width box at the video's shape.
     val squareVideo = videoMode && VideoThumbnails.square
-    val fullCanvasWindow = playerFillsWindow(windowWidth)
+    val sideways = landscapePlayerAvailable(windowWidth, windowHeight)
+    val fullCanvasWindow = !sideways
     val fullBleedArt by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     val canvas = rememberCanvasArtwork(song)?.takeUnless { videoMode }
         ?.nowPlayingRendition(fullCanvasWindow)
@@ -986,7 +987,6 @@ fun NowPlayingScreen(
     // Whether a full-screen button turned the screen, which outlasts the video
     // that asked: the queue can move on to a song while it is still sideways.
     var fullscreenRequested by remember { mutableStateOf(false) }
-    val sideways = landscapePlayerAvailable(windowWidth, windowHeight)
     LaunchedEffect(sideways) { if (!sideways) fullscreenRequested = false }
     // A tablet is the other way round: landscape is where it is usually held,
     // so the video stays in the player there as it does upright, and full
@@ -1085,8 +1085,8 @@ fun NowPlayingScreen(
     val prefetchContext = coil3.compose.LocalPlatformContext.current
     val nextQueueSong = queue.getOrNull(queueIndex + 1)
     val nextRemoteArt = rememberRemoteArtworkUrl(nextQueueSong)
-    LaunchedEffect(nextRemoteArt, nextQueueSong?.videoId, song.videoId) {
-        delay(250)
+    LaunchedEffect(nextRemoteArt, nextQueueSong?.videoId, song.videoId, isPlaying) {
+        delay(1_200L)
         nextRemoteArt?.let { target ->
             coil3.SingletonImageLoader.get(prefetchContext)
                 .enqueue(playerCoverRequest(prefetchContext, target.artworkAt(ART_PX)).build())
@@ -1094,6 +1094,7 @@ fun NowPlayingScreen(
         }
         val next = nextQueueSong
         if (next != null &&
+            isPlaying &&
             PlayerSettings.animatedCanvas.value &&
             (PlayerSettings.meteredConnection.value != true || PlayerSettings.canvasOverCellular.value) &&
             PlayerPlatform.host.cachedCanvas(next) == null
@@ -1462,21 +1463,10 @@ fun NowPlayingScreen(
             )
         }
     }
-    // Full-bleed is a phone idiom. What the width has to rule out is a player
-    // running a foot wider than the column of controls under it — edge to edge
-    // meaning "a picture, and separately some controls" rather than "the
-    // artwork *is* the player".
-    //
-    // One question for the still cover and the clip both, rather than two that
-    // could disagree — and they did, twice over. Dissolving a TextureView's
-    // bottom edge needs a RenderEffect, so below API 31 the clip was held in its
-    // sleeve while the cover behind it went edge to edge, and the artwork
-    // changed shape the moment a clip arrived. In the other direction the clip
-    // ignored [fullBleedArt] entirely, so turning the setting off still left a
-    // clip running the full screen. CanvasArtworkPlayer masks itself on every
-    // API level now, and both layers answer to this.
+    // Full-bleed portrait video/artwork is enabled on both phones and portrait tablets;
+    // landscape splits into its two-column layout where the sleeve stays framed.
     // A music video sits in the card's place at its own 16:9, never full bleed.
-    val heroMode = !videoMode && (fullBleedArt && playerFillsWindow(windowWidth))
+    val heroMode = !videoMode && !sideways && fullBleedArt
 
     val art = rememberPlayerArtwork(remoteArt)
     fun coverLoaded() = art.loaded
@@ -1728,9 +1718,9 @@ fun NowPlayingScreen(
     // queue in turn, and in landscape none of them has anything to do — the
     // sleeve never has to get out of anything's way.
     val landscape = sideways
-    // Tablet-sized players use the full-cover blur in all three states, and so
-    // does the phone under the simple theme — see the backdrop.
-    val tabletArtworkBackdrop = tabletSizedPlayer(windowWidth)
+    // Landscape tablet layout uses the full-cover blur; portrait tablets use
+    // the full-bleed hero and dynamic mesh backdrop just like phones.
+    val tabletArtworkBackdrop = landscape
     // Owned by the song-level player composition, not by any one screen state.
     // Opening lyrics/queue, and rotating into or out of landscape, therefore
     // reuse the same tiny pre-blurred bitmap instead of running a screen-sized
@@ -2495,7 +2485,7 @@ fun NowPlayingScreen(
                         // readback cadence from this provider alone.
                         refreshFrameEveryMs = if (
                             tabletArtworkBackdrop || lyricsOpen || queueOpen ||
-                            queueDragging || dockMoving
+                            queueDragging || dockMoving || collapseStarted
                         ) {
                             null
                         } else {
@@ -3312,7 +3302,7 @@ fun NowPlayingScreen(
                                                 }
                                             },
                                             refreshFrameEveryMs = if (
-                                                tabletArtworkBackdrop || lyricsOpen || queueOpen || dockMoving
+                                                tabletArtworkBackdrop || lyricsOpen || queueOpen || dockMoving || collapseStarted
                                             ) null else meshRefreshMs,
                                             modifier = Modifier.fillMaxSize(),
                                         )
@@ -3653,6 +3643,9 @@ fun NowPlayingScreen(
                         // header — which is its first frame of moving.
                         val lyricsPanelVisible = lyricsOpen && collapseDone
                         if (lyricsPanelVisible || (lyricsOpen && playerPrewarmStage >= 2)) {
+                                CompositionLocalProvider(
+                                    LocalChromeAlpha provides { if (lyricsPanelVisible) panelFade.value else 0f },
+                                ) {
                                 LyricsTranslationMotion(
                                     trigger = lyricsTranslation.transition,
                                     reduceMotion = lyricsTranslation.reduceMotion,
@@ -3664,13 +3657,6 @@ fun NowPlayingScreen(
                                         .offset {
                                             if (lyricsPanelVisible) IntOffset.Zero else IntOffset(100_000, 0)
                                         }
-                                        // Arrives after the sleeve has finished collapsing
-                                        // into the header rather than during — see
-                                        // [collapseDone]. Fading lyrics in over a sleeve
-                                        // still mid-collapse doubled the same movement in
-                                        // two places on screen at once, and composing them
-                                        // there was what made the collapse stutter.
-                                        .graphicsLayer { alpha = if (lyricsPanelVisible) panelFade.value else 0f }
                                         // Above the mesh, so the share bar frosts the words
                                         // under it and not just the backdrop.
                                         .then(
@@ -3703,6 +3689,7 @@ fun NowPlayingScreen(
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
+                                }
 
                             // Floated over the foot of the lyrics rather than placed in
                             // the controls below them. In the controls it was a row of
@@ -3724,21 +3711,18 @@ fun NowPlayingScreen(
                             )
                             if (translateFade > 0.01f && !lyricPicker.picking) {
                                 Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .graphicsLayer { alpha = translateFade },
+                                    modifier = Modifier.align(Alignment.BottomStart),
                                 ) {
                                     RomanizationToggleButton(
                                         state = lyricsTranslation.romanizationState,
                                         showingRomanization = lyricsTranslation.showingRomanization,
                                         enabled = translateShown && !lyrics.isNullOrEmpty(),
                                         onClick = lyricsTranslation.toggleRomanization,
+                                        fadeAlpha = translateFade,
                                     )
                                 }
                                 Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .graphicsLayer { alpha = translateFade },
+                                    modifier = Modifier.align(Alignment.BottomEnd),
                                 ) {
                                     TranslationToggleButton(
                                         state = lyricsTranslation.translationState,
@@ -3747,6 +3731,7 @@ fun NowPlayingScreen(
                                         // opacity is on its way to gone, not a target.
                                         enabled = translateShown && !lyrics.isNullOrEmpty(),
                                         onClick = lyricsTranslation.toggleTranslation,
+                                        fadeAlpha = translateFade,
                                     )
                                 }
                             }
@@ -3786,6 +3771,16 @@ fun NowPlayingScreen(
                         if (queuePanelVisible || playerPrewarmStage >= 3 || queuePaneMounted) {
                             // Retain the list's state even if it was opened before prewarm.
                             SideEffect { queuePaneMounted = true }
+                            val queuePanelAlpha: () -> Float = {
+                                if (!queuePanelVisible) {
+                                    0f
+                                } else if (queueDragging) {
+                                    ((queueSlide.floatValue - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                                } else {
+                                    panelFade.value
+                                }
+                            }
+                            CompositionLocalProvider(LocalChromeAlpha provides queuePanelAlpha) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -3805,13 +3800,6 @@ fun NowPlayingScreen(
                                         if (queuePanelVisible) IntOffset.Zero else IntOffset(100_000, 0)
                                     }
                                     .graphicsLayer {
-                                        alpha = if (!queuePanelVisible) {
-                                            0f
-                                        } else if (queueDragging) {
-                                            ((queueSlide.floatValue - 0.45f) / 0.55f).coerceIn(0f, 1f)
-                                        } else {
-                                            panelFade.value
-                                        }
                                         translationY = if (queuePanelVisible) {
                                             (1f - queueSlide.floatValue) * 26.dp.toPx()
                                         } else {
@@ -3845,6 +3833,7 @@ fun NowPlayingScreen(
                                     onHidePlayer = { queueControlsOpen = false },
                                     modifier = Modifier.weight(1f),
                                 )
+                            }
                             }
                         }
                     }

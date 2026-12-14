@@ -26,6 +26,16 @@ internal val LocalPlayerChrome = compositionLocalOf { false }
 internal val LocalChromeSoftened = compositionLocalOf { false }
 
 /**
+ * Opacity multiplier for [vibrantChrome] / [additiveChrome] inside panels that
+ * animate visibility (such as Lyrics and Queue). Applied directly on the blend
+ * layers themselves so parent containers never allocate an offscreen `saveLayer`,
+ * which would isolate `BlendMode.ColorDodge` away from the live artwork backdrop.
+ */
+internal val LocalChromeAlpha = compositionLocalOf<() -> Float> { FullChromeAlpha }
+
+private val FullChromeAlpha: () -> Float = { 1f }
+
+/**
  * How strong a control's "full" white is while the blend is on. Solid white comes
  * out of [additiveChrome] as solid white, with none of the backdrop in it.
  */
@@ -61,13 +71,18 @@ private const val VIBRANT_CHROME_FLOOR = 0.12f
  * anything that fades or masks its content in a layer of its own. Solid white
  * stays solid white under it: the effect is in content drawn below full strength.
  */
+@Composable
 fun Modifier.additiveChrome(enabled: Boolean): Modifier =
     if (!enabled) {
         this
     } else {
+        val alphaProvider = LocalChromeAlpha.current
         drawWithCache {
             val layer = obtainGraphicsLayer().apply { blendMode = BlendMode.Plus }
             onDrawWithContent {
+                val a = alphaProvider().coerceIn(0f, 1f)
+                if (a <= 0.005f) return@onDrawWithContent
+                layer.alpha = a
                 layer.record { this@onDrawWithContent.drawContent() }
                 drawLayer(layer)
             }
@@ -79,10 +94,12 @@ fun Modifier.additiveChrome(enabled: Boolean): Modifier =
  * the artwork's colour comes back brighter and more saturated rather than paler.
  * Where the platform has no dodge the ink is added instead, as [additiveChrome].
  */
+@Composable
 internal fun Modifier.vibrantChrome(enabled: Boolean): Modifier =
     if (!enabled || !BlendMode.ColorDodge.isSupported()) {
         additiveChrome(enabled)
     } else {
+        val alphaProvider = LocalChromeAlpha.current
         drawWithCache {
             val floor = obtainGraphicsLayer().apply {
                 blendMode = BlendMode.Plus
@@ -90,6 +107,10 @@ internal fun Modifier.vibrantChrome(enabled: Boolean): Modifier =
             }
             val dodge = obtainGraphicsLayer().apply { blendMode = BlendMode.ColorDodge }
             onDrawWithContent {
+                val a = alphaProvider().coerceIn(0f, 1f)
+                if (a <= 0.005f) return@onDrawWithContent
+                floor.alpha = VIBRANT_CHROME_FLOOR * a
+                dodge.alpha = a
                 floor.record { this@onDrawWithContent.drawContent() }
                 dodge.record { this@onDrawWithContent.drawContent() }
                 drawLayer(floor)

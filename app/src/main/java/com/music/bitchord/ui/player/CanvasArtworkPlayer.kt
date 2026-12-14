@@ -21,6 +21,7 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -445,11 +446,11 @@ internal fun AndroidCanvasArtworkPlayer(
     val reportFrame by rememberUpdatedState(onFrameCaptured)
     LaunchedEffect(rendered, frameCapturePx) {
         if (!rendered) return@LaunchedEffect
-        // Let the surface actually paint the frame that just triggered this
-        // before reading it back — grabbing it the instant the callback fires
-        // can still catch the previous, empty buffer.
+        // Let the clip begin its fade-in and ensure ExoPlayer's first decoded
+        // buffer has latched before reading back a frame for backdrop tinting.
         if (frameCapturePx <= 0) return@LaunchedEffect
         withFrameMillis { }
+        delay(80)
         val view = textureView ?: return@LaunchedEffect
         view.captureAt(frameCapturePx, clipAspect, contentMode, alignPortraitTop)
             ?.let { reportFrame(it.asImageBitmap()) }
@@ -478,7 +479,7 @@ internal fun AndroidCanvasArtworkPlayer(
 
     val alpha by animateFloatAsState(
         targetValue = if (rendered) 1f else 0f,
-        animationSpec = if (revealInstantly) snap() else tween(durationMillis = 320),
+        animationSpec = if (revealInstantly) snap() else tween(durationMillis = 480, easing = FastOutSlowInEasing),
         label = "canvasAlpha",
     )
 

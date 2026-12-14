@@ -93,7 +93,10 @@ import kotlin.random.Random
  * as the old backdrop draws — would be thirty-six full-screen radial gradients.
  */
 @Immutable
-class ArtworkMesh internal constructor(internal val image: ImageBitmap)
+class ArtworkMesh internal constructor(
+    internal val image: ImageBitmap,
+    internal val fadeMs: Int = MESH_FADE_MS,
+)
 
 /**
  * One pre-blurred bitmap for the full-cover player backdrop.
@@ -289,9 +292,12 @@ fun rememberArtworkMesh(
         // the first read after a surface recreation, before ExoPlayer has
         // decoded real content.  A frame whose mean luminance is below this
         // threshold is discarded; the last valid mesh is kept instead.
+        val previous = mesh
         val found = withContext(Dispatchers.Default) {
-            if (isLikelyBlackFrame(frame)) null else meshOf(frame, imageUrl?.hashCode() ?: 0)
+            if (isLikelyBlackFrame(frame)) null
+            else meshOf(frame, imageUrl?.hashCode() ?: 0, fadeMs = CANVAS_MESH_FADE_MS)
         } ?: return@LaunchedEffect
+        if (previous != null && !meshDiffers(previous.image, found.image)) return@LaunchedEffect
         mesh = found
     }
     return mesh
@@ -346,11 +352,20 @@ fun ArtworkMeshBackdrop(
 
     LaunchedEffect(mesh, reduceAnimation) {
         val next = mesh
-        // A change arriving mid-fade. Whatever was fading in has been on screen
-        // for a while and is what the new one should fade *from*; leaving it in
-        // [incoming] would restart the fade from the mesh before it, and a clip
-        // sending frames faster than the fade runs would never settle at all.
-        incoming?.let { shown = it }
+        // A change arriving mid-fade. Blend the two tiny meshes at the current
+        // visual progress so the outgoing base matches what was just on screen
+        // with zero jump when an animated cover takes over mid-crossfade.
+        val inFlight = incoming
+        if (inFlight != null) {
+            val cur = shown
+            shown = if (cur != null && fade.value > 0.01f && fade.value < 0.99f) {
+                blendMeshBitmaps(cur, inFlight, fade.value)
+            } else if (fade.value >= 0.5f) {
+                inFlight
+            } else {
+                cur
+            }
+        }
         incoming = null
         fadingToFallback = false
         val current = shown
@@ -365,7 +380,8 @@ fun ArtworkMeshBackdrop(
         incoming = next
         fadingToFallback = next == null
         fade.snapTo(0f)
-        fade.animateTo(1f, tween(MESH_FADE_MS, easing = FastOutSlowInEasing))
+        val duration = next?.fadeMs ?: MESH_FADE_MS
+        fade.animateTo(1f, tween(duration, easing = FastOutSlowInEasing))
         shown = next
         incoming = null
         fadingToFallback = false
@@ -434,11 +450,11 @@ private fun DrawScope.drawMesh(mesh: ArtworkMesh, seamY: Float, alpha: Float) {
     )
 }
 
-/** The shade over the blurred cover, deepening toward the controls at the foot. */
+/** The shade over the blurred cover, deepening gently toward the controls at the foot. */
 private val FullArtworkScrim = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.34f),
-    0.55f to Color.Black.copy(alpha = 0.48f),
-    1f to Color.Black.copy(alpha = 0.64f),
+    0f to Color.Black.copy(alpha = 0.16f),
+    0.55f to Color.Black.copy(alpha = 0.28f),
+    1f to Color.Black.copy(alpha = 0.42f),
 )
 
 /** Drawn only until an artwork has been read — never a colour anyone chose. */
@@ -609,6 +625,37 @@ private const val MESH_BLUR_PASSES = 3
  * a frame actually put it.
  */
 private const val MESH_FADE_MS = 380
+private const val CANVAS_MESH_FADE_MS = 900
+
+private fun meshDiffers(a: ImageBitmap, b: ImageBitmap): Boolean {
+    if (a.width != b.width || a.height != b.height) return true
+    val pa = a.argbPixels()
+    val pb = b.argbPixels()
+    val step = (pa.size / 16).coerceAtLeast(1)
+    var maxDelta = 0
+    var i = 0
+    while (i < pa.size) {
+        val ca = pa[i]
+        val cb = pb[i]
+        val dr = kotlin.math.abs(((ca shr 16) and 0xFF) - ((cb shr 16) and 0xFF))
+        val dg = kotlin.math.abs(((ca shr 8) and 0xFF) - ((cb shr 8) and 0xFF))
+        val db = kotlin.math.abs((ca and 0xFF) - (cb and 0xFF))
+        val d = maxOf(dr, maxOf(dg, db))
+        if (d > maxDelta) maxDelta = d
+        i += step
+    }
+    return maxDelta >= 6
+}
+
+private fun blendMeshBitmaps(from: ArtworkMesh, to: ArtworkMesh, t: Float): ArtworkMesh {
+    val a = from.image
+    val b = to.image
+    if (a.width != b.width || a.height != b.height) return to
+    val pa = a.argbPixels()
+    val pb = b.argbPixels()
+    val out = IntArray(pa.size) { idx -> lerpArgb(pa[idx], pb[idx], t) }
+    return ArtworkMesh(imageBitmapOf(out, a.width, a.height), fadeMs = to.fadeMs)
+}
 
 /**
  * The most rows and columns of [source] that are actually looked at.
@@ -633,7 +680,7 @@ private const val MESH_SAMPLE = 128
  * what a blur of the artwork would leave there, and a blur has no opinion about
  * which colour in the frame was the interesting one.
  */
-private fun meshOf(source: ImageBitmap, seed: Int): ArtworkMesh? {
+private fun meshOf(source: ImageBitmap, seed: Int, fadeMs: Int = MESH_FADE_MS): ArtworkMesh? {
     val width = source.width
     val height = source.height
     if (width < 1 || height < 1) return null
@@ -682,7 +729,7 @@ private fun meshOf(source: ImageBitmap, seed: Int): ArtworkMesh? {
         boxBlurPass(texels, scratch, MESH_TEX, MESH_TEX, MESH_BLUR_RADIUS, horizontal = true)
         boxBlurPass(scratch, texels, MESH_TEX, MESH_TEX, MESH_BLUR_RADIUS, horizontal = false)
     }
-    return ArtworkMesh(imageBitmapOf(texels, MESH_TEX, MESH_TEX))
+    return ArtworkMesh(imageBitmapOf(texels, MESH_TEX, MESH_TEX), fadeMs = fadeMs)
 }
 
 /**

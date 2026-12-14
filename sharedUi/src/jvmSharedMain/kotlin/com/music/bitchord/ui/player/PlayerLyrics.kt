@@ -22,6 +22,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -104,6 +105,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
@@ -848,6 +851,8 @@ private fun SweptLyricLine(
     translationProgress: State<Float>? = null,
     /** What the words are set in — see [PanelVoice] for which lines differ. */
     color: Color = Color.White,
+    blur: Dp = 0.dp,
+    edgeFade: Boolean = false,
 ) {
     var layout by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
 
@@ -953,7 +958,11 @@ private fun SweptLyricLine(
     val chrome = LocalPlayerChrome.current
     val resolvedColor = if (chrome && color == Color.White) sliderChromeInk() else color
     Box(
-        modifier.vibrantChrome(chrome).lyricParticles(layout, translationProgress, glowRoom),
+        modifier
+            .vibrantChrome(chrome)
+            .then(if (edgeFade) Modifier.scrollEdgeFade() else Modifier)
+            .then(if (blur > 0.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier)
+            .lyricParticles(layout, translationProgress, glowRoom),
         contentAlignment = if (right) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft,
     ) {
         Text(
@@ -1515,18 +1524,21 @@ internal fun TranslationToggleButton(
     showingTranslation: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    fadeAlpha: Float = 1f,
 ) {
     val active = showingTranslation || state is LyricsTranslationUiState.Loading
     val chrome = LocalPlayerChrome.current
-    val tint = when {
+    val baseTint = when {
         !enabled || state is LyricsTranslationUiState.SameLanguage -> chromeWhite(0.42f)
         active -> Color.White.copy(alpha = if (chrome) CHROME_FULL_ALPHA else 1f)
         else -> chromeWhite(0.78f)
     }
+    val tint = baseTint.copy(alpha = baseTint.alpha * fadeAlpha)
     val discAlpha by animateFloatAsState(
         targetValue = if (active) 0.34f else 0.18f,
         label = "translateDisc",
     )
+    val fill = discFill(chrome, discAlpha).let { it.copy(alpha = it.alpha * fadeAlpha) }
     Box(
         modifier = Modifier
             .size(34.dp)
@@ -1543,9 +1555,20 @@ internal fun TranslationToggleButton(
             Modifier
                 .matchParentSize()
                 .vibrantChrome(chrome)
-                .background(discFill(chrome, discAlpha)),
+                .background(fill),
         )
-        Box(Modifier.matchParentSize().glassRim(CircleShape))
+        Box(
+            Modifier
+                .matchParentSize()
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.42f * fadeAlpha),
+                        1f to Color.White.copy(alpha = 0.14f * fadeAlpha),
+                    ),
+                    shape = CircleShape,
+                ),
+        )
         if (state is LyricsTranslationUiState.Loading) {
             CircularProgressIndicator(
                 modifier = Modifier.size(16.dp),
@@ -1573,18 +1596,21 @@ internal fun RomanizationToggleButton(
     showingRomanization: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    fadeAlpha: Float = 1f,
 ) {
     val active = showingRomanization || state is LyricsTranslationUiState.Loading
     val chrome = LocalPlayerChrome.current
-    val tint = when {
+    val baseTint = when {
         !enabled || state is LyricsTranslationUiState.SameLanguage -> chromeWhite(0.42f)
         active -> Color.White.copy(alpha = if (chrome) CHROME_FULL_ALPHA else 1f)
         else -> chromeWhite(0.78f)
     }
+    val tint = baseTint.copy(alpha = baseTint.alpha * fadeAlpha)
     val discAlpha by animateFloatAsState(
         targetValue = if (active) 0.34f else 0.18f,
         label = "romanizeDisc",
     )
+    val fill = discFill(chrome, discAlpha).let { it.copy(alpha = it.alpha * fadeAlpha) }
     Box(
         modifier = Modifier
             .size(34.dp)
@@ -1601,9 +1627,20 @@ internal fun RomanizationToggleButton(
             Modifier
                 .matchParentSize()
                 .vibrantChrome(chrome)
-                .background(discFill(chrome, discAlpha)),
+                .background(fill),
         )
-        Box(Modifier.matchParentSize().glassRim(CircleShape))
+        Box(
+            Modifier
+                .matchParentSize()
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.42f * fadeAlpha),
+                        1f to Color.White.copy(alpha = 0.14f * fadeAlpha),
+                    ),
+                    shape = CircleShape,
+                ),
+        )
         if (state is LyricsTranslationUiState.Loading) {
             CircularProgressIndicator(
                 modifier = Modifier.size(16.dp),
@@ -2115,10 +2152,18 @@ internal fun LyricsPanel(
         return
     }
 
+    val fadeWindow = remember { ScrollFadeWindow() }
+    CompositionLocalProvider(LocalScrollFadeWindow provides fadeWindow) {
     LazyColumn(
         state = listState,
         modifier = modifier
             .bleedHorizontally(PLAYER_GUTTER)
+            .onGloballyPositioned { coords ->
+                val top = coords.positionInWindow().y
+                fadeWindow.topPx = top
+                fadeWindow.bottomPx = top + coords.size.height
+                fadeWindow.valid = coords.size.height > 0
+            }
             .nestedScroll(controlsOnScroll)
             .nestedScroll(keepScroll)
             // Browsing leaves taps to each lyric row's seek action throughout
@@ -2158,6 +2203,7 @@ internal fun LyricsPanel(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .vibrantChrome(chrome)
+                            .scrollEdgeFade()
                             .background(if (chrome) discFill(true, 0.16f) else Color.White.copy(alpha = 0.14f))
                             .padding(horizontal = 11.dp, vertical = 4.dp),
                     ) {
@@ -2260,10 +2306,6 @@ internal fun LyricsPanel(
                 ) {
                 Box(
                     modifier = Modifier
-                        .then(
-                            if (blur > 0.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded)
-                            else Modifier,
-                        )
                         .clip(RoundedCornerShape(10.dp))
                         // A gap is nothing to pick, so it only ever seeks — and
                         // not even that while a pick is open, where a stray tap
@@ -2281,9 +2323,14 @@ internal fun LyricsPanel(
                             scaleX = grow
                             scaleY = grow
                             transformOrigin = TransformOrigin(0f, 0.5f)
-                            alpha = if (chrome && blur == 0.dp) swell else lineAlpha * swell
+                            alpha = if (chrome) swell else lineAlpha * swell
                         }
-                        .vibrantChrome(chrome && blur == 0.dp)
+                        .vibrantChrome(chrome)
+                        .scrollEdgeFade()
+                        .then(
+                            if (blur > 0.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded)
+                            else Modifier,
+                        )
                         .drawBehind {
                             // Read here rather than in composition: the fill
                             // moves every frame, and this way a break costs a
@@ -2293,7 +2340,7 @@ internal fun LyricsPanel(
                                 ?: ((clock.longValue - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
                             val radius = GAP_DOT_SIZE.toPx() / 2f
                             val stride = (GAP_DOT_SIZE + GAP_DOT_GAP).toPx()
-                            val rowWeight = if (chrome && blur == 0.dp) lineAlpha else 1f
+                            val rowWeight = if (chrome) lineAlpha else 1f
                             repeat(GAP_DOTS) { dot ->
                                 // Each dot owns its share of the break and
                                 // fills across it, so they light left to right.
@@ -2370,7 +2417,6 @@ internal fun LyricsPanel(
                 // its own bounds now that the playing line tops out at 1, so the
                 // text gets the full column and wraps where the panel does.
                 val chrome = LocalPlayerChrome.current
-                val dodgeDirect = chrome && blur == 0.dp
                 val shape = Modifier
                     .fillMaxWidth()
                     // The lane the other voice sings in, kept clear. Applied
@@ -2384,7 +2430,7 @@ internal fun LyricsPanel(
                         scaleX = scale
                         scaleY = scale
                         transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0.5f)
-                        alpha = if (dodgeDirect) 1f else lineAlpha
+                        alpha = if (chrome) 1f else lineAlpha
                         // Held back against the list's own movement: the list
                         // has already taken this row part of the way, so giving
                         // back what it has not earned yet is what leaves it
@@ -2409,10 +2455,6 @@ internal fun LyricsPanel(
                                 )
                         }
                     }
-                    .then(
-                        if (blur > 0.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded)
-                        else Modifier,
-                    )
                     .clip(RoundedCornerShape(10.dp))
                     // The chosen lines are marked on the row itself rather
                     // than with a mark beside it: a lane down the side would
@@ -2514,7 +2556,7 @@ internal fun LyricsPanel(
                     )
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                val voiceRowAlpha = if (dodgeDirect) lineAlpha else 1f
+                val voiceRowAlpha = if (chrome) lineAlpha else 1f
                 Column(modifier = shape) {
                     PanelVoice(
                         line = line,
@@ -2530,6 +2572,8 @@ internal fun LyricsPanel(
                         alignEnd = alignEnd,
                         laneLocked = duet,
                         rowAlpha = voiceRowAlpha,
+                        blur = blur,
+                        edgeFade = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     // A line the service handed back unchanged ("falling
@@ -2548,6 +2592,9 @@ internal fun LyricsPanel(
                             alignEnd = alignEnd,
                             laneLocked = true,
                             rise = false,
+                            rowAlpha = voiceRowAlpha * SUB_LYRIC_ALPHA,
+                            blur = blur,
+                            edgeFade = true,
                             // Only the rows actually in front of the reader get the
                             // particle pass. Sixty rows' worth of glyph boxes is a
                             // layout walk per frame for text nobody is looking at.
@@ -2560,8 +2607,7 @@ internal fun LyricsPanel(
                                 // Tucked up into the lead's glow inset so the
                                 // pair reads as one line in two scripts.
                                 .padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = GLOW_ROOM)
-                                .offset(y = -SUB_LYRIC_TUCK)
-                                .graphicsLayer { alpha = SUB_LYRIC_ALPHA },
+                                .offset(y = -SUB_LYRIC_TUCK),
                         )
                     }
                     line.background?.let { backing ->
@@ -2590,13 +2636,15 @@ internal fun LyricsPanel(
                                 alignEnd = alignEnd,
                                 laneLocked = duet,
                                 rise = false,
+                                rowAlpha = voiceRowAlpha * BACKING_ALPHA,
+                                blur = blur,
+                                edgeFade = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     // No top inset: the lead's own bottom room is
                                     // the gap, which leaves the two voices closer
                                     // to each other than to the rows either side.
-                                    .padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = GLOW_ROOM)
-                                    .graphicsLayer { alpha = BACKING_ALPHA },
+                                    .padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = GLOW_ROOM),
                             )
                             sub?.background
                                 ?.takeIf { it.text.differsFrom(backing.text) }
@@ -2617,12 +2665,14 @@ internal fun LyricsPanel(
                                         alignEnd = alignEnd,
                                         laneLocked = duet,
                                         rise = false,
+                                        rowAlpha = voiceRowAlpha * BACKING_ALPHA * SUB_LYRIC_ALPHA,
+                                        blur = blur,
+                                        edgeFade = true,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .revealBelow(subReveal.progress)
                                             .padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = GLOW_ROOM)
-                                            .offset(y = -SUB_LYRIC_TUCK)
-                                            .graphicsLayer { alpha = BACKING_ALPHA * SUB_LYRIC_ALPHA },
+                                            .offset(y = -SUB_LYRIC_TUCK),
                                     )
                                 }
                         }
@@ -2631,6 +2681,7 @@ internal fun LyricsPanel(
                 }
             }
         }
+    }
     }
 }
 
@@ -2669,6 +2720,8 @@ private fun PanelVoice(
      */
     rise: Boolean = true,
     rowAlpha: Float = 1f,
+    blur: Dp = 0.dp,
+    edgeFade: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val chrome = LocalPlayerChrome.current
@@ -2699,6 +2752,8 @@ private fun PanelVoice(
             laneLocked = laneLocked,
             translationProgress = translationProgress,
             color = lineColor,
+            blur = blur,
+            edgeFade = edgeFade,
         )
     } else if (line.isWordSynced) {
         val tail by animateFloatAsState(
@@ -2719,6 +2774,8 @@ private fun PanelVoice(
             laneLocked = laneLocked,
             translationProgress = translationProgress,
             color = lineColor,
+            blur = blur,
+            edgeFade = edgeFade,
         )
     } else {
         val lit by animateFloatAsState(
@@ -2731,7 +2788,12 @@ private fun PanelVoice(
             style = lyricStyle,
             color = baseColor.copy(alpha = lit * rowAlpha),
             onTextLayout = { layout = it },
-            modifier = modifier.vibrantChrome(chrome).lyricParticles(layout, translationProgress, room).padding(room),
+            modifier = modifier
+                .vibrantChrome(chrome)
+                .then(if (edgeFade) Modifier.scrollEdgeFade() else Modifier)
+                .then(if (blur > 0.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier)
+                .lyricParticles(layout, translationProgress, room)
+                .padding(room),
         )
     }
 }
