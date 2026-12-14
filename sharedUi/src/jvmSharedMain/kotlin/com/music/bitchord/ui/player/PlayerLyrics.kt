@@ -554,14 +554,15 @@ internal fun LyricsStatusWithChange(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
+    val chrome = LocalPlayerChrome.current
     Row(
-        modifier = modifier.additiveChrome(LocalPlayerChrome.current),
+        modifier = modifier.vibrantChrome(chrome),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = status,
             style = MaterialTheme.typography.titleMedium,
-            color = chromeWhite(0.55f),
+            color = if (chrome) brightRowInk() else chromeWhite(0.55f),
             textDecoration = if (onStatusClick != null) TextDecoration.Underline else null,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -949,14 +950,16 @@ private fun SweptLyricLine(
     }
 
     val right = alignsRight(line.text, alignEnd, laneLocked)
+    val chrome = LocalPlayerChrome.current
+    val resolvedColor = if (chrome && color == Color.White) sliderChromeInk() else color
     Box(
-        modifier.lyricParticles(layout, translationProgress, glowRoom),
+        modifier.vibrantChrome(chrome).lyricParticles(layout, translationProgress, glowRoom),
         contentAlignment = if (right) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft,
     ) {
         Text(
             text = line.text,
             style = style,
-            color = color.copy(alpha = dimAlpha),
+            color = resolvedColor.copy(alpha = dimAlpha),
             maxLines = maxLines,
             overflow = overflow,
             onTextLayout = { layout = it },
@@ -971,7 +974,7 @@ private fun SweptLyricLine(
             Text(
                 text = line.text,
                 style = style,
-                color = color,
+                color = resolvedColor,
                 maxLines = maxLines,
                 overflow = overflow,
                 modifier = glowAlphaLayer
@@ -1002,7 +1005,7 @@ private fun SweptLyricLine(
         Text(
             text = line.text,
             style = style,
-            color = color,
+            color = resolvedColor,
             maxLines = maxLines,
             overflow = overflow,
             // The feather erases into this layer, so the layer has to exist —
@@ -1528,8 +1531,6 @@ internal fun TranslationToggleButton(
         modifier = Modifier
             .size(34.dp)
             .clip(CircleShape)
-            .additiveChrome(chrome)
-            .background(Color.White.copy(alpha = discAlpha))
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
@@ -1538,6 +1539,13 @@ internal fun TranslationToggleButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .vibrantChrome(chrome)
+                .background(discFill(chrome, discAlpha)),
+        )
+        Box(Modifier.matchParentSize().glassRim(CircleShape))
         if (state is LyricsTranslationUiState.Loading) {
             CircularProgressIndicator(
                 modifier = Modifier.size(16.dp),
@@ -1581,8 +1589,6 @@ internal fun RomanizationToggleButton(
         modifier = Modifier
             .size(34.dp)
             .clip(CircleShape)
-            .additiveChrome(chrome)
-            .background(Color.White.copy(alpha = discAlpha))
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
@@ -1591,6 +1597,13 @@ internal fun RomanizationToggleButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .vibrantChrome(chrome)
+                .background(discFill(chrome, discAlpha)),
+        )
+        Box(Modifier.matchParentSize().glassRim(CircleShape))
         if (state is LyricsTranslationUiState.Loading) {
             CircularProgressIndicator(
                 modifier = Modifier.size(16.dp),
@@ -1720,19 +1733,21 @@ private fun LyricsSkeleton(modifier: Modifier = Modifier) {
     } else {
         null
     }
-    val colors = remember {
+    val chrome = LocalPlayerChrome.current
+    val baseInk = if (chrome) sliderChromeInk() else Color.White
+    val colors = remember(baseInk) {
         listOf(
-            Color.White.copy(alpha = 0.10f),
-            Color.White.copy(alpha = 0.26f),
-            Color.White.copy(alpha = 0.10f),
+            baseInk.copy(alpha = 0.14f),
+            baseInk.copy(alpha = 0.34f),
+            baseInk.copy(alpha = 0.14f),
         )
     }
-    val staticColor = remember { Color.White.copy(alpha = 0.12f) }
+    val staticColor = remember(baseInk) { baseInk.copy(alpha = 0.16f) }
     BoxWithConstraints(
         // No gutter of its own: the list this stands in for bleeds out to the
         // panel's full width and puts the gutter back as content padding, so
         // the words land level with the panel's own edge and so does this.
-        modifier.padding(top = 40.dp),
+        modifier.padding(top = 40.dp).vibrantChrome(chrome),
     ) {
         // Every bar sweeps against the width of the column rather than its own,
         // so one band crosses the whole page. Measured per bar, a short row
@@ -2088,11 +2103,12 @@ internal fun LyricsPanel(
         if (looking) {
             LyricsSkeleton(empty)
         } else {
-            Box(empty, contentAlignment = Alignment.Center) {
+            val chrome = LocalPlayerChrome.current
+            Box(empty.vibrantChrome(chrome), contentAlignment = Alignment.Center) {
                 Text(
                     text = stringResource(Res.string.no_lyrics_for_track),
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White.copy(alpha = 0.6f),
+                    color = if (chrome) brightRowInk() else Color.White.copy(alpha = 0.6f),
                 )
             }
         }
@@ -2131,6 +2147,7 @@ internal fun LyricsPanel(
         itemsIndexed(lines) { index, line ->
             if (!isSynced && isGeniusSectionHeader(line.text)) {
                 val sectionTitle = line.text.removePrefix("[").removeSuffix("]").trim()
+                val chrome = LocalPlayerChrome.current
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2140,7 +2157,8 @@ internal fun LyricsPanel(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color.White.copy(alpha = 0.14f))
+                            .vibrantChrome(chrome)
+                            .background(if (chrome) discFill(true, 0.16f) else Color.White.copy(alpha = 0.14f))
                             .padding(horizontal = 11.dp, vertical = 4.dp),
                     ) {
                         Text(
@@ -2150,7 +2168,7 @@ internal fun LyricsPanel(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp,
                             ),
-                            color = Color.White.copy(alpha = 0.9f),
+                            color = if (chrome) sliderChromeInk() else Color.White.copy(alpha = 0.9f),
                         )
                     }
                 }
@@ -2232,6 +2250,8 @@ internal fun LyricsPanel(
                     label = "gapSwell",
                 )
                 val instrumental = stringResource(Res.string.instrumental)
+                val chrome = LocalPlayerChrome.current
+                val dotInk = if (chrome) sliderChromeInk() else Color.White
                 Box(
                     contentAlignment = Alignment.CenterStart,
                     modifier = Modifier
@@ -2261,8 +2281,9 @@ internal fun LyricsPanel(
                             scaleX = grow
                             scaleY = grow
                             transformOrigin = TransformOrigin(0f, 0.5f)
-                            alpha = lineAlpha * swell
+                            alpha = if (chrome && blur == 0.dp) swell else lineAlpha * swell
                         }
+                        .vibrantChrome(chrome && blur == 0.dp)
                         .drawBehind {
                             // Read here rather than in composition: the fill
                             // moves every frame, and this way a break costs a
@@ -2272,13 +2293,14 @@ internal fun LyricsPanel(
                                 ?: ((clock.longValue - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
                             val radius = GAP_DOT_SIZE.toPx() / 2f
                             val stride = (GAP_DOT_SIZE + GAP_DOT_GAP).toPx()
+                            val rowWeight = if (chrome && blur == 0.dp) lineAlpha else 1f
                             repeat(GAP_DOTS) { dot ->
                                 // Each dot owns its share of the break and
                                 // fills across it, so they light left to right.
                                 val lit = (through * GAP_DOTS - dot).coerceIn(0f, 1f)
                                 drawCircle(
-                                    color = Color.White.copy(
-                                        alpha = GAP_DOT_REST + (1f - GAP_DOT_REST) * lit,
+                                    color = dotInk.copy(
+                                        alpha = (GAP_DOT_REST + (1f - GAP_DOT_REST) * lit) * rowWeight,
                                     ),
                                     radius = radius,
                                     center = Offset(radius + dot * stride, size.height / 2f),
@@ -2347,6 +2369,8 @@ internal fun LyricsPanel(
                 // No width held back for the swell any more: nothing draws past
                 // its own bounds now that the playing line tops out at 1, so the
                 // text gets the full column and wraps where the panel does.
+                val chrome = LocalPlayerChrome.current
+                val dodgeDirect = chrome && blur == 0.dp
                 val shape = Modifier
                     .fillMaxWidth()
                     // The lane the other voice sings in, kept clear. Applied
@@ -2360,7 +2384,7 @@ internal fun LyricsPanel(
                         scaleX = scale
                         scaleY = scale
                         transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0.5f)
-                        alpha = lineAlpha
+                        alpha = if (dodgeDirect) 1f else lineAlpha
                         // Held back against the list's own movement: the list
                         // has already taken this row part of the way, so giving
                         // back what it has not earned yet is what leaves it
@@ -2490,6 +2514,7 @@ internal fun LyricsPanel(
                     )
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                val voiceRowAlpha = if (dodgeDirect) lineAlpha else 1f
                 Column(modifier = shape) {
                     PanelVoice(
                         line = line,
@@ -2504,6 +2529,7 @@ internal fun LyricsPanel(
                         room = GLOW_ROOM,
                         alignEnd = alignEnd,
                         laneLocked = duet,
+                        rowAlpha = voiceRowAlpha,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     // A line the service handed back unchanged ("falling
@@ -2642,8 +2668,12 @@ private fun PanelVoice(
      * movement competes with the line being read and makes the row look busy.
      */
     rise: Boolean = true,
+    rowAlpha: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
+    val chrome = LocalPlayerChrome.current
+    val baseColor = if (chrome) sliderChromeInk() else Color.White
+    val lineColor = baseColor.copy(alpha = rowAlpha)
     // Vazirmatn for Persian/Arabic-script lines; Latin lines keep the player's font.
     val arabicScript = remember(line.text) { usesArabicScript(line.text) }
     val lyricStyle = if (arabicScript) {
@@ -2651,15 +2681,6 @@ private fun PanelVoice(
         remember(style, vazirmatn) { style.copy(fontFamily = FontFamily(vazirmatn)) }
     } else style
     if (line.isWordSynced && !browsing) {
-        // Every word-synced line goes through the sweep, not just the playing
-        // one — a line that has already been sung is fully revealed and one
-        // still to come is not, which falls out of the same arithmetic.
-        //
-        // Running it only on the active line meant swapping this composable
-        // for a plain Text the instant a line handed over, and the two
-        // disagreed about the brightness of the words: the tail of the line
-        // popped up to meet the rest of it in a single frame. Animating the
-        // tail instead lets a finished line close up as it dims away.
         val tail by animateFloatAsState(
             targetValue = if (sung) 1f else UNSUNG_ALPHA,
             label = "lyricTail",
@@ -2677,13 +2698,9 @@ private fun PanelVoice(
             alignEnd = alignEnd,
             laneLocked = laneLocked,
             translationProgress = translationProgress,
-            color = Color.White,
+            color = lineColor,
         )
     } else if (line.isWordSynced) {
-        // Browsing: keep the sweep so sung lines stay fully lit and unsung
-        // ones stay dim. The active line keeps its glow and feather while
-        // browsing or picking; only the unfocused-row blur is removed there.
-        // Non-active lines get the same dim tail as when not browsing.
         val tail by animateFloatAsState(
             targetValue = if (sung) 1f else UNSUNG_ALPHA,
             label = "lyricTail",
@@ -2701,18 +2718,9 @@ private fun PanelVoice(
             alignEnd = alignEnd,
             laneLocked = laneLocked,
             translationProgress = translationProgress,
-            color = Color.White,
+            color = lineColor,
         )
     } else {
-        // No word timings, so there is no sweep to light the words as they are
-        // sung: the line lights whole, the moment it starts.
-        //
-        // It still has to hold itself back until then. The parent's falloff
-        // alone left a line not yet sung reading brighter here than the same
-        // line does on a word-synced source, where the unsung words sit at
-        // [UNSUNG_ALPHA] underneath it — the two have to agree about what "not
-        // yet" looks like, or changing provider changes the panel rather than
-        // the words. Lyrics with no timing at all are all "now", and stay lit.
         val lit by animateFloatAsState(
             targetValue = if (!synced || sung || isActive) 1f else UNSUNG_ALPHA,
             label = "lyricLit",
@@ -2721,9 +2729,9 @@ private fun PanelVoice(
         Text(
             text = line.text,
             style = lyricStyle,
-            color = Color.White.copy(alpha = lit),
+            color = baseColor.copy(alpha = lit * rowAlpha),
             onTextLayout = { layout = it },
-            modifier = modifier.lyricParticles(layout, translationProgress, room).padding(room),
+            modifier = modifier.vibrantChrome(chrome).lyricParticles(layout, translationProgress, room).padding(room),
         )
     }
 }
@@ -2880,25 +2888,27 @@ private fun CurrentLyricLine(
             trim = LineHeightStyle.Trim.None,
         ),
     )
+    val chrome = LocalPlayerChrome.current
     if (!isSynced) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = modifier
                 .clip(RoundedCornerShape(8.dp))
+                .vibrantChrome(chrome)
                 .clickable(onClick = onClick)
                 .padding(vertical = 4.dp),
         ) {
             Icon(
                 imageVector = BitChordIcons.Instrumental,
                 contentDescription = null,
-                tint = Color.White,
+                tint = if (chrome) sliderChromeInk() else Color.White,
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 text = stringResource(Res.string.open_lyrics),
                 style = stripStyle,
-                color = Color.White,
+                color = if (chrome) sliderChromeInk() else Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
@@ -2907,7 +2917,7 @@ private fun CurrentLyricLine(
             Icon(
                 imageVector = BitChordIcons.ChevronRight,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.5f),
+                tint = if (chrome) brightRowInk().copy(alpha = 0.72f) else Color.White.copy(alpha = 0.5f),
                 modifier = Modifier.size(14.dp),
             )
         }
@@ -2973,8 +2983,8 @@ private fun CurrentLyricLine(
             Icon(
                 imageVector = BitChordIcons.Instrumental,
                 contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(16.dp),
+                tint = if (chrome) sliderChromeInk() else Color.White,
+                modifier = Modifier.size(16.dp).vibrantChrome(chrome),
             )
             Spacer(Modifier.width(6.dp))
         }
@@ -3038,15 +3048,21 @@ private fun CurrentLyricLine(
                     glowLayerOutset = GLOW_ROOM,
                     feather = itemIndex == index,
                     rise = false,
+                    color = if (chrome) sliderChromeInk() else Color.White,
                     modifier = fading,
                 )
             } else {
                 Text(
-                    modifier = fading,
+                    modifier = fading.vibrantChrome(chrome),
                     text = lineText,
                     style = voiceStyle(
                         stripStyle.copy(
-                            color = if (itemInstrumental) Color.White.copy(alpha = 0.5f) else Color.White
+                            color = when {
+                                chrome && itemInstrumental -> brightRowInk().copy(alpha = 0.72f)
+                                chrome -> sliderChromeInk()
+                                itemInstrumental -> Color.White.copy(alpha = 0.5f)
+                                else -> Color.White
+                            }
                         ),
                         lineText,
                         alignEnd = false,
@@ -3064,17 +3080,18 @@ private fun CurrentLyricLine(
             Icon(
                 imageVector = BitChordIcons.ChevronRight,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.5f),
-                modifier = Modifier.size(14.dp),
+                tint = if (chrome) brightRowInk().copy(alpha = 0.72f) else Color.White.copy(alpha = 0.5f),
+                modifier = Modifier.size(14.dp).vibrantChrome(chrome),
             )
         } else {
             Spacer(Modifier.width(6.dp))
             Icon(
                 imageVector = BitChordIcons.ChevronRight,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.5f),
+                tint = if (chrome) brightRowInk().copy(alpha = 0.72f) else Color.White.copy(alpha = 0.5f),
                 modifier = Modifier
                     .size(14.dp)
+                    .vibrantChrome(chrome)
                     .graphicsLayer { scaleX = -1f },
             )
         }
@@ -3088,6 +3105,7 @@ private fun CurrentLyricLine(
  */
 @Composable
 private fun LyricsUnavailableLine(trackKey: Any, modifier: Modifier = Modifier) {
+    val chrome = LocalPlayerChrome.current
     var visible by remember(trackKey) { mutableStateOf(true) }
     LaunchedEffect(trackKey) {
         delay(LYRICS_UNAVAILABLE_HOLD_MS)
@@ -3101,25 +3119,27 @@ private fun LyricsUnavailableLine(trackKey: Any, modifier: Modifier = Modifier) 
     Text(
         text = stringResource(Res.string.lyrics_not_available),
         style = MaterialTheme.typography.titleMedium,
-        color = Color.White,
+        color = if (chrome) brightRowInk() else Color.White,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .padding(vertical = 4.dp)
-            .graphicsLayer { this.alpha = alpha },
+            .graphicsLayer { this.alpha = alpha }
+            .vibrantChrome(chrome),
     )
 }
 
 /** Stands in for [CurrentLyricLine] while a lookup is still in flight. */
 @Composable
 private fun LyricsLoadingLine(text: String, modifier: Modifier = Modifier) {
+    val chrome = LocalPlayerChrome.current
     Text(
         text = text,
         style = MaterialTheme.typography.titleMedium,
-        color = Color.White.copy(alpha = 0.55f),
+        color = if (chrome) brightRowInk() else Color.White.copy(alpha = 0.55f),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.padding(vertical = 4.dp),
+        modifier = modifier.padding(vertical = 4.dp).vibrantChrome(chrome),
     )
 }
 

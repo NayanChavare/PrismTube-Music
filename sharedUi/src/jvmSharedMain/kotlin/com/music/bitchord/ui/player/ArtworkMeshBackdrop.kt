@@ -44,11 +44,13 @@ import com.music.bitchord.ui.graphics.ColorUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.size.Precision
 import coil3.size.Scale
 import com.music.bitchord.data.model.CARD_ART_PX
+import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.model.QueueEntryIdentity
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.artworkAt
@@ -126,25 +128,68 @@ fun rememberFullArtworkBlurImage(
 }
 
 private suspend fun loadFullArtworkBlur(context: PlatformContext, imageUrl: String, artPx: Int): ImageBitmap? {
-    val request = artworkPixelsRequest(context, imageUrl, artPx, FULL_BLUR_SOURCE_PX)
-    val result = SingletonImageLoader.get(context).execute(request)
-    val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return null
+    val bitmap = loadFastArtworkBitmap(context, imageUrl, artPx, FULL_BLUR_SOURCE_PX) ?: return null
     val ready = withContext(Dispatchers.Default) { bitmap.boxBlurred(FULL_BLUR_PASSES) }
     fullBlurCache[imageUrl] = ready
     return ready
 }
 
-// Read the same artwork URL as the sleeve, so small pixel reads can share its disk entry.
-private fun artworkPixelsRequest(
+/**
+ * Decodes [imageUrl] at thumbnail [decodePx] for mesh/palette/blur without waiting
+ * on a full-size 1200px fetch when a smaller cached rung (480px/544px/160px) is
+ * already available on disk or in memory.
+ */
+internal suspend fun loadFastArtworkBitmap(
     context: PlatformContext,
     imageUrl: String,
-    artPx: Int,
+    preferredArtPx: Int,
     decodePx: Int,
-): ImageRequest = ImageRequest.Builder(context)
-    .data(imageUrl.artworkAt(artPx))
-    .size(decodePx)
-    .forPixelAccess()
-    .build()
+): ImageBitmap? {
+    val loader = SingletonImageLoader.get(context)
+    val localUrls = buildList {
+        imageUrl.artworkAt(preferredArtPx)?.let(::add)
+        imageUrl.artworkAt(NOTIFICATION_ART_PX)?.let(::add)
+        imageUrl.artworkAt(CARD_ART_PX)?.let(::add)
+        add(imageUrl)
+        imageUrl.artworkAt(ROW_ART_PX)?.let(::add)
+    }.distinct()
+    for (candidate in localUrls) {
+        val localReq = ImageRequest.Builder(context)
+            .data(candidate)
+            .size(decodePx)
+            .memoryCacheKeyExtra("bitchord_decode_px", decodePx.toString())
+            .networkCachePolicy(CachePolicy.DISABLED)
+            .forPixelAccess()
+            .build()
+        val bitmap = (loader.execute(localReq) as? SuccessResult)?.image?.toImageBitmap()
+        if (bitmap != null) return bitmap
+    }
+    val fetchUrls = buildList {
+        imageUrl.artworkAt(CARD_ART_PX)?.let(::add)
+        imageUrl.artworkAt(preferredArtPx)?.let(::add)
+    }.distinct()
+    for (candidate in fetchUrls) {
+        val netReq = ImageRequest.Builder(context)
+            .data(candidate)
+            .size(decodePx)
+            .memoryCacheKeyExtra("bitchord_decode_px", decodePx.toString())
+            .forPixelAccess()
+            .build()
+        val bitmap = (loader.execute(netReq) as? SuccessResult)?.image?.toImageBitmap()
+        if (bitmap != null) return bitmap
+    }
+    return null
+}
+
+internal suspend fun prefetchArtworkMesh(
+    context: PlatformContext,
+    imageUrl: String?,
+    artPx: Int = CARD_ART_PX,
+) {
+    if (imageUrl.isNullOrBlank() || meshCache.containsKey(imageUrl)) return
+    val bitmap = loadFastArtworkBitmap(context, imageUrl, artPx, MESH_PX) ?: return
+    cacheStillMesh(imageUrl, bitmap)
+}
 
 /**
  * The player's backdrop wherever there is no sleeve to hang a mesh off: the
@@ -225,17 +270,9 @@ fun rememberArtworkMesh(
 
     LaunchedEffect(imageUrl, artPx) {
         if (imageUrl == null || mesh != null) return@LaunchedEffect
-        val request = artworkPixelsRequest(context, imageUrl, artPx, MESH_PX)
-        // Tried more than once, because this effect is keyed on the artwork and
-        // nothing else: a read that fails is not retried by Coil and cannot be
-        // re-triggered from here, so one dropped connection used to leave the
-        // backdrop flat — no colour behind the player at all — until the track
-        // changed. The cover on top of it has the same guard for the same
-        // reason; see [NowPlayingScreen]'s artAttempt.
         repeat(MESH_ATTEMPTS) { attempt ->
             if (attempt > 0) delay(MESH_RETRY_DELAY_MS)
-            val result = SingletonImageLoader.get(context).execute(request)
-            val bitmap = (result as? SuccessResult)?.image?.toImageBitmap()
+            val bitmap = loadFastArtworkBitmap(context, imageUrl, artPx, MESH_PX)
             if (bitmap != null) {
                 val found = cacheStillMesh(imageUrl, bitmap)
                 if (found != null) mesh = found
@@ -571,7 +608,7 @@ private const val MESH_BLUR_PASSES = 3
  * lands, or every fade is cut off partway and the backdrop never settles where
  * a frame actually put it.
  */
-private const val MESH_FADE_MS = 900
+private const val MESH_FADE_MS = 380
 
 /**
  * The most rows and columns of [source] that are actually looked at.

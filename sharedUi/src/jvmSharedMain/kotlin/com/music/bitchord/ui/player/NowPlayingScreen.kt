@@ -170,6 +170,7 @@ import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.PLAYER_ART_PX
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.QueueEntryIdentity
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.BACK_RESTARTS_AFTER_MS
@@ -213,7 +214,7 @@ internal const val ART_RETRY_DELAY_MS = 1_500L
  * on it. Long enough to cover the album lookup on a normal connection, short
  * enough not to be noticed on a track that has no album to find.
  */
-internal const val ALBUM_SETTLE_MS = 700L
+internal const val ALBUM_SETTLE_MS = 200L
 
 /** Long enough for the post-upgrade rollback cue to be noticed without lingering. */
 private const val REVERT_CUE_MS = 2_600L
@@ -1074,12 +1075,31 @@ fun NowPlayingScreen(
     // competing with the song change. Opening a panel early bypasses its wait.
     var playerPrewarmStage by remember(song.videoId) { mutableIntStateOf(0) }
     LaunchedEffect(song.videoId) {
-        delay(600)
+        delay(80)
         playerPrewarmStage = 1 // 128px backdrop decode + CPU blur
-        delay(650)
+        delay(320)
         playerPrewarmStage = 2 // lyrics layout
-        delay(650)
+        delay(320)
         playerPrewarmStage = 3 // queue layout and initial scroll
+    }
+    val prefetchContext = coil3.compose.LocalPlatformContext.current
+    val nextQueueSong = queue.getOrNull(queueIndex + 1)
+    val nextRemoteArt = rememberRemoteArtworkUrl(nextQueueSong)
+    LaunchedEffect(nextRemoteArt, nextQueueSong?.videoId, song.videoId) {
+        delay(250)
+        nextRemoteArt?.let { target ->
+            coil3.SingletonImageLoader.get(prefetchContext)
+                .enqueue(playerCoverRequest(prefetchContext, target.artworkAt(ART_PX)).build())
+            prefetchArtworkMesh(prefetchContext, target, ART_PX)
+        }
+        val next = nextQueueSong
+        if (next != null &&
+            PlayerSettings.animatedCanvas.value &&
+            (PlayerSettings.meteredConnection.value != true || PlayerSettings.canvasOverCellular.value) &&
+            PlayerPlatform.host.cachedCanvas(next) == null
+        ) {
+            PlayerPlatform.host.canvasFor(next)
+        }
     }
     // Whether the lyrics or queue list is actively mid-scroll. The player's own
     // swipe gestures — skip-by-drag and the dismiss band — are suppressed for
@@ -2360,7 +2380,7 @@ fun NowPlayingScreen(
                         (tabletArtworkBackdrop || blurAvailable) &&
                         (!artworkMeshBackdrop || lyricsOpen || queueOpen)
                     ) 1f else 0f,
-                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
                     label = "fullArtworkBackdropCrossfade",
                 )
                 // One layer for all three, recorded for a shared lyrics card.

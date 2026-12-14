@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import coil3.PlatformContext
+import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImagePainter
@@ -30,7 +31,12 @@ import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasSource
+import com.music.bitchord.data.model.CARD_ART_PX
+import com.music.bitchord.data.model.HEADER_ART_PX
+import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.model.PLAYER_ART_MEMORY_CACHE_KEY_EXTRA
+import com.music.bitchord.data.model.PLAYER_ART_PX
+import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import kotlin.math.abs
@@ -179,13 +185,39 @@ internal class PlayerArtwork(
     }
 }
 
+private fun cachedMemoryArtworkKey(
+    context: PlatformContext,
+    rawUrl: String?,
+    playerUrl: String?,
+): MemoryCache.Key? {
+    if (rawUrl.isNullOrBlank() || playerUrl.isNullOrBlank()) return null
+    val cache = runCatching { SingletonImageLoader.get(context).memoryCache }.getOrNull() ?: return null
+    val exactWithExtra = MemoryCache.Key(
+        playerUrl,
+        mapOf(PLAYER_ART_MEMORY_CACHE_KEY_EXTRA to PLAYER_ART_PX.toString()),
+    )
+    if (cache[exactWithExtra] != null) return exactWithExtra
+    val candidates = buildList {
+        add(playerUrl)
+        rawUrl.artworkAt(HEADER_ART_PX)?.let(::add)
+        rawUrl.artworkAt(NOTIFICATION_ART_PX)?.let(::add)
+        rawUrl.artworkAt(CARD_ART_PX)?.let(::add)
+        add(rawUrl)
+        rawUrl.artworkAt(ROW_ART_PX)?.let(::add)
+    }.distinct()
+    return candidates.firstNotNullOfOrNull { url ->
+        MemoryCache.Key(url).takeIf { cache[it] != null }
+    }
+}
+
 @Composable
 internal fun rememberPlayerArtwork(remoteArt: String?): PlayerArtwork {
     val context = LocalPlatformContext.current
     val artUrl = remoteArt?.artworkAt(ART_PX)
     val last = remember { arrayOfNulls<PlayerArtwork>(1) }
     val art = remember(artUrl) {
-        PlayerArtwork(artUrl, context, last[0]?.lastCover).also { last[0] = it }
+        val instantKey = cachedMemoryArtworkKey(context, remoteArt, artUrl)
+        PlayerArtwork(artUrl, context, instantKey ?: last[0]?.lastCover).also { last[0] = it }
     }
     LaunchedEffect(artUrl, art.failed) {
         // A track with no artwork at all fails immediately and would fail

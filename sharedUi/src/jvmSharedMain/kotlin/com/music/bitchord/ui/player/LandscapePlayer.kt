@@ -551,12 +551,13 @@ internal fun LandscapeLyricsPane(
                 // [LyricsUnavailableLine] or [LyricsLoadingLine]: those fade
                 // out after a few seconds, which here would leave the whole
                 // column blank for as long as the track keeps playing.
+                val chrome = LocalPlayerChrome.current
                 Text(
                     text = placeholder,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White.copy(alpha = 0.6f),
+                    color = if (chrome) brightRowInk() else Color.White.copy(alpha = 0.6f),
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.Center).vibrantChrome(chrome),
                 )
             }
         }

@@ -501,9 +501,10 @@ internal fun InlineQueue(
         }
     }
 
+    val chrome = LocalPlayerChrome.current
     Column(modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().vibrantChrome(chrome),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -511,7 +512,7 @@ internal fun InlineQueue(
                     stringResource(Res.string.queue_selected_count, selectionState.selected(allTracks).size)
                 } else stringResource(Res.string.queue),
                 style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
+                color = if (chrome) sliderChromeInk() else Color.White,
                 modifier = Modifier.weight(1f),
             )
             if (selectionState.active) {
@@ -519,16 +520,25 @@ internal fun InlineQueue(
                     onClick = { selectionState.selectAll(allTracks) },
                     enabled = !selectionState.busy && allTracks.isNotEmpty(),
                 ) {
-                    Text(stringResource(Res.string.queue_select_all), color = Color.White)
+                    Text(
+                        stringResource(Res.string.queue_select_all),
+                        color = if (chrome) sliderChromeInk() else Color.White,
+                    )
                 }
                 IconButton(onClick = selectionState::clear) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(Res.string.queue_close_selection), tint = Color.White)
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = stringResource(Res.string.queue_close_selection),
+                        tint = if (chrome) sliderChromeInk() else Color.White,
+                    )
                 }
             } else if (selection != null) {
                 Text(
                     text = stringResource(Res.string.queue_select),
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White.copy(alpha = if (controlsLocked) 0.25f else 0.75f),
+                    color = (if (chrome) brightRowInk() else Color.White).copy(
+                        alpha = if (controlsLocked) 0.30f else if (chrome) 0.90f else 0.75f,
+                    ),
                     modifier = Modifier
                         .clip(RoundedCornerShape(percent = 50))
                         .clickable(enabled = !controlsLocked, onClick = selectionState::start)
@@ -798,11 +808,12 @@ private fun QueueHeading(
     hasClearAction: Boolean = false,
     trailing: @Composable () -> Unit = {},
 ) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val chrome = LocalPlayerChrome.current
+    Row(modifier.fillMaxWidth().vibrantChrome(chrome), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            color = Color.White.copy(alpha = 0.75f),
+            color = if (chrome) brightRowInk() else Color.White.copy(alpha = 0.75f),
             modifier = Modifier.weight(1f),
         )
         QueueHeadingActions(hasClearAction = hasClearAction, content = trailing)
@@ -844,11 +855,14 @@ private fun QueueAddAllButton(locked: Boolean, onClick: () -> Unit) {
         focusable = false,
         enableUserInput = !locked,
     ) {
+        val chrome = LocalPlayerChrome.current
         IconButton(onClick = onClick, enabled = !locked) {
             Icon(
                 Icons.AutoMirrored.Rounded.PlaylistAdd,
                 contentDescription = label,
-                tint = Color.White.copy(alpha = if (locked) 0.25f else 0.75f),
+                tint = (if (chrome) brightRowInk() else Color.White).copy(
+                    alpha = if (locked) 0.30f else if (chrome) 0.90f else 0.75f,
+                ),
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -857,10 +871,13 @@ private fun QueueAddAllButton(locked: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun QueueClearButton(style: TextStyle, locked: Boolean, onClear: () -> Unit) {
+    val chrome = LocalPlayerChrome.current
     Text(
         text = stringResource(Res.string.clear),
         style = style,
-        color = Color.White.copy(alpha = if (locked) 0.25f else 0.75f),
+        color = (if (chrome) brightRowInk() else Color.White).copy(
+            alpha = if (locked) 0.30f else if (chrome) 0.90f else 0.75f,
+        ),
         modifier = Modifier
             .clip(RoundedCornerShape(percent = 50))
             .clickable(enabled = !locked, onClick = onClear)
@@ -874,16 +891,18 @@ private fun AutoplayHeading(
     modifier: Modifier = Modifier,
     trailing: @Composable () -> Unit = {},
 ) {
+    val chrome = LocalPlayerChrome.current
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .vibrantChrome(chrome)
             .padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             BitChordIcons.Infinity,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.75f),
+            tint = if (chrome) brightRowInk() else Color.White.copy(alpha = 0.75f),
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(8.dp))
@@ -891,14 +910,14 @@ private fun AutoplayHeading(
             Text(
                 text = stringResource(Res.string.autoplay),
                 style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
+                color = if (chrome) sliderChromeInk() else Color.White,
             )
             Text(
                 text = stringResource(
                     if (hasTracks) Res.string.autoplay_queue_description else Res.string.autoplay_empty_description,
                 ),
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.55f),
+                color = if (chrome) brightRowInk().copy(alpha = 0.72f) else Color.White.copy(alpha = 0.55f),
             )
         }
         QueueHeadingActions(content = trailing)
@@ -1162,15 +1181,17 @@ private fun InlineQueueRow(
     onDragEnd: () -> Unit = {},
 ) {
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val chrome = LocalPlayerChrome.current
 
     val handle: @Composable () -> Unit = {
         if (draggable) {
             Icon(
                 Icons.Rounded.DragHandle,
                 contentDescription = stringResource(Res.string.drag_to_reorder),
-                tint = Color.White.copy(alpha = 0.4f),
+                tint = if (chrome) brightRowInk().copy(alpha = 0.65f) else Color.White.copy(alpha = 0.4f),
                 modifier = Modifier
                     .size(20.dp)
+                    .vibrantChrome(chrome)
                     .alpha(if (controlsVisible) 1f else 0f)
                     .then(if (controlsVisible) Modifier else Modifier.clearAndSetSemantics {})
                     .offset(x = if (ltr) 4.dp else (-4).dp)
@@ -1227,16 +1248,16 @@ private fun InlineQueueRow(
                 .background(Color.White.copy(alpha = 0.08f)),
         )
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).vibrantChrome(chrome)) {
             ExplicitSongTitle(
                 song = song,
                 style = MaterialTheme.typography.titleMedium,
-                color = Color.White.copy(alpha = 0.92f),
+                color = if (chrome) sliderChromeInk() else Color.White.copy(alpha = 0.92f),
             )
             Text(
                 text = song.artist,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.55f),
+                color = if (chrome) brightRowInk().copy(alpha = 0.72f) else Color.White.copy(alpha = 0.55f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

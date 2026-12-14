@@ -117,7 +117,7 @@ fun MeshGradientBackground(
      * brisk; a surface that changes colour on a timer wants it long enough
      * that one fade runs into the next and the colour never sits still.
      */
-    colorFadeMillis: Int = 1400,
+    colorFadeMillis: Int = 500,
     /**
      * Holds the blobs where they are, without the settling drift that turning
      * [continuous] off would start. For a caller that stops the mesh for a
@@ -362,15 +362,8 @@ private val artworkPaletteCache = object : LinkedHashMap<String, MeshPalette>(0,
 
 private fun cachedArtworkPalette(imageUrl: String?): MeshPalette? = imageUrl?.let(artworkPaletteCache::get)
 
-private suspend fun loadArtworkPaletteBitmap(context: PlatformContext, imageUrl: String): ImageBitmap? {
-    val request = ImageRequest.Builder(context)
-        .data(imageUrl)
-        .size(128) // palette quality is fine at thumbnail size, and it's fast
-        .forPixelAccess()
-        .build()
-    val result = SingletonImageLoader.get(context).execute(request)
-    return (result as? SuccessResult)?.image?.toImageBitmap()
-}
+private suspend fun loadArtworkPaletteBitmap(context: PlatformContext, imageUrl: String): ImageBitmap? =
+    loadFastArtworkBitmap(context, imageUrl, com.music.bitchord.data.model.CARD_ART_PX, 128)
 
 /**
  * How far the blobs travel in one settle. A shade under half a turn: enough

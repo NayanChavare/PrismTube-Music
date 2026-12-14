@@ -28,13 +28,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.animation.AnimatedVisibility
 
 import org.jetbrains.compose.resources.DrawableResource
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.ui.util.lerp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -49,6 +46,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -670,18 +668,20 @@ internal fun PlayerActionRow(
         // hold still as they swap. A lone output glyph is spaced as though the
         // two-up capsule held it — closer in, without crowding — and they part
         // again as the queue opens to make room.
-        val edgeInset = ((maxWidth - BOTTOM_ACTION_SIZE * 2 - pillWidth(3)) / 4).coerceAtLeast(0.dp)
-        val compactInset = ((maxWidth - BOTTOM_ACTION_SIZE * 2 - pillWidth(2)) / 4).coerceAtLeast(0.dp)
+        val edgeInset = ((maxWidth - BOTTOM_ACTION_SIZE * 2 - MODE_CLUSTER_WIDTH) / 4).coerceAtLeast(0.dp)
+        val compactInset = ((maxWidth - BOTTOM_ACTION_SIZE * 2 - COMPACT_CLUSTER_WIDTH) / 4).coerceAtLeast(0.dp)
         val closeIn = compactInset - edgeInset
-        // Held as State and read only in the glyphs' placement, so the slide
-        // re-places two glyphs a frame rather than recomposing and remeasuring
-        // the row — the capsule's own animation included — on every one.
-        val compactness = animateFloatAsState(
-            targetValue = if (compact) 1f else 0f,
-            // In step with the capsule's own width change.
-            animationSpec = tween(220),
-            label = "actionRowCompact",
+        val queueProgress by animateFloatAsState(
+            targetValue = if (queueOpen) 1f else 0f,
+            animationSpec = tween(220, easing = FastOutSlowInEasing),
+            label = "actionRowModes",
         )
+        // Hold Space between Queue modes and Output glyph with direct ink/rim
+        // alpha instead of AnimatedContent's fadeOut layer: an offscreen alpha
+        // buffer traps vibrantChrome's ColorDodge away from the artwork and
+        // flashes the buttons white as they disappear.
+        val outputAlpha = ((0.42f - queueProgress) / 0.42f).coerceIn(0f, 1f)
+        val modesAlpha = ((queueProgress - 0.30f) / 0.70f).coerceIn(0f, 1f)
         Box(
             modifier = Modifier.fillMaxWidth().padding(horizontal = edgeInset),
             contentAlignment = Alignment.Center,
@@ -689,7 +689,7 @@ internal fun PlayerActionRow(
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
-                    .offset { IntOffset((closeIn.toPx() * compactness.value).roundToInt(), 0) },
+                    .offset { IntOffset((closeIn.toPx() * (1f - queueProgress)).roundToInt(), 0) },
             ) {
                 BottomGlyph(
                     icon = BitChordIcons.LyricsQuote,
@@ -701,79 +701,44 @@ internal fun PlayerActionRow(
                     vibrant = true,
                 )
             }
-            AnimatedContent(
-                targetState = queueOpen,
-                transitionSpec = {
-                    (fadeIn(tween(180, delayMillis = 140)) togetherWith fadeOut(tween(140)))
-                        // Unclipped: the capsule's own rounded ends are what
-                        // the eye follows through the width change, and the
-                        // default clip cuts them square while it happens.
-                        .using(SizeTransform(clip = false) { _, _ -> tween(220) })
-                },
-                label = "playerBottomPill",
-            ) { showQueueModes ->
-                if (showQueueModes) {
-                    // Spaced the same as the output/party capsule, so the two
-                    // read as one control growing a segment.
-                    Pill {
-                        PillSegment(
-                            icon = BitChordIcons.Shuffle,
-                            contentDescription = stringResource(
-                                if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off,
-                            ),
-                            onClick = onToggleShuffle,
-                            highlighted = shuffleEnabled,
-                            haptic = if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
-                            tapWindowMs = SHUFFLE_TAP_WINDOW_MS,
-                        )
-                        PillDivider()
-                        PillSegment(
-                            icon = if (repeatMode == RepeatModes.ONE) null else BitChordIcons.Repeat,
-                            label = if (repeatMode == RepeatModes.ONE) "1" else null,
-                            contentDescription = when (repeatMode) {
-                                RepeatModes.ONE -> stringResource(Res.string.repeat_one)
-                                RepeatModes.ALL -> stringResource(Res.string.repeat_all)
-                                else -> stringResource(Res.string.repeat_off)
-                            },
-                            onClick = onCycleRepeat,
-                            highlighted = repeatMode != RepeatModes.OFF,
-                            // Three states, so the buzz tracks the edges of the
-                            // cycle: leaving off rises, returning to off falls,
-                            // and the step between the two repeat modes is just
-                            // a selection.
-                            haptic = when (repeatMode) {
-                                RepeatModes.OFF -> Haptic.ToggleOn
-                                RepeatModes.ONE -> Haptic.ToggleOff
-                                else -> Haptic.Select
-                            },
-                        )
-                        PillDivider()
-                        PillSegment(
-                            icon = BitChordIcons.Infinity,
-                            contentDescription = stringResource(
-                                if (autoplayEnabled) Res.string.autoplay_on else Res.string.autoplay_off,
-                            ),
-                            onClick = onToggleAutoplay,
-                            highlighted = autoplayEnabled,
-                            haptic = if (autoplayEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
-                            tapWindowMs = AUTOPLAY_TAP_WINDOW_MS,
-                        )
-                    }
-                } else {
+            Box(contentAlignment = Alignment.Center) {
+                if (outputAlpha > 0.005f) {
                     val output = rememberOutputGlyph()
+                    val outputScale = 0.86f + 0.14f * outputAlpha
                     BottomGlyph(
                         icon = output.icon,
                         iconSize = output.size * (BOTTOM_ICON_SIZE / PILL_OUTPUT_SIZE),
                         contentDescription = stringResource(Res.string.audio_output),
                         onClick = onOpenOutput,
                         vibrant = true,
+                        fadeAlpha = outputAlpha,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = outputScale
+                            scaleY = outputScale
+                        },
+                    )
+                }
+                if (modesAlpha > 0.005f) {
+                    val modesScale = 0.88f + 0.12f * modesAlpha
+                    QueueModeCluster(
+                        shuffleEnabled = shuffleEnabled,
+                        repeatMode = repeatMode,
+                        autoplayEnabled = autoplayEnabled,
+                        onToggleShuffle = onToggleShuffle,
+                        onCycleRepeat = onCycleRepeat,
+                        onToggleAutoplay = onToggleAutoplay,
+                        revealAlpha = modesAlpha,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = modesScale
+                            scaleY = modesScale
+                        },
                     )
                 }
             }
             Box(
                 Modifier
                     .align(Alignment.CenterEnd)
-                    .offset { IntOffset(-(closeIn.toPx() * compactness.value).roundToInt(), 0) },
+                    .offset { IntOffset(-(closeIn.toPx() * (1f - queueProgress)).roundToInt(), 0) },
             ) {
                 BottomGlyph(
                     icon = BitChordIcons.Queue,
@@ -936,7 +901,7 @@ internal fun CircleGlyph(
  * The star and ⋯ discs' fill at [alpha]: under the blend, the ink at a few
  * times that strength, since a dodge laid on this thinly is next to nothing.
  */
-private fun discFill(chrome: Boolean, alpha: Float = CIRCLE_DISC_ALPHA): Color =
+internal fun discFill(chrome: Boolean, alpha: Float = CIRCLE_DISC_ALPHA): Color =
     if (chrome) {
         VibrantChromeInk.copy(alpha = (alpha * CIRCLE_DISC_DODGE_GAIN).coerceAtMost(1f))
     } else {
@@ -1128,13 +1093,12 @@ private val BOTTOM_ACTIVE_TILE_SIZE = 35.dp
 private val BOTTOM_ACTIVE_TILE_CORNER = 7.dp
 private const val BOTTOM_ACTIVE_TILE_ALPHA = 0.62f
 
-/**
- * One half of the output capsule — wider than it is tall, so the capsule reads
- * as a capsule rather than as two circles that have been pushed together.
- */
-// The count reserve is kept on both halves, so entering a party never makes
-// the capsule lopsided or shifts the queue control beside it.
-private val PILL_SEGMENT_WIDTH = 64.dp
+private val MODE_PILL_WIDTH = 58.dp
+private val MODE_PILL_HEIGHT = 38.dp
+private val MODE_PILL_GAP = 8.dp
+private val MODE_ICON_SIZE = 20.dp
+private val COMPACT_CLUSTER_WIDTH = 129.dp
+private val MODE_CLUSTER_WIDTH = MODE_PILL_WIDTH * 3 + MODE_PILL_GAP * 2
 
 /**
  * Optical sizes, not equal ones.
@@ -1170,64 +1134,163 @@ private val PILL_OUTPUT_TALL_SIZE = 17.dp
  */
 private val PILL_OUTPUT_BUDS_SIZE = 29.dp
 
-/** What a segment's glyph is drawn at when it has no optical quirk to correct. */
-private val PILL_ICON_SIZE = 24.dp
-
-/** How wide a capsule of [segments] comes out, dividers included. */
-private fun pillWidth(segments: Int): Dp =
-    PILL_SEGMENT_WIDTH * segments + 1.dp * (segments - 1)
-
-/**
- * A row of controls joined into one capsule.
- *
- * The join is a hairline rather than a gap, which is what makes several
- * controls read as a single object — the shape the player uses for a set of
- * choices that all answer the same question. There are two: where the sound is
- * going, and how the queue is played.
- */
+/** Shuffle, Repeat and AutoPlay as floating Liquid Glass pills while the queue is up. */
 @Composable
-private fun Pill(
+private fun QueueModeCluster(
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    autoplayEnabled: Boolean,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleAutoplay: () -> Unit,
+    revealAlpha: Float,
     modifier: Modifier = Modifier,
-    content: @Composable RowScope.() -> Unit,
 ) {
     Row(
-        modifier = modifier
-            .height(BOTTOM_ACTION_SIZE)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.12f))
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = 0.82f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ),
+        modifier = modifier.height(BOTTOM_ACTION_SIZE),
+        horizontalArrangement = Arrangement.spacedBy(MODE_PILL_GAP),
         verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+    ) {
+        QueueModeButton(
+            icon = BitChordIcons.Shuffle,
+            contentDescription = stringResource(
+                if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off,
+            ),
+            onClick = onToggleShuffle,
+            highlighted = shuffleEnabled,
+            haptic = if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
+            tapWindowMs = SHUFFLE_TAP_WINDOW_MS,
+            revealAlpha = revealAlpha,
+        )
+        QueueModeButton(
+            icon = if (repeatMode == RepeatModes.ONE) BitChordIcons.RepeatOne else BitChordIcons.Repeat,
+            contentDescription = when (repeatMode) {
+                RepeatModes.ONE -> stringResource(Res.string.repeat_one)
+                RepeatModes.ALL -> stringResource(Res.string.repeat_all)
+                else -> stringResource(Res.string.repeat_off)
+            },
+            onClick = onCycleRepeat,
+            highlighted = repeatMode != RepeatModes.OFF,
+            haptic = when (repeatMode) {
+                RepeatModes.OFF -> Haptic.ToggleOn
+                RepeatModes.ONE -> Haptic.ToggleOff
+                else -> Haptic.Select
+            },
+            revealAlpha = revealAlpha,
+        )
+        QueueModeButton(
+            icon = BitChordIcons.Infinity,
+            contentDescription = stringResource(
+                if (autoplayEnabled) Res.string.autoplay_on else Res.string.autoplay_off,
+            ),
+            onClick = onToggleAutoplay,
+            highlighted = autoplayEnabled,
+            haptic = if (autoplayEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
+            tapWindowMs = AUTOPLAY_TAP_WINDOW_MS,
+            revealAlpha = revealAlpha,
+        )
+    }
 }
 
 @Composable
-private fun PillDivider() {
-    Box(
-        Modifier
-            .width(1.dp)
-            .fillMaxHeight()
-            .background(Color.White.copy(alpha = 0.20f)),
+private fun QueueModeButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    highlighted: Boolean,
+    haptic: Haptic,
+    revealAlpha: Float,
+    tapWindowMs: Long = 0L,
+) {
+    val haptics = rememberHaptics()
+    val lastTap = remember { mutableLongStateOf(-tapWindowMs) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.91f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "modeButtonPress",
     )
+    val activeProgress by animateFloatAsState(
+        targetValue = if (highlighted) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "modeButtonActive",
+    )
+    val chrome = LocalPlayerChrome.current
+    val fillAlpha = lerp(0.11f, 0.28f, activeProgress)
+    val baseFill = if (chrome) discFill(true, fillAlpha) else Color.White.copy(alpha = fillAlpha)
+    val fillColor = baseFill.copy(alpha = baseFill.alpha * revealAlpha)
+    val rimTop = lerp(0.22f, 0.48f, activeProgress) * revealAlpha
+    val rimBottom = lerp(0.06f, 0.16f, activeProgress) * revealAlpha
+    val activeInk = if (chrome) sliderChromeInk() else Color.White
+    val restInk = if (chrome) brightRowInk().copy(alpha = 0.72f) else chromeWhite(0.75f)
+    val inkColor = lerp(restInk.alpha, activeInk.alpha, activeProgress).let { combinedAlpha ->
+        Color(
+            red = lerp(restInk.red, activeInk.red, activeProgress),
+            green = lerp(restInk.green, activeInk.green, activeProgress),
+            blue = lerp(restInk.blue, activeInk.blue, activeProgress),
+            alpha = combinedAlpha * revealAlpha,
+        )
+    }
+    Box(
+        modifier = Modifier
+            .width(MODE_PILL_WIDTH)
+            .height(BOTTOM_ACTION_SIZE)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+            ) {
+                val now = uptimeMillis()
+                if (now - lastTap.longValue >= tapWindowMs) {
+                    lastTap.longValue = now
+                    haptics.play(haptic)
+                    onClick()
+                }
+            }
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(MODE_PILL_WIDTH)
+                .height(MODE_PILL_HEIGHT)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clip(CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .vibrantChrome(chrome)
+                    .background(fillColor),
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = rimTop),
+                            1f to Color.White.copy(alpha = rimBottom),
+                        ),
+                        shape = CircleShape,
+                    ),
+            )
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = inkColor,
+                modifier = Modifier
+                    .size(MODE_ICON_SIZE)
+                    .vibrantChrome(chrome),
+            )
+        }
+    }
 }
 
-/**
- * The two ends of "where is this playing": the output capsule.
- *
- * Both halves answer the same question and so belong to one control rather than
- * two glyphs that happen to sit side by side — the device the sound leaves by
- * (see [rememberOutputGlyph]), the party for which *people* it reaches.
- *
- * Video vs audio-only used to live here as a third segment; it now lives in
- * the player's own three-dot menu, beside Revert to original and Upgrade
- * quality — the same kind of choice, offered the same way. This capsule is
- * back to the two icons it always otherwise had, at their original spacing.
- */
 /**
  * What the output segment shows: the thing the music is coming out of, the way
  * Apple Music's AirPlay button does — the phone, buds, a speaker — rather than
@@ -1264,113 +1327,6 @@ private fun rememberOutputGlyph(): OutputGlyph {
 
 /** An output glyph and the size that makes it match the others — see [PILL_OUTPUT_SIZE]. */
 private data class OutputGlyph(val icon: ImageVector, val size: Dp = PILL_OUTPUT_SIZE)
-
-/**
- * One control inside a [Pill] — [BottomGlyph]'s twin, squared off.
- *
- * Same behaviour down to the tap window, and deliberately not the same
- * composable: a glyph's highlight is a circle sized to itself, and a segment's
- * has to fill its share of the capsule edge to edge or the join stops reading
- * as one.
- */
-@Composable
-private fun PillSegment(
-    contentDescription: String,
-    onClick: () -> Unit,
-    icon: ImageVector? = null,
-    iconSize: Dp = PILL_ICON_SIZE,
-    label: String? = null,
-    trailingLabel: String? = null,
-    highlighted: Boolean = false,
-    haptic: Haptic = Haptic.Tap,
-    loading: Boolean = false,
-    /** See [BottomGlyph], where the same window means the same thing. */
-    tapWindowMs: Long = 0L,
-    /** Per-segment override — see [OutputPartyPill]'s three-up capsule. */
-    width: Dp = PILL_SEGMENT_WIDTH,
-    /** See [BottomGlyph], where the same flag means the same thing. */
-    vibrant: Boolean = false,
-) {
-    val haptics = rememberHaptics()
-    val lastTap = remember { mutableLongStateOf(-tapWindowMs) }
-    val chrome = LocalPlayerChrome.current
-    Box(
-        modifier = Modifier
-            .width(width)
-            .height(BOTTOM_ACTION_SIZE)
-            // Round the highlight and both fades, not inside them — see [CircleGlyph].
-            .additiveChrome(chrome && !vibrant)
-            .background(if (highlighted) Color.White.copy(alpha = 0.14f) else Color.Transparent)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                enabled = !loading,
-            ) {
-                val now = uptimeMillis()
-                if (now - lastTap.longValue >= tapWindowMs) {
-                    lastTap.longValue = now
-                    haptics.play(haptic)
-                    onClick()
-                }
-            }
-            .semantics { this.contentDescription = contentDescription },
-        contentAlignment = Alignment.Center,
-    ) {
-        val tint = when {
-            vibrant && chrome -> brightRowInk()
-            !highlighted -> chromeWhite(0.75f)
-            chrome -> Color.White.copy(alpha = CHROME_FULL_ALPHA)
-            else -> Color.White
-        }
-        Crossfade(
-            targetState = loading,
-            modifier = Modifier.vibrantChrome(chrome && vibrant),
-            animationSpec = tween(durationMillis = 200),
-            label = "pillSegmentLoading",
-        ) { isLoading ->
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(17.dp),
-                    color = Color.White,
-                    strokeWidth = 2.dp,
-                )
-            } else if (icon != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // The size travels with the icon, so the outgoing glyph
-                    // fades at its own size rather than the incoming one's.
-                    Crossfade(
-                        targetState = icon to iconSize,
-                        animationSpec = tween(durationMillis = 200),
-                        label = "pillSegmentIcon",
-                    ) { (currentIcon, currentSize) ->
-                        Icon(
-                            imageVector = currentIcon,
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(currentSize),
-                        )
-                    }
-                    if (trailingLabel != null) {
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = trailingLabel,
-                            color = tint,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-            } else if (label != null) {
-                Text(
-                    text = label,
-                    color = tint,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-    }
-}
 
 /** The active audio output name under the transport. */
 @Composable
@@ -1426,6 +1382,9 @@ private fun BottomGlyph(
     tapWindowMs: Long = 0L,
     /** Dodged rather than added, for the bottom row's glyphs — see [vibrantChrome]. */
     vibrant: Boolean = false,
+    /** Direct ink fade so [vibrantChrome] stays outside offscreen alpha layers. */
+    fadeAlpha: Float = 1f,
+    modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
     // Read only from the click handler, never during composition, so writing it
@@ -1436,9 +1395,10 @@ private fun BottomGlyph(
     // The lit tile dodged like the glyphs around it, so lyrics or the queue
     // being up reads in the cover's colour rather than as a white patch.
     val tileDodged = tileChrome && vibrant && BOTTOM_ROW_BRIGHT
-    val tileColor = if (tileDodged) brightRowInk() else chromeWhite(BOTTOM_ACTIVE_TILE_ALPHA)
+    val tileColor = (if (tileDodged) brightRowInk() else chromeWhite(BOTTOM_ACTIVE_TILE_ALPHA))
+        .let { it.copy(alpha = it.alpha * fadeAlpha) }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(BOTTOM_ACTION_SIZE)
             // Lit, Apple's way: a rounded tile with the glyph cut out of it, the
             // artwork showing through. The glyph is drawn first and the tile over
@@ -1493,7 +1453,7 @@ private fun BottomGlyph(
             vibrant && chrome -> brightRowInk()
             highlighted -> Color.White
             else -> chromeWhite(0.75f)
-        }
+        }.let { it.copy(alpha = it.alpha * fadeAlpha) }
         val glyphChrome = if (vibrant) Modifier.vibrantChrome(chrome) else Modifier.additiveChrome(chrome)
         if (icon != null) {
             Icon(
