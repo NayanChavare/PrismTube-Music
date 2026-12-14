@@ -67,8 +67,10 @@ import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasSource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.usesDeviceLikes
 
 /**
  * The widest the two columns are allowed to get between them, centred in
@@ -250,7 +252,8 @@ internal fun LandscapePlayerLayout(
 
             // The sheet closes from a downward drag anywhere nothing else
             // claims, as it does in portrait; this is only the promise.
-            Box(
+            val hideHandle by PlayerSettings.hidePlayerHandle.collectAsStateWithLifecycle()
+            if (!hideHandle) Box(
                 Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = 8.dp)
@@ -487,11 +490,9 @@ internal fun LandscapeCredits(
             }
         }
         Spacer(Modifier.width(10.dp))
-        // Same gate as the portrait player's: no account to like against for a
-        // guest — but a local file or a finished download is liked on the
-        // device, which needs none.
+        // Only device likes need no account; YouTube downloads retain their identity.
         GlassDiscPair(hazeState = hazeState, overlayOpen = overlayOpen) {
-            if (signedIn || song.localUri != null) {
+            if (signedIn || song.usesDeviceLikes()) {
                 val liked = likeStatus == LikeStatus.LIKE
                 CircleGlyph(
                     icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,

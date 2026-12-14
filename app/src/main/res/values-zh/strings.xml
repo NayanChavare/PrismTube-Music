@@ -200,6 +200,8 @@
     <string name="crossfade_subtitle">将一首曲目渐变过渡到下一首</string>
     <string name="automix">Automix [测试版]</string>
     <string name="automix_overview">Automix 概览</string>
+    <string name="haptic_feedback">触感反馈</string>
+    <string name="haptic_feedback_subtitle">在使用控件以及播放暂停、继续或切换曲目时，在此手机和已配对的手表上振动。</string>
     <string name="skip_silence">跳过静音</string>
     <string name="skip_silence_subtitle">裁剪超过一秒的静音间隙</string>
     <string name="skip_silence_float_subtitle">32 位浮点输出时不可用</string>
@@ -230,6 +232,8 @@
     <string name="stop_music_on_close_subtitle">从最近任务中划走应用时停止播放</string>
     <string name="hide_volume_bar">隐藏音量条</string>
     <string name="hide_volume_bar_subtitle">从主播放器中移除音量滑块</string>
+    <string name="hide_player_handle">隐藏播放器拉手</string>
+    <string name="hide_player_handle_subtitle">移除主播放器顶部的横条</string>
     <string name="hide_status_bar_in_player">在播放器中隐藏状态栏</string>
     <string name="hide_status_bar_in_player_subtitle">主播放器打开时隐藏时钟、电量和通知图标</string>
     <string name="hide_song_status">隐藏歌曲状态</string>

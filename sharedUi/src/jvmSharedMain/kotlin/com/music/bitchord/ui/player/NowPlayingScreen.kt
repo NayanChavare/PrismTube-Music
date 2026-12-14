@@ -29,6 +29,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -93,6 +94,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.stringArrayResource
 import androidx.compose.ui.draw.clip
@@ -173,6 +175,7 @@ import com.music.bitchord.data.model.PLAYER_ART_PX
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.QueueEntryIdentity
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.usesDeviceLikes
 import com.music.bitchord.playback.BACK_RESTARTS_AFTER_MS
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeInputScale
@@ -954,6 +957,7 @@ fun NowPlayingScreen(
         onSeek(adjustedLyricsSeekTarget(lineTimeMs, lyricsOffsetMs))
     }
     val hideVolumeBar by PlayerSettings.hideVolumeBar.collectAsStateWithLifecycle()
+    val hidePlayerHandle by PlayerSettings.hidePlayerHandle.collectAsStateWithLifecycle()
     val disableBlendEffects by PlayerSettings.disableBlendEffects.collectAsStateWithLifecycle()
     // The lyric slot above the scrubber: the tallest line it holds — titleMedium's
     // own line box — and the 4dp each of them is padded by above and below.
@@ -1061,6 +1065,7 @@ fun NowPlayingScreen(
     var queueOpen by remember {
         mutableStateOf(restoredPlayerScreen == LastPlayerScreen.QUEUE)
     }
+    var queueVisit by remember { mutableIntStateOf(0) }
     val queueSelection = remember { QueueSelectionState() }
     LaunchedEffect(queueOpen) {
         if (!queueOpen) queueSelection.clear()
@@ -1154,13 +1159,18 @@ fun NowPlayingScreen(
     // open but the half-player was not, so every trip into lyrics briefly
     // started an exit animation and reversed it on the following frame.
     val openLyrics: () -> Unit = {
-        lyricsControlsOpen = true
-        lyricsOpen = true
-        queueOpen = false
+        if (!lyricsUnavailable) {
+            lyricsControlsOpen = true
+            lyricsOpen = true
+            queueOpen = false
+        }
     }
     val closeLyrics: () -> Unit = {
         lyricsControlsOpen = false
         lyricsOpen = false
+    }
+    LaunchedEffect(lyricsUnavailable) {
+        if (lyricsUnavailable && lyricsOpen) closeLyrics()
     }
     val toggleLyrics: () -> Unit = {
         if (lyricsOpen) closeLyrics() else openLyrics()
@@ -1171,7 +1181,10 @@ fun NowPlayingScreen(
         // With the queue rather than after it, for the reason [openLyrics]
         // gives: left to the effect above, it was a second recomposition of
         // the whole player on the sleeve's first frame of moving.
-        if (opening) queueControlsOpen = true
+        if (opening) {
+            queueVisit++
+            queueControlsOpen = true
+        }
         queueOpen = opening
         if (opening) closeLyrics()
     }
@@ -1646,6 +1659,7 @@ fun NowPlayingScreen(
     val playerActions: @Composable () -> Unit = {
         PlayerActionRow(
             lyricsOpen = lyricsOpen,
+            lyricsUnavailable = lyricsUnavailable,
             queueOpen = queueOpen,
             shuffleEnabled = shuffleEnabled,
             repeatMode = repeatMode,
@@ -2333,6 +2347,7 @@ fun NowPlayingScreen(
                             onRemoveSelected = onQueueRemoveEntries,
                             modifier = Modifier.fillMaxSize(),
                             onAddAllToPlaylist = onQueueAddAllToPlaylist,
+                            queueVisit = queueVisit,
                         )
                     },
                 )
@@ -2583,8 +2598,9 @@ fun NowPlayingScreen(
                         // While the origin caption is present the handle belongs at
                         // the top of the strip. As lyrics or the queue replace the
                         // album-cover player, it glides into the now-empty strip's
-                        // vertical centre alongside the caption's fade.
-                        Box(
+                        // vertical centre alongside the caption's fade. Hidden by
+                        // its setting, the strip stays and still closes the sheet.
+                        if (!hidePlayerHandle) Box(
                             Modifier
                                 .align(Alignment.TopCenter)
                                 .offset {
@@ -3574,14 +3590,14 @@ fun NowPlayingScreen(
                             // liking is about *this song*, and the row below is about
                             // how the queue plays. Guests get nothing to tap, since
                             // there's no account to record it against — except on a
-                            // local file or a finished download, whose star is the
-                            // device's own Liked playlist and needs no account.
+                            // song using the device's Liked playlist. YouTube downloads
+                            // retain their account identity.
                             // One frost behind both discs — see [GlassDiscPair].
                             GlassDiscPair(
                                 hazeState = playerHaze,
                                 overlayOpen = { overlayOpen.value },
                             ) {
-                                if (signedIn || song.localUri != null) {
+                                if (signedIn || song.usesDeviceLikes()) {
                                     val liked = likeStatus == LikeStatus.LIKE
                                     CircleGlyph(
                                         icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,
@@ -3831,6 +3847,7 @@ fun NowPlayingScreen(
                                     collapsePlayerOnScroll = true,
                                     onRevealPlayer = { if (!queueSelection.active) queueControlsOpen = true },
                                     onHidePlayer = { queueControlsOpen = false },
+                                    queueVisit = queueVisit,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -3876,13 +3893,25 @@ fun NowPlayingScreen(
                     // loading, "not available", status and blank lines titleMedium's
                     // 24sp, taller again in Devanagari or Thai — so every track change
                     // (sung line → loading line) grew the deck and shrank the sleeve.
+                    val lyricsPreviewHidden = hideLyricsPreview || !syncedLyricsEnabled
+                    // Animated, so opening the lyrics panel eases the controls down
+                    // to make room for the source label rather than snapping them.
+                    val lyricSlot by animateDpAsState(
+                        targetValue = if (lyricsPreviewHidden && !lyricsOpen) 0.dp else lyricSlotHeight,
+                        label = "lyricSlot",
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(lyricSlotHeight),
+                            // When there is no preview to show, collapse the slot
+                            // rather than leave an empty gap where the line would be.
+                            .height(lyricSlot)
+                            // Clipped only mid-animation: at rest the lines sit 6dp
+                            // low and are meant to overhang the slot.
+                            .then(if (lyricSlot < lyricSlotHeight) Modifier.clipToBounds() else Modifier),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                    if (!lyricsOpen && syncedLyricsEnabled && !hideLyricsPreview) {
+                    if (!lyricsOpen && !lyricsPreviewHidden) {
                         CurrentLyricStrip(
                             lines = lyricsTranslation.displayedLyrics,
                             trackKey = song.videoId,
@@ -3897,17 +3926,6 @@ fun NowPlayingScreen(
                             // the queue behind it the same way the "Up next" glyph
                             // closes lyrics behind the queue.
                             onClick = openLyrics,
-                        )
-                    }
-                    if (!lyricsOpen && !syncedLyricsEnabled) {
-                        Text(
-                            text = "\u00A0",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .offset(y = 6.dp)
-                                .padding(vertical = 4.dp),
                         )
                     }
                     }

@@ -215,6 +215,8 @@
     <string name="automix_mode_balanced_subtitle">2 hilos · equilibrio recomendado entre velocidad, calor y batería</string>
     <string name="automix_mode_performance">Rendimiento</string>
     <string name="automix_mode_performance_subtitle">4 hilos · análisis más rápido · mayor calor y consumo</string>
+    <string name="haptic_feedback">Respuesta táctil</string>
+    <string name="haptic_feedback_subtitle">Vibra al usar los controles y cuando la reproducción se pausa, se reanuda o cambia de pista, en este teléfono y en un reloj vinculado.</string>
     <string name="skip_silence">Omitir silencios</string>
     <string name="skip_silence_subtitle">Recorta pausas de más de un segundo</string>
     <string name="skip_silence_float_subtitle">No disponible con salida float de 32 bits</string>
@@ -248,6 +250,8 @@
     <string name="stop_music_on_close_subtitle">Detiene la reproducción al quitar la app de recientes</string>
     <string name="hide_volume_bar">Ocultar barra de volumen</string>
     <string name="hide_volume_bar_subtitle">Quita el control de volumen del reproductor principal</string>
+    <string name="hide_player_handle">Ocultar asa del reproductor</string>
+    <string name="hide_player_handle_subtitle">Quita la barra superior del reproductor principal</string>
     <string name="hide_status_bar_in_player">Ocultar barra de estado en el reproductor</string>
     <string name="hide_status_bar_in_player_subtitle">Oculta el reloj, la batería y los iconos de notificación mientras el reproductor principal está abierto</string>
     <string name="hide_song_status">Ocultar estado de la canción</string>

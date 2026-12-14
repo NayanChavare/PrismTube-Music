@@ -650,6 +650,7 @@ internal fun VolumeRow(
 @Composable
 internal fun PlayerActionRow(
     lyricsOpen: Boolean,
+    lyricsUnavailable: Boolean = false,
     queueOpen: Boolean,
     shuffleEnabled: Boolean,
     repeatMode: Int,
@@ -697,7 +698,8 @@ internal fun PlayerActionRow(
                     // Lyrics and the queue are two things to show in one place, so
                     // opening either closes the other; lit to say which is up.
                     onClick = onToggleLyrics,
-                    highlighted = lyricsOpen,
+                    enabled = !lyricsUnavailable,
+                    highlighted = lyricsOpen && !lyricsUnavailable,
                     vibrant = true,
                 )
             }
@@ -1369,6 +1371,7 @@ private fun BottomGlyph(
     icon: ImageVector?,
     contentDescription: String,
     onClick: () -> Unit,
+    enabled: Boolean = true,
     highlighted: Boolean = false,
     haptic: Haptic = Haptic.Tap,
     label: String? = null,
@@ -1434,6 +1437,7 @@ private fun BottomGlyph(
                 },
             )
             .clickable(
+                enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) {
@@ -1450,11 +1454,12 @@ private fun BottomGlyph(
         // Not while lit: the tile's cut-out needs the glyph drawn plainly in the
         // layer above, which is blended as a whole.
         val chrome = LocalPlayerChrome.current && !highlighted
+        val effectiveAlpha = fadeAlpha * if (enabled) 1f else 0.28f
         val tint = when {
             vibrant && chrome -> brightRowInk()
             highlighted -> Color.White
             else -> chromeWhite(0.75f)
-        }.let { it.copy(alpha = it.alpha * fadeAlpha) }
+        }.let { it.copy(alpha = it.alpha * effectiveAlpha) }
         val glyphChrome = if (vibrant) Modifier.vibrantChrome(chrome) else Modifier.additiveChrome(chrome)
         if (icon != null) {
             Icon(

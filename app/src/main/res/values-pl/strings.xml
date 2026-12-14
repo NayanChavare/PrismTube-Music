@@ -203,6 +203,8 @@
     <string name="crossfade_subtitle">Płynne przejścia między utworami</string>
     <string name="automix">Automix [BETA]</string>
     <string name="automix_overview">Przegląd Automix</string>
+    <string name="haptic_feedback">Sprzężenie haptyczne</string>
+    <string name="haptic_feedback_subtitle">Wibruje podczas korzystania z elementów sterujących oraz gdy odtwarzanie zostaje wstrzymane, wznowione lub zmienia się utwór, na tym telefonie i połączonym zegarku.</string>
     <string name="skip_silence">Pomiń ciszę</string>
     <string name="skip_silence_subtitle">Przycinanie przerw dłuższych niż sekunda</string>
     <string name="skip_silence_float_subtitle">Niedostępne przy 32-bitowym wyjściu float</string>
@@ -233,6 +235,8 @@
     <string name="stop_music_on_close_subtitle">Zatrzymuje odtwarzanie po usunięciu z listy ostatnich aplikacji</string>
     <string name="hide_volume_bar">Ukryj pasek głośności</string>
     <string name="hide_volume_bar_subtitle">Usuwa suwak głośności z głównego odtwarzacza</string>
+    <string name="hide_player_handle">Ukryj uchwyt odtwarzacza</string>
+    <string name="hide_player_handle_subtitle">Usuwa kreskę u góry głównego odtwarzacza</string>
     <string name="hide_status_bar_in_player">Ukryj pasek stanu w odtwarzaczu</string>
     <string name="hide_status_bar_in_player_subtitle">Ukrywa zegar, baterię i ikony powiadomień, gdy główny odtwarzacz jest otwarty</string>
     <string name="hide_song_status">Ukryj status utworu</string>

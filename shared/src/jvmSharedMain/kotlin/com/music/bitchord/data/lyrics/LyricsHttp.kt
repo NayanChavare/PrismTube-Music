@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
  * leaving genuine `404` track misses unpenalized.
  */
 private const val LYRICS_TIMEOUT_SECONDS = 8L
-private const val HOST_COOLDOWN_MS = 5 * 60_000L
+private const val HOST_COOLDOWN_MS = 60_000L
 
 internal const val LYRICS_AGENT = "BitChord (https://github.com/bitchord)"
 

@@ -221,6 +221,8 @@
     <string name="automix_mode_balanced_subtitle">2 เธรด · จุดสมดุลที่แนะนำระหว่างความเร็ว ความร้อน และแบตเตอรี่</string>
     <string name="automix_mode_performance">ประสิทธิภาพสูง</string>
     <string name="automix_mode_performance_subtitle">4 เธรด · วิเคราะห์เร็วที่สุด · ใช้ความร้อนและแบตเตอรี่มากขึ้น</string>
+    <string name="haptic_feedback">การตอบสนองแบบสั่น</string>
+    <string name="haptic_feedback_subtitle">สั่นเมื่อใช้ตัวควบคุมและเมื่อการเล่นหยุดชั่วคราว เล่นต่อ หรือเปลี่ยนเพลง บนโทรศัพท์เครื่องนี้และนาฬิกาที่เชื่อมต่อ</string>
     <string name="skip_silence">ข้ามช่วงเงียบ</string>
     <string name="skip_silence_subtitle">ตัดช่วงเงียบที่นานกว่าหนึ่งวินาที</string>
     <string name="skip_silence_float_subtitle">ใช้ไม่ได้กับเอาต์พุตแบบ float 32 บิต</string>
@@ -254,6 +256,8 @@
     <string name="stop_music_on_close_subtitle">หยุดการเล่นเมื่อปัดแอปออกจากหน้าแอปล่าสุด</string>
     <string name="hide_volume_bar">ซ่อนแถบระดับเสียง</string>
     <string name="hide_volume_bar_subtitle">เอาแถบเลื่อนระดับเสียงออกจากเครื่องเล่นหลัก</string>
+    <string name="hide_player_handle">ซ่อนแถบจับของเครื่องเล่น</string>
+    <string name="hide_player_handle_subtitle">เอาขีดด้านบนของเครื่องเล่นหลักออก</string>
     <string name="hide_status_bar_in_player">ซ่อนแถบสถานะในเครื่องเล่น</string>
     <string name="hide_status_bar_in_player_subtitle">ซ่อนนาฬิกา แบตเตอรี่ และไอคอนการแจ้งเตือนขณะเปิดเครื่องเล่นหลัก</string>
     <string name="hide_song_status">ซ่อนสถานะเพลง</string>

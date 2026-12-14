@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -18,6 +19,7 @@ import android.widget.Toast
 import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.TelemetryProvenance
@@ -138,6 +140,7 @@ import com.music.bitchord.data.innertube.PlayerClient
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.usesDeviceLikes
 import com.music.bitchord.data.remote.RemoteArtworkStore
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.AudioQuality
@@ -146,6 +149,8 @@ import com.music.bitchord.data.settings.EqualizerMode
 import com.music.bitchord.data.settings.OutputPcmMode
 import com.music.bitchord.playback.smart.AutomixAnalysisSource
 import com.music.bitchord.playback.smart.VersionAudioAligner
+import com.music.bitchord.ui.haptics.Haptic
+import com.music.bitchord.ui.haptics.hapticsFor
 import com.music.bitchord.widget.MediaWidget
 import com.music.bitchord.widget.MediaWidgetSnapshot
 import kotlinx.coroutines.CompletableDeferred
@@ -623,6 +628,7 @@ class PlaybackService : MediaLibraryService() {
     private var resumingFromCall = false
     private var transientAudioFocusLossAtMs = 0L
     private var callResumeJob: Job? = null
+    private val playbackHaptics by lazy { hapticsFor(this) }
     private val audioModeListener: AudioManager.OnModeChangedListener? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             AudioManager.OnModeChangedListener { mode -> onAudioModeChanged(mode) }
@@ -998,6 +1004,12 @@ class PlaybackService : MediaLibraryService() {
                     callResumeJob?.cancel()
                 }
             }
+            // A pause or resume the listener asked for, or one that arrived
+            // from a headset, the notification or audio focus. The queue
+            // running out is not a pause: the next track is about to arrive.
+            if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                playbackHaptics.playPlayback(if (playWhenReady) Haptic.Resume else Haptic.Pause)
+            }
             // Something started the phone's own player while a receiver is the
             // speaker — an internal path, since the session player's door
             // already sends a listener's play to the receiver. The phone goes
@@ -1054,6 +1066,18 @@ class PlaybackService : MediaLibraryService() {
             ) {
                 swappingMediaId = null
                 return
+            }
+
+            // A skip someone asked for: a headset button or the notification
+            // (an in-app press has already buzzed, and the gate in playPlayback
+            // drops this echo of it). Not the queue moving on by itself or a
+            // repeat-one loop: a buzz at the end of every song is the phone
+            // vibrating on the desk for no one.
+            if (!isQueueUndoRestoring(exoPlayer) &&
+                mediaItem != null &&
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+            ) {
+                playbackHaptics.playPlayback(Haptic.TrackChange)
             }
 
             // A receiver, if it is the speaker, is put on whatever became
@@ -1674,12 +1698,13 @@ class PlaybackService : MediaLibraryService() {
      * device's own Liked playlist instead (see [OfflinePlaylists]).
      */
     private fun canLike(item: MediaItem?): Boolean =
-        item != null && (item.toSong().localUri != null || SignedIn.state(this).value)
+        item != null && (SignedIn.state(this).value || item.toSong().usesDeviceLikes(signedIn = false))
 
     /** Whether [item] is liked, by whichever of the two records owns it. */
     private fun isLiked(item: MediaItem?): Boolean {
         val song = item?.toSong() ?: return false
-        return if (song.localUri != null) {
+        // Downloaded YouTube tracks retain their account identity while signed in.
+        return if (song.usesDeviceLikes(SignedIn.state(this).value)) {
             OfflinePlaylists.isLiked(song)
         } else {
             LikeState.overrides.value[song.videoId] == LikeStatus.LIKE
@@ -4789,7 +4814,7 @@ class PlaybackService : MediaLibraryService() {
         // started from the widget or a restart has none until something seeds
         // it. Unknown is not "not liked", so keep what was last published for
         // this same track rather than emptying a heart that was right.
-        val liked = (if (song.localUri != null) OfflinePlaylists.isLiked(song) else null)
+        val liked = (if (song.usesDeviceLikes(SignedIn.state(this).value)) OfflinePlaylists.isLiked(song) else null)
             ?: LikeState.overrides.value[song.videoId]?.let { it == LikeStatus.LIKE }
             ?: MediaWidgetSnapshot.load(this).takeIf { it.mediaId == song.videoId }?.isLiked
             ?: false
@@ -6226,12 +6251,16 @@ class PlaybackService : MediaLibraryService() {
 
         private fun dacVolume(): Int = ((DacVolume.level.value ?: 0f) * 100).roundToInt()
 
+        // Media3 creates a fixed-volume provider for remote routes without
+        // adjustment commands, even when the player implements the setters.
+        private val hasRemoteVolume: Boolean get() = cast.active || dac
+
         override fun getAvailableCommands(): Player.Commands =
-            if (dac) super.getAvailableCommands().buildUpon().addAll(*DEVICE_VOLUME_COMMANDS).build()
+            if (hasRemoteVolume) super.getAvailableCommands().buildUpon().addAll(*DEVICE_VOLUME_COMMANDS).build()
             else super.getAvailableCommands()
 
         override fun isCommandAvailable(command: Int): Boolean =
-            (dac && command in DEVICE_VOLUME_COMMANDS) || super.isCommandAvailable(command)
+            (hasRemoteVolume && command in DEVICE_VOLUME_COMMANDS) || super.isCommandAvailable(command)
 
         /**
          * The DAC volume came or went ([routeChanged]), or moved. Told by the
@@ -6240,10 +6269,6 @@ class PlaybackService : MediaLibraryService() {
         fun onDacVolumeChanged(routeChanged: Boolean) {
             if (cast.active) return
             if (routeChanged) {
-                val commands = availableCommands
-                listeners.forEach { it.onAvailableCommandsChanged(commands) }
-                val events = Player.Events(FlagSet.Builder().add(Player.EVENT_AVAILABLE_COMMANDS_CHANGED).build())
-                listeners.forEach { it.onEvents(this, events) }
                 onRemoteRouteChanged()
             } else {
                 onRemoteVolumeChanged()
@@ -6412,9 +6437,17 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onRemoteRouteChanged() {
             onQueueUndoRouteChanged()
+            // Publish capabilities before Media3 rebuilds the volume provider.
+            val commands = availableCommands
+            listeners.forEach { it.onAvailableCommandsChanged(commands) }
             val info = getDeviceInfo()
             listeners.forEach { it.onDeviceInfoChanged(info) }
-            val events = Player.Events(FlagSet.Builder().add(Player.EVENT_DEVICE_INFO_CHANGED).build())
+            val events = Player.Events(
+                FlagSet.Builder()
+                    .add(Player.EVENT_AVAILABLE_COMMANDS_CHANGED)
+                    .add(Player.EVENT_DEVICE_INFO_CHANGED)
+                    .build(),
+            )
             listeners.forEach { it.onEvents(this, events) }
             onRemoteVolumeChanged()
         }
@@ -6677,6 +6710,7 @@ class PlaybackService : MediaLibraryService() {
                     trusted = controller.isTrusted,
                     automotive = session.isAutomotiveController(controller),
                     autoCompanion = session.isAutoCompanionController(controller),
+                    mediaControlGranted = holdsMediaControlGrant(controller),
                 )
             ) {
                 return MediaSession.ConnectionResult.reject()
@@ -6806,9 +6840,8 @@ class PlaybackService : MediaLibraryService() {
                     ?.takeIf(::canLike)
                     ?.let { item ->
                         val song = item.toSong()
-                        if (song.localUri != null) {
-                            // On the device and nowhere else: nothing to
-                            // reconcile, and the button follows [OfflinePlaylists.liked].
+                        // Device likes do not send a YouTube rating.
+                        if (song.usesDeviceLikes(SignedIn.state(this@PlaybackService).value)) {
                             OfflinePlaylists.toggleLike(song)
                         } else {
                             toggleFavoriteFromNotification(item.mediaId)
@@ -7933,6 +7966,27 @@ internal fun retireThenStart(oldActive: ExoPlayer, oldSpare: ExoPlayer, newActiv
     newActive.playWhenReady = playWhenReady
 }
 
+/**
+ * Whether the user or the platform has granted [controller] media control: an
+ * enabled notification listener (Dynamic Island, edge panel and game-booster
+ * apps reach the session through getActiveSessions, which requires it) or a
+ * holder of MEDIA_CONTENT_CONTROL / STATUS_BAR_SERVICE.
+ *
+ * Media3 computes the same thing for [MediaSession.ControllerInfo.isTrusted],
+ * but it first calls PackageManager.getApplicationInfo on the caller, which
+ * throws under Android 11+ package visibility (we declare no <queries>), so
+ * every third-party controller comes back untrusted. The listener list and a
+ * uid permission check need no package visibility.
+ */
+private fun Context.holdsMediaControlGrant(controller: MediaSession.ControllerInfo): Boolean {
+    if (controller.packageName in NotificationManagerCompat.getEnabledListenerPackages(this)) return true
+    // pid is not exposed on ControllerInfo; the check is uid based. Never pass our own pid.
+    return listOf(
+        "android.permission.MEDIA_CONTENT_CONTROL",
+        "android.permission.STATUS_BAR_SERVICE",
+    ).any { checkPermission(it, -1, controller.uid) == PackageManager.PERMISSION_GRANTED }
+}
+
 /** System/companion controllers that legitimately drive the media session. */
 private val TRUSTED_CONTROLLER_PACKAGES = setOf(
     "android",
@@ -7944,8 +7998,9 @@ private val TRUSTED_CONTROLLER_PACKAGES = setOf(
 )
 
 /**
- * Only this app, its system media surfaces, and the automotive/assistant
- * controllers may connect. A random installed app must not be able to browse
+ * Only this app, its system media surfaces, the automotive/assistant
+ * controllers, and apps the user granted media control (notification access)
+ * may connect. A random installed app must not be able to browse
  * the library or send transport/custom commands.
  */
 internal fun isControllerAllowed(
@@ -7954,8 +8009,10 @@ internal fun isControllerAllowed(
     trusted: Boolean,
     automotive: Boolean,
     autoCompanion: Boolean,
+    mediaControlGranted: Boolean = false,
 ): Boolean = packageName == ownPackage ||
     trusted ||
+    mediaControlGranted ||
     automotive ||
     autoCompanion ||
     packageName in TRUSTED_CONTROLLER_PACKAGES

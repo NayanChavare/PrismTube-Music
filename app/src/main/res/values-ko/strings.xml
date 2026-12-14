@@ -267,6 +267,8 @@
     <string name="automix_mode_balanced_subtitle">스레드 2개 · 속도, 발열, 배터리의 균형을 맞춘 권장 설정</string>
     <string name="automix_mode_performance">성능</string>
     <string name="automix_mode_performance_subtitle">스레드 4개 · 가장 빠른 분석 · 높은 발열 및 배터리 사용</string>
+    <string name="haptic_feedback">햅틱 피드백</string>
+    <string name="haptic_feedback_subtitle">이 휴대폰과 페어링된 시계에서 컨트롤을 사용할 때와 재생이 일시중지, 재개 또는 트랙이 바뀔 때 진동합니다.</string>
     <string name="skip_silence">무음 건너뛰기</string>
     <string name="skip_silence_subtitle">1초보다 긴 공백 자르기</string>
     <string name="skip_silence_float_subtitle">32비트 부동소수점 출력에서는 이용 불가</string>
@@ -380,6 +382,8 @@
     <string name="stop_music_on_close_subtitle">최근 앱 화면에서 민 경우 재생을 중지합니다</string>
     <string name="hide_volume_bar">음량 막대 숨김</string>
     <string name="hide_volume_bar_subtitle">메인 플레이어에서 음량 슬라이더를 제거합니다</string>
+    <string name="hide_player_handle">플레이어 핸들 숨김</string>
+    <string name="hide_player_handle_subtitle">메인 플레이어 상단의 막대를 제거합니다</string>
     <string name="hide_status_bar_in_player">플레이어에서 상태 표시줄 숨기기</string>
     <string name="hide_status_bar_in_player_subtitle">메인 플레이어를 열었을 때 시계, 배터리, 알림 아이콘을 숨깁니다</string>
     <string name="hide_song_status">음악 상태 숨김</string>

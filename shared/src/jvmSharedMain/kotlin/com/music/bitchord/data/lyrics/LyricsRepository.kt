@@ -132,16 +132,11 @@ object LyricsRepository {
             hasDuration = durationMs > 0L,
         )
         resultCache[cacheKey]?.let { cached ->
-            val expired = cached.winner == null &&
-                System.currentTimeMillis() - cached.cachedAtMs > NEGATIVE_CACHE_TTL_MS
-            if (!expired) {
-                cached.sources.forEach { (source, res) -> onSourceResult?.invoke(source, res) }
-                if (cached.winner != null && cached.winner.source !in cached.sources) {
-                    onSourceResult?.invoke(cached.winner.source, cached.winner)
-                }
-                return cached.winner
+            cached.sources.forEach { (source, res) -> onSourceResult?.invoke(source, res) }
+            if (cached.winner != null && cached.winner.source !in cached.sources) {
+                onSourceResult?.invoke(cached.winner.source, cached.winner)
             }
-            resultCache.remove(cacheKey, cached)
+            return cached.winner
         }
         persistedLyricsFor(videoId, searchTitle, searchArtist, sequence, prioritizeSyllableSync)?.let { persisted ->
             resultCache[cacheKey] = CachedLookup(persisted, mapOf(persisted.source to persisted), System.currentTimeMillis())
@@ -261,11 +256,15 @@ object LyricsRepository {
                 )
             }
             val snapshot = synchronized(shared.lock) { shared.results.toMap() }
-            resultCache[cacheKey] = CachedLookup(winner, snapshot, System.currentTimeMillis())
-            // Do not lock in a non-Apple fallback when duration was unknown (`0ms`), since
-            // duration-matched Apple providers (BetterLyrics, lrc.red) will be asked once ready.
-            if (winner != null && (winner.source.wordSynced || durationMs > 0L)) {
-                recordProviderHit(videoId, searchTitle, searchArtist, winner)
+            // Only cache positive hits: caching a null miss hides tracks whose
+            // lookup failed transiently (timeout, rate limit, partial metadata).
+            if (winner != null) {
+                resultCache[cacheKey] = CachedLookup(winner, snapshot, System.currentTimeMillis())
+                // Do not lock in a non-Apple fallback when duration was unknown (`0ms`), since
+                // duration-matched Apple providers (BetterLyrics, lrc.red) will be asked once ready.
+                if (winner.source.wordSynced || durationMs > 0L) {
+                    recordProviderHit(videoId, searchTitle, searchArtist, winner)
+                }
             }
             winner
         } finally {
@@ -360,8 +359,6 @@ object LyricsRepository {
         val sources: Map<LyricsSource, Result?>,
         val cachedAtMs: Long,
     )
-
-    private const val NEGATIVE_CACHE_TTL_MS = 10 * 60_000L
 
     private class LookupListener(
         val onStarted: ((LyricsSource) -> Unit)?,
@@ -563,7 +560,7 @@ object LyricsRepository {
      */
     private const val IDENTIFY_TIMEOUT_MS = 2_500L
     private const val PROVIDER_TIMEOUT_MS = 8_500L
-    private const val FAILURE_COOLDOWN_MS = 3 * 60_000L
+    private const val FAILURE_COOLDOWN_MS = 60_000L
     private const val MAX_ARTIST_SOURCES = 80
     private const val MAX_TRACK_SOURCES = 160
     private const val MAX_PERSISTED_LYRICS = 48

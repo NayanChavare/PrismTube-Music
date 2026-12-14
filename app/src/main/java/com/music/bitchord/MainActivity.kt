@@ -148,6 +148,7 @@ import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.usesDeviceLikes
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.withoutVideos
 import com.music.bitchord.data.model.UserPlaylist
@@ -902,12 +903,15 @@ private fun BitChordApp(
     val likeStatusOf: (Song) -> LikeStatus = { song ->
         val uri = song.localUri
         when {
-            uri != null -> if (uri in offlineLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT
+            // Device files and downloaded non-YouTube sources use the offline liked list.
+            song.usesDeviceLikes(signedIn) ->
+                if (uri != null && uri in offlineLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT
             else -> likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT
         }
     }
     val toggleLikeOf: (Song) -> Unit = { song ->
-        if (song.localUri != null) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId)
+        // YouTube downloads retain their account identity while signed in.
+        if (song.usesDeviceLikes(signedIn)) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId)
     }
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val playlistsLoading by viewModel.playlistsLoading.collectAsStateWithLifecycle()
@@ -1107,9 +1111,13 @@ private fun BitChordApp(
         showNowPlaying, nowPlayingLyricsOpen,
         syncedLyricsEnabled, lyricsSources, lyricsSourceOrder, prioritizeSyllableSync,
     ) {
-        val lyricsActive = showNowPlaying && nowPlayingLyricsOpen && syncedLyricsEnabled
-        AppSettings.setLyricsPageOpen(lyricsActive)
-        if (!lyricsActive) {
+        // Only run PlaybackService's live lyrics ticker / subtitle updates while
+        // the user actually has the Lyrics panel open on screen.
+        val lyricsPageActive = showNowPlaying && nowPlayingLyricsOpen && syncedLyricsEnabled
+        AppSettings.setLyricsPageOpen(lyricsPageActive)
+        // Check whether lyrics exist while the main player is open so tracks
+        // without lyrics disable the Lyrics toggle at once; cancel when closed.
+        if (!showNowPlaying || !syncedLyricsEnabled) {
             viewModel.stopLyricsActivity()
             return@LaunchedEffect
         }
@@ -5150,7 +5158,7 @@ private fun BitChordApp(
                     onDismiss = { showUpdateDialog = false },
                     onDownload = {
                         if (update.apkUrl != null) {
-                            scope.launch { AppUpdateChecker.downloadApk(context) }
+                            AppUpdateChecker.startDownload(context)
                         } else {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
                             showUpdateDialog = false

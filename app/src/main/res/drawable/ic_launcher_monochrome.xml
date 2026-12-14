@@ -6,11 +6,11 @@
     <!-- Adaptive-icon monochrome layer centered inside the 66dp safe zone -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,27 A27,27 0 1,0 54,81 A27,27 0 1,0 54,27 Z"
+        android:pathData="M54,25.5 A28.5,28.5 0 1,0 54,82.5 A28.5,28.5 0 1,0 54,25.5 Z"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4.0" />
+        android:strokeWidth="4.2" />
     <path
         android:fillColor="#FFFFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M54,34.5 A19.5,19.5 0 1,0 54,73.5 A19.5,19.5 0 1,0 54,34.5 Z M49.0,45.8 C49.0,44.4 50.6,43.5 51.8,44.3 L63.7,52.5 C64.8,53.2 64.8,54.8 63.7,55.5 L51.8,63.7 C50.6,64.5 49.0,63.6 49.0,62.2 Z" />
+        android:pathData="M54,33.5 A20.5,20.5 0 1,0 54,74.5 A20.5,20.5 0 1,0 54,33.5 Z M48.2,46.0 C48.2,44.4 49.9,43.4 51.3,44.3 L63.8,52.4 C65.0,53.2 65.0,54.8 63.8,55.6 L51.3,63.7 C49.9,64.6 48.2,63.6 48.2,62.0 Z" />
 </vector>

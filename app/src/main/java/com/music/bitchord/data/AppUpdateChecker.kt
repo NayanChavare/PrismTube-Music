@@ -18,6 +18,7 @@ import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.DebugLog as Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -91,6 +92,9 @@ object AppUpdateChecker {
     private val _download = MutableStateFlow<DownloadState>(DownloadState.Idle)
     val download = _download.asStateFlow()
 
+    @Volatile
+    private var downloadJob: Job? = null
+
     /** Set from the UI thread when the user cancels; polled between network reads. */
     @Volatile
     private var downloadCancelled = false
@@ -135,6 +139,13 @@ object AppUpdateChecker {
      * out whether a leftover file is still good.
      */
     suspend fun clearCache(context: Context) = withContext(Dispatchers.IO) {
+        // The download outlives the dialog, so this can run in a process that
+        // is still downloading, holds a finished APK for "Install Now", or is
+        // actively committing an install session: leave all three alone.
+        if (downloadJob?.isActive == true ||
+            _download.value is DownloadState.Ready ||
+            _download.value is DownloadState.Installing
+        ) return@withContext
         clearCacheFiles(context)
     }
 
@@ -269,6 +280,21 @@ object AppUpdateChecker {
             } else {
                 DownloadState.Failed(error.message ?: "Download failed")
             }
+        }
+    }
+
+    /**
+     * Launches [downloadApk] on [installerScope] so the transfer survives
+     * closing the dialog, serializing behind any cancelled download still
+     * winding down so two jobs never race on the `.part` file.
+     */
+    fun startDownload(context: Context) {
+        if (downloadJob?.isActive == true) return
+        val appContext = context.applicationContext
+        val previous = downloadJob
+        downloadJob = installerScope.launch {
+            previous?.join()
+            downloadApk(appContext)
         }
     }
 
