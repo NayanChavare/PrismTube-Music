@@ -180,14 +180,20 @@ object LyricsRepository {
         cacheKey: CacheKey,
         shared: SharedLookup,
     ): Result? = coroutineScope {
-        val knownIsrc = isrc?.takeIf { it.isNotBlank() } ?: isrcs[videoId]
+        val persistedIsrc = persistedIsrcFor(videoId, searchTitle, searchArtist)
+        val knownIsrc = isrc?.takeIf { it.isNotBlank() } ?: isrcs[videoId] ?: persistedIsrc
+        val knownUrl = persistedUrlFor(videoId, searchTitle, searchArtist)
         val documents = SharedDocuments(this)
+        val resolvedUrls = ConcurrentHashMap<LyricsSource, String>()
+        val resolvedIsrcs = ConcurrentHashMap<LyricsSource, String>()
         val ordered = orderForLookup(sequence, videoId, searchTitle, searchArtist)
         val trackSticky = trackStickySource(sequence, videoId, searchTitle, searchArtist)
         val hasWordSticky = hasAppleSticky(sequence, videoId, searchTitle, searchArtist)
         val hasFallbackSticky = hasFallbackSticky(sequence, videoId, searchTitle, searchArtist)
 
-        val wordFirstRequiresSearch = ordered.firstOrNull { it.wordSynced } == LyricsSource.LRC_RED && knownIsrc == null
+        val wordFirstRequiresSearch = ordered.firstOrNull { it.wordSynced } == LyricsSource.LRC_RED &&
+            knownIsrc == null &&
+            knownUrl == null
         val canTrySingleWordSticky = hasWordSticky && !wordFirstRequiresSearch
 
         val jobs = HashMap<LyricsSource, Deferred<Result?>>(ordered.size)
@@ -205,8 +211,13 @@ object LyricsRepository {
                                 durationMs,
                                 album,
                                 knownIsrc,
+                                knownUrl,
                                 hit = null,
                                 documents::get,
+                                onResolved = { resolvedIsrc, resolvedUrl ->
+                                    if (!resolvedIsrc.isNullOrBlank()) resolvedIsrcs[source] = resolvedIsrc
+                                    if (!resolvedUrl.isNullOrBlank()) resolvedUrls[source] = resolvedUrl
+                                },
                             )
                         }
                         val found = fetched?.let { result(source, it) }
@@ -263,7 +274,9 @@ object LyricsRepository {
                 // Do not lock in a non-Apple fallback when duration was unknown (`0ms`), since
                 // duration-matched Apple providers (BetterLyrics, lrc.red) will be asked once ready.
                 if (winner.source.wordSynced || durationMs > 0L) {
-                    recordProviderHit(videoId, searchTitle, searchArtist, winner)
+                    val winnerUrl = resolvedUrls[winner.source]
+                    val winnerIsrc = resolvedIsrcs[winner.source] ?: isrcs[videoId]
+                    recordProviderHit(videoId, searchTitle, searchArtist, winner, winnerUrl, winnerIsrc)
                 }
             }
             winner
@@ -275,8 +288,8 @@ object LyricsRepository {
 
     /**
      * Tries Apple / word-synced providers first (sticky 1-request fast path, then remaining
-     * healthy Apple providers concurrently), falling back to standard providers (sticky 1-request
-     * fast path, then remaining fallbacks) only if Apple sources have no match.
+     * healthy Apple providers concurrently within [APPLE_TAIL_TIMEOUT_MS] when fallbacks exist),
+     * falling back to standard providers only if Apple sources have no timely match.
      */
     private suspend fun pickTwoTier(
         ordered: List<LyricsSource>,
@@ -291,7 +304,15 @@ object LyricsRepository {
         var bestLine: Result? = existingFallback?.takeIf { it.lines.any { l -> l.timeMs > 0 } }
         var bestPlain: Result? = existingFallback?.takeIf { bestLine == null }
 
-        suspend fun runGroup(group: List<LyricsSource>, tryFirstAlone: Boolean): Result? {
+        fun noteCandidate(candidate: Result) {
+            if (candidate.lines.any { it.timeMs > 0 }) {
+                if (bestLine == null) bestLine = candidate
+            } else if (bestPlain == null) {
+                bestPlain = candidate
+            }
+        }
+
+        suspend fun runGroup(group: List<LyricsSource>, tryFirstAlone: Boolean, tailTimeoutMs: Long?): Result? {
             if (group.isEmpty()) return null
             var tailStart = 0
             if (tryFirstAlone) {
@@ -310,31 +331,33 @@ object LyricsRepository {
             if (tailStart >= group.size) return null
             val now = System.currentTimeMillis()
             val rest = group.subList(tailStart, group.size)
-            val restHealthy = rest.filter { (sourceCooldownUntilMs[it] ?: 0L) <= now }
-            val restCooled = rest.filter { (sourceCooldownUntilMs[it] ?: 0L) > now }
+            val restHealthy = rest.filterNot { isSourceCooled(it, now) }
+            val restCooled = rest.filter { isSourceCooled(it, now) }
             // Launch healthy sources in this tier concurrently so a miss across 2-3 backup hosts
             // finishes in one RTT instead of sequential timeouts.
             val launched = restHealthy.map { it to startJob(it).also { d -> d.start() } } +
                 restCooled.map { it to startJob(it) }
-            val picked = pick(launched.map { (s, d) -> s to suspend { d.await() } }, prioritizeSyllableSync)
+            val racing = launched.map { (s, d) -> s to suspend { d.await() } }
+            val picked = if (tailTimeoutMs != null) {
+                withTimeoutOrNull(tailTimeoutMs) { pick(racing, prioritizeSyllableSync, ::noteCandidate) }
+            } else {
+                pick(racing, prioritizeSyllableSync, ::noteCandidate)
+            }
             if (picked != null) {
                 if (picked.lines.any { it.isWordSynced }) return picked
-                if (picked.lines.any { it.timeMs > 0 }) {
-                    if (!prioritizeSyllableSync) return picked
-                    if (bestLine == null) bestLine = picked
-                } else if (bestPlain == null) {
-                    bestPlain = picked
-                }
+                noteCandidate(picked)
+                if (!prioritizeSyllableSync && picked.lines.any { it.timeMs > 0 }) return picked
             }
             return null
         }
 
-        runGroup(wordSources, tryFirstAlone = hasWordSticky)?.let { return it }
+        val appleTailLimit = APPLE_TAIL_TIMEOUT_MS.takeIf { fallbackSources.isNotEmpty() }
+        runGroup(wordSources, tryFirstAlone = hasWordSticky, tailTimeoutMs = appleTailLimit)?.let { return it }
         // Even if a wordSynced provider returned line-synced only (e.g. Apple Line TTML), prefer
         // it ahead of non-wordSynced fallbacks when syllable sync wasn't explicitly prioritized.
         if (!prioritizeSyllableSync && bestLine != null) return bestLine
 
-        runGroup(fallbackSources, tryFirstAlone = hasFallbackSticky)?.let { return it }
+        runGroup(fallbackSources, tryFirstAlone = hasFallbackSticky, tailTimeoutMs = null)?.let { return it }
         return bestLine ?: bestPlain
     }
 
@@ -418,7 +441,7 @@ object LyricsRepository {
         }
     }
 
-    private const val RESULT_CACHE_SIZE = 32
+    private const val RESULT_CACHE_SIZE = 64
 
     private val resultCache: MutableMap<CacheKey, CachedLookup> = Collections.synchronizedMap(
         object : LinkedHashMap<CacheKey, CachedLookup>(RESULT_CACHE_SIZE, 0.75f, true) {
@@ -486,6 +509,7 @@ object LyricsRepository {
     internal suspend fun pick(
         racing: List<Pair<LyricsSource, suspend () -> Result?>>,
         prioritizeSyllableSync: Boolean,
+        onCandidate: ((Result) -> Unit)? = null,
     ): Result? {
         var lineSynced: Result? = null
         var plain: Result? = null
@@ -496,9 +520,11 @@ object LyricsRepository {
             val found = runCatching { await() }.getOrNull() ?: continue
             if (found.lines.any { it.isWordSynced }) return found
             if (found.lines.any { it.timeMs > 0 }) {
+                onCandidate?.invoke(found)
                 if (!prioritizeSyllableSync) return found
                 if (lineSynced == null) lineSynced = found
             } else if (plain == null) {
+                onCandidate?.invoke(found)
                 plain = found
             }
         }
@@ -513,19 +539,31 @@ object LyricsRepository {
         durationMs: Long,
         album: String?,
         isrc: String?,
+        knownUrl: String?,
         /** What [identify] already found, where it ran; saves a second search. */
         hit: BiniLyrics.Hit?,
         /** Fetches a document once per lookup, however many sources want it. */
         get: suspend (String) -> String?,
+        onResolved: ((isrc: String?, url: String?) -> Unit)? = null,
     ): List<LyricLine>? {
         val found = when (source) {
-            LyricsSource.LRC_RED -> LrcRed.lyrics(title, artist, durationMs, isrc, get)
+            LyricsSource.LRC_RED -> LrcRed.lyrics(
+                title, artist, durationMs, isrc, get,
+                knownUrl = knownUrl?.takeIf { it.startsWith("https://lrc.red/", ignoreCase = true) },
+                onResolved = { resolvedIsrc, url -> onResolved?.invoke(resolvedIsrc, url) },
+            )
             LyricsSource.BETTER_LYRICS -> BetterLyrics.lyrics(title, artist, durationMs, album)
             LyricsSource.BETTER_LYRICS_PORTATO -> BetterLyrics.portato(title, artist, durationMs, album)
             LyricsSource.BINI_LYRICS ->
                 (hit?.let { BiniLyrics.lyricsFor(it, get) }
-                    ?: BiniLyrics.lyrics(title, artist, durationMs, album, isrc, get))
-                    ?.also { remember(videoId, it.isrc) }
+                    ?: BiniLyrics.lyrics(
+                        title, artist, durationMs, album, isrc, get,
+                        knownUrl = knownUrl,
+                    ))
+                    ?.also {
+                        remember(videoId, it.isrc)
+                        onResolved?.invoke(it.isrc, it.url)
+                    }
                     ?.lines
             LyricsSource.UNISON -> Unison.lyrics(title, artist, durationMs, album)
             LyricsSource.SIMP_MUSIC -> SimpMusicLyrics.lyrics(videoId, durationMs)
@@ -560,10 +598,11 @@ object LyricsRepository {
      */
     private const val IDENTIFY_TIMEOUT_MS = 2_500L
     private const val PROVIDER_TIMEOUT_MS = 8_500L
+    private const val APPLE_TAIL_TIMEOUT_MS = 3_500L
     private const val FAILURE_COOLDOWN_MS = 60_000L
     private const val MAX_ARTIST_SOURCES = 80
-    private const val MAX_TRACK_SOURCES = 160
-    private const val MAX_PERSISTED_LYRICS = 48
+    private const val MAX_TRACK_SOURCES = 240
+    private const val MAX_PERSISTED_LYRICS = 120
     private const val CACHE_VERSION = 4
 
     private val cacheLock = Any()
@@ -577,8 +616,26 @@ object LyricsRepository {
     private val artistAppleSources = lruMap<String, LyricsSource>(MAX_ARTIST_SOURCES)
     private val artistFallbackSources = lruMap<String, LyricsSource>(MAX_ARTIST_SOURCES)
     private val trackSources = lruMap<String, LyricsSource>(MAX_TRACK_SOURCES)
+    private val trackUrls = lruMap<String, String>(MAX_TRACK_SOURCES)
+    private val trackIsrcs = lruMap<String, String>(MAX_TRACK_SOURCES)
     private val persistedLyrics = lruMap<String, StoredSongLyrics>(MAX_PERSISTED_LYRICS)
     private val sourceCooldownUntilMs = ConcurrentHashMap<LyricsSource, Long>()
+
+    private fun hostFor(source: LyricsSource): String? = when (source) {
+        LyricsSource.LRC_RED -> "lrc.red"
+        LyricsSource.BINI_LYRICS -> "lyrics-api.binimum.org"
+        LyricsSource.BETTER_LYRICS, LyricsSource.BETTER_LYRICS_PORTATO -> "lyrics-api.boidu.dev"
+        LyricsSource.SIMP_MUSIC -> "api-lyrics.simpmusic.org"
+        LyricsSource.UNISON -> "unison.boidu.dev"
+        LyricsSource.LRCLIB -> "lrclib.net"
+        else -> null
+    }
+
+    private fun isSourceCooled(source: LyricsSource, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if ((sourceCooldownUntilMs[source] ?: 0L) > nowMs) return true
+        val host = hostFor(source) ?: return false
+        return isLyricsHostBlocked(host)
+    }
 
     /** Invoked after a provider or lyrics cache change so callers can persist & sync it. */
     @Volatile
@@ -592,6 +649,8 @@ object LyricsRepository {
         val preferredFallback: String? = null,
         val fallbackArtists: Map<String, String> = emptyMap(),
         val tracks: Map<String, String> = emptyMap(),
+        val trackUrls: Map<String, String> = emptyMap(),
+        val trackIsrcs: Map<String, String> = emptyMap(),
     )
 
     @Serializable
@@ -643,6 +702,8 @@ object LyricsRepository {
                 preferredFallback = preferredFallbackSource?.name,
                 fallbackArtists = artistFallbackSources.mapValues { it.value.name },
                 tracks = trackSources.mapValues { it.value.name },
+                trackUrls = trackUrls.toMap(),
+                trackIsrcs = trackIsrcs.toMap(),
             ),
         )
     }
@@ -661,6 +722,8 @@ object LyricsRepository {
                         artistAppleSources.clear()
                         artistFallbackSources.clear()
                         trackSources.clear()
+                        trackUrls.clear()
+                        trackIsrcs.clear()
                         // Drop legacy v1 caches where non-Apple fallbacks shadowed Apple providers.
                         if (payload.version >= CACHE_VERSION) {
                             preferredAppleSource = payload.preferredApple
@@ -678,6 +741,12 @@ object LyricsRepository {
                             payload.tracks.forEach { (k, v) ->
                                 LyricsSource.entries.firstOrNull { it.name == v && !it.hidden }
                                     ?.let { trackSources[k] = it }
+                            }
+                            payload.trackUrls.forEach { (k, v) ->
+                                if (k.isNotBlank() && v.isNotBlank()) trackUrls[k] = v
+                            }
+                            payload.trackIsrcs.forEach { (k, v) ->
+                                if (k.isNotBlank() && v.isNotBlank()) trackIsrcs[k] = v
                             }
                         }
                     }
@@ -707,10 +776,13 @@ object LyricsRepository {
             artistAppleSources.clear()
             artistFallbackSources.clear()
             trackSources.clear()
+            trackUrls.clear()
+            trackIsrcs.clear()
             persistedLyrics.clear()
         }
         resultCache.clear()
         sourceCooldownUntilMs.clear()
+        clearBlockedLyricsHosts()
     }
 
     internal fun trackStickySource(
@@ -794,8 +866,8 @@ object LyricsRepository {
             if (activeAppleSticky != null) add(activeAppleSticky)
             defaultWordBase.forEach { if (it != activeAppleSticky) add(it) }
         }
-        val healthyWord = orderedWord.filter { (sourceCooldownUntilMs[it] ?: 0L) <= now }
-        val cooledWord = orderedWord.filter { (sourceCooldownUntilMs[it] ?: 0L) > now }
+        val healthyWord = orderedWord.filterNot { isSourceCooled(it, now) }
+        val cooledWord = orderedWord.filter { isSourceCooled(it, now) }
 
         val rawFallback = sequence.filterNot { it.wordSynced }
         val activeFallbackSticky = fallbackSticky?.takeIf { it in rawFallback }
@@ -803,10 +875,24 @@ object LyricsRepository {
             if (activeFallbackSticky != null) add(activeFallbackSticky)
             rawFallback.forEach { if (it != activeFallbackSticky) add(it) }
         }
-        val healthyFallback = orderedFallback.filter { (sourceCooldownUntilMs[it] ?: 0L) <= now }
-        val cooledFallback = orderedFallback.filter { (sourceCooldownUntilMs[it] ?: 0L) > now }
+        val healthyFallback = orderedFallback.filterNot { isSourceCooled(it, now) }
+        val cooledFallback = orderedFallback.filter { isSourceCooled(it, now) }
 
         return healthyWord + cooledWord + healthyFallback + cooledFallback
+    }
+
+    internal fun persistedUrlFor(videoId: String, title: String, artist: String): String? {
+        val tKey = normalizedTrackKey(title, artist)
+        return synchronized(cacheLock) {
+            videoId.takeIf { it.isNotBlank() }?.let { trackUrls[it] } ?: trackUrls[tKey]
+        }
+    }
+
+    internal fun persistedIsrcFor(videoId: String, title: String, artist: String): String? {
+        val tKey = normalizedTrackKey(title, artist)
+        return synchronized(cacheLock) {
+            videoId.takeIf { it.isNotBlank() }?.let { trackIsrcs[it] } ?: trackIsrcs[tKey]
+        }
     }
 
     private fun persistedLyricsFor(
@@ -830,7 +916,14 @@ object LyricsRepository {
         return Result(source, lines)
     }
 
-    private fun recordProviderHit(videoId: String, title: String, artist: String, winner: Result) {
+    private fun recordProviderHit(
+        videoId: String,
+        title: String,
+        artist: String,
+        winner: Result,
+        resolvedUrl: String? = null,
+        resolvedIsrc: String? = null,
+    ) {
         val tKey = normalizedTrackKey(title, artist)
         val aKey = normalizedArtistKey(artist)
         val hasWordTiming = winner.lines.any { it.isWordSynced }
@@ -851,10 +944,14 @@ object LyricsRepository {
             }
             if (videoId.isNotBlank()) {
                 trackSources[videoId] = winner.source
+                if (!resolvedUrl.isNullOrBlank()) trackUrls[videoId] = resolvedUrl
+                if (!resolvedIsrc.isNullOrBlank()) trackIsrcs[videoId] = resolvedIsrc
                 persistedLyrics[videoId] = stored
             }
             if (tKey.isNotBlank()) {
                 trackSources[tKey] = winner.source
+                if (!resolvedUrl.isNullOrBlank()) trackUrls[tKey] = resolvedUrl
+                if (!resolvedIsrc.isNullOrBlank()) trackIsrcs[tKey] = resolvedIsrc
                 persistedLyrics[tKey] = stored.copy(key = tKey)
             }
         }

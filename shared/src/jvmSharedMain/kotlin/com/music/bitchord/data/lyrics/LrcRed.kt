@@ -55,16 +55,32 @@ object LrcRed {
         durationMs: Long,
         isrc: String? = null,
         get: suspend (String) -> String? = { lyricsGet(it) },
+        knownUrl: String? = null,
+        onResolved: ((isrc: String?, url: String) -> Unit)? = null,
     ): List<LyricLine>? = withContext(Dispatchers.IO) {
+        if (!knownUrl.isNullOrBlank()) {
+            document(knownUrl, get)?.let {
+                onResolved?.invoke(isrc?.trim()?.uppercase(Locale.ROOT)?.takeIf { ISRC.matches(it) }, knownUrl)
+                return@withContext it
+            }
+        }
+
         val known = isrc?.let(::documentUrl)
-        if (known != null) document(known, get)?.let { return@withContext it }
+        if (known != null && known != knownUrl) {
+            document(known, get)?.let {
+                onResolved?.invoke(isrc.trim().uppercase(Locale.ROOT), known)
+                return@withContext it
+            }
+        }
 
         // A known recording lrc.red doesn't have — a local file's tag naming a
         // release it never indexed — still gets a search: the same song is
         // often catalogued under a sibling release's code.
         val hit = search(title, artist, durationMs) ?: return@withContext null
-        val found = hit.isrc?.let(::documentUrl)?.takeIf { it != known } ?: return@withContext null
-        document(found, get)
+        val found = hit.isrc?.let(::documentUrl)?.takeIf { it != known && it != knownUrl } ?: return@withContext null
+        document(found, get)?.also {
+            onResolved?.invoke(hit.isrc.trim().uppercase(Locale.ROOT), found)
+        }
     }
 
     private suspend fun document(url: String, get: suspend (String) -> String?): List<LyricLine>? =

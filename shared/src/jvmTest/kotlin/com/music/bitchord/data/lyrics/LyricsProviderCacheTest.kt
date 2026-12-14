@@ -193,4 +193,46 @@ class LyricsProviderCacheTest {
         )
         assertEquals(LyricsSource.BETTER_LYRICS_PORTATO, artistOrdered.first())
     }
+
+    @Test
+    fun `cached track url and isrc survive provider cache round-trip`() {
+        val providerJson = """
+            {
+              "version": 4,
+              "preferredApple": "LRC_RED",
+              "tracks": { "vidUrl": "LRC_RED" },
+              "trackUrls": { "vidUrl": "https://lrc.red/s/USUM72600001.ttml" },
+              "trackIsrcs": { "vidUrl": "USUM72600001" }
+            }
+        """.trimIndent()
+        LyricsRepository.importProviderCache(providerJson = providerJson, lyricsCacheJson = null)
+        val exported = LyricsRepository.exportProviderCacheJson()
+        LyricsRepository.clearSyncedCache()
+        LyricsRepository.importProviderCache(providerJson = exported, lyricsCacheJson = null)
+
+        assertEquals(
+            "https://lrc.red/s/USUM72600001.ttml",
+            LyricsRepository.persistedUrlFor("vidUrl", "Track", "Artist"),
+        )
+        assertEquals(
+            "USUM72600001",
+            LyricsRepository.persistedIsrcFor("vidUrl", "Track", "Artist"),
+        )
+    }
+
+    @Test
+    fun `pick notifies candidate callback for line-synced hits even when word-synced search continues`() = runBlocking {
+        val seen = mutableListOf<LyricsRepository.Result>()
+        val result = LyricsRepository.pick(
+            racing = listOf(
+                LyricsSource.UNISON to suspend { LyricsRepository.Result(LyricsSource.UNISON, listOf(LyricLine(500L, "line"))) },
+                LyricsSource.LRC_RED to suspend { null },
+            ),
+            prioritizeSyllableSync = true,
+            onCandidate = { seen += it },
+        )
+        assertNotNull(result)
+        assertEquals(1, seen.size)
+        assertEquals(LyricsSource.UNISON, seen.single().source)
+    }
 }

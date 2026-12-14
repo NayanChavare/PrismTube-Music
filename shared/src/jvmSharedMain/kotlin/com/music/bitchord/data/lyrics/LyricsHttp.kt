@@ -18,11 +18,18 @@ import java.util.concurrent.TimeUnit
 private const val LYRICS_TIMEOUT_SECONDS = 8L
 private const val HOST_COOLDOWN_MS = 60_000L
 
-internal const val LYRICS_AGENT = "BitChord (https://github.com/bitchord)"
+internal const val LYRICS_AGENT = "PrismTube-Music/3.6 (https://github.com/NayanChavare/PrismTube-Music)"
 
 val lyricsJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
 private val blockedHostUntilMs = ConcurrentHashMap<String, Long>()
+
+internal fun isLyricsHostBlocked(host: String): Boolean =
+    (blockedHostUntilMs[host] ?: 0L) > System.currentTimeMillis()
+
+internal fun clearBlockedLyricsHosts() {
+    blockedHostUntilMs.clear()
+}
 
 private val client by lazy {
     // Derived from the shared client, so the connection pool and DNS stay

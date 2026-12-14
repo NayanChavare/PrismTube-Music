@@ -36,8 +36,8 @@ object BiniLyrics {
 
     private const val BASE = "https://lyrics-api.binimum.org/"
 
-    /** Lyrics, and the ISRC of the recording they were matched to. */
-    data class Match(val isrc: String?, val lines: List<LyricLine>)
+    /** Lyrics, the ISRC of the recording they were matched to, and the fetched document URL. */
+    data class Match(val isrc: String?, val lines: List<LyricLine>, val url: String? = null)
 
     /**
      * Which recording this is, without fetching its words.
@@ -104,7 +104,7 @@ object BiniLyrics {
         val document = hit.lyricsUrl?.takeIf { it.isNotBlank() } ?: return@withContext null
         val ttml = get(document) ?: return@withContext null
         val lines = TtmlLyrics.parse(ttml).takeIf { it.isNotEmpty() } ?: return@withContext null
-        Match(hit.isrc?.takeIf { it.isNotBlank() }, lines)
+        Match(hit.isrc?.takeIf { it.isNotBlank() }, lines, document)
     }
 
     suspend fun lyrics(
@@ -114,7 +114,15 @@ object BiniLyrics {
         album: String? = null,
         isrc: String? = null,
         get: suspend (String) -> String? = { lyricsGet(it) },
-    ): Match? = identify(title, artist, durationMs, album, isrc)?.let { lyricsFor(it, get) }
+        knownUrl: String? = null,
+    ): Match? = withContext(Dispatchers.IO) {
+        if (!knownUrl.isNullOrBlank()) {
+            val ttml = get(knownUrl)
+            val lines = ttml?.let(TtmlLyrics::parse)?.takeIf { it.isNotEmpty() }
+            if (lines != null) return@withContext Match(isrc?.takeIf { it.isNotBlank() }, lines, knownUrl)
+        }
+        identify(title, artist, durationMs, album, isrc)?.let { lyricsFor(it, get) }
+    }
 
     @Serializable
     data class Response(

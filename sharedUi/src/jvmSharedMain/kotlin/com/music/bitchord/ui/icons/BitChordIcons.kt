@@ -312,30 +312,57 @@ object BitChordIcons {
             defaultWidth = 24.dp, defaultHeight = 24.dp,
             viewportWidth = 24f, viewportHeight = 24f,
         ).apply {
-            path(
-                stroke = stroke,
-                strokeLineWidth = STROKE,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(8.6f, 7.6f)
-                lineTo(15.4f, 7.6f)
-                arcToRelative(4.4f, 4.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 0f, 8.8f)
-                lineTo(8.6f, 16.4f)
-                arcToRelative(4.4f, 4.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 0f, -8.8f)
-                close()
-                // Direction of travel: right along the top, left along the bottom.
-                moveTo(13.5f, 5.7f); lineTo(15.4f, 7.6f); lineTo(13.5f, 9.5f)
-                moveTo(10.5f, 14.5f); lineTo(8.6f, 16.4f); lineTo(10.5f, 18.3f)
-            }
-            if (withOne) {
+            if (!withOne) {
                 path(
                     stroke = stroke,
-                    strokeLineWidth = 1.6f,
+                    strokeLineWidth = STROKE,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,
                 ) {
-                    moveTo(10.8f, 11.0f); lineTo(12.3f, 9.7f); lineTo(12.3f, 14.3f)
+                    moveTo(8.6f, 7.6f)
+                    lineTo(15.4f, 7.6f)
+                    arcToRelative(4.4f, 4.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 0f, 8.8f)
+                    lineTo(8.6f, 16.4f)
+                    arcToRelative(4.4f, 4.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 0f, -8.8f)
+                    close()
+                    // Direction of travel: right along the top, left along the bottom.
+                    moveTo(13.5f, 5.7f); lineTo(15.4f, 7.6f); lineTo(13.5f, 9.5f)
+                    moveTo(10.5f, 14.5f); lineTo(8.6f, 16.4f); lineTo(10.5f, 18.3f)
+                }
+            } else {
+                // Open the top-right shoulder so the "1" sits in full daylight
+                // rather than being squeezed inside the narrow loop interior.
+                path(
+                    stroke = stroke,
+                    strokeLineWidth = STROKE,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round,
+                ) {
+                    // Left semicircle up to top arrow
+                    moveTo(8.0f, 17.0f)
+                    arcToRelative(4.6f, 4.6f, 0f, isMoreThanHalf = false, isPositiveArc = true, 0f, -9.2f)
+                    lineTo(13.6f, 7.8f)
+                    moveTo(11.8f, 5.9f); lineTo(13.6f, 7.8f); lineTo(11.8f, 9.7f)
+                    // Lower-right arc down to bottom arrow
+                    moveTo(19.375f, 13.821f)
+                    arcToRelative(4.6f, 4.6f, 0f, isMoreThanHalf = false, isPositiveArc = true, -4.375f, 3.179f)
+                    lineTo(8.0f, 17.0f)
+                    moveTo(9.9f, 15.1f); lineTo(8.0f, 17.0f); lineTo(9.9f, 18.9f)
+                }
+                path(
+                    stroke = stroke,
+                    strokeLineWidth = 2.0f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round,
+                ) {
+                    moveTo(16.8f, 6.1f); lineTo(18.6f, 4.7f); lineTo(18.6f, 10.3f)
+                }
+                path(
+                    stroke = stroke,
+                    strokeLineWidth = 1.85f,
+                    strokeLineCap = StrokeCap.Round,
+                ) {
+                    moveTo(17.1f, 10.3f); lineTo(20.1f, 10.3f)
                 }
             }
         }.build()
