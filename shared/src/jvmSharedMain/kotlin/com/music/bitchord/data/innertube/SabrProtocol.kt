@@ -494,10 +494,10 @@ object SabrProtocol {
             }.toByteArray()
 
             val abrState = ProtoWriter().apply {
-                writeInt64(14, playerTimeMs)
                 writeInt64(16, 8_000_000L)
                 writeInt32(23, 1) // visibility = visible
-                writeFloat(24, 1.0f)
+                writeInt64(28, playerTimeMs)
+                writeFloat(35, 1.0f)
                 writeInt32(40, if (isAudio) 1 else 2) // audio-only vs video-only
             }.toByteArray()
 

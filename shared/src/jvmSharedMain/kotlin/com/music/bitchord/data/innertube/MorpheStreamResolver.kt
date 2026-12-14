@@ -254,12 +254,8 @@ object MorpheStreamResolver {
         poTokenGenerator = poTokens
         MorpheJavaScript.init(filesDir, jsSolver)
         loadVisitorCache()
-        scope.launch {
-            delay(1_500L)
-            // Warm disk player JS only; visitor IDs are fetched lazily on first actual stream resolve
-            // and refreshed opportunistically from /player responses so launch makes zero unprompted /guide calls.
-            runCatching { MorpheJavaScript.ensurePlayerJs() }
-        }
+        // Player JS and visitor IDs are loaded lazily on first actual stream resolve
+        // so app startup makes zero unprompted network/JS/IO calls.
     }
 
     fun preferredAudioTrack(videoId: String): String? = preferredAudioTracks[videoId]
@@ -1156,7 +1152,7 @@ object MorpheStreamResolver {
         val pageId = if (signedIn) Innertube.currentPageId() else null
         val dataSyncId = if (signedIn) Innertube.currentDataSyncId() else null
         val sessionTag = if (signedIn) accountScopeTag(sapisid, authUser, pageId) else null
-        val maxAttempts = if (clientType.clientName == "VISIONOS") 2 else 1
+        val maxAttempts = if (clientType.clientName == "VISIONOS") 3 else 1
         var refreshVisitor = false
 
         for (attempt in 0 until maxAttempts) {
@@ -1302,7 +1298,9 @@ object MorpheStreamResolver {
                         reason.contains("private", ignoreCase = true) ||
                             reason.contains("not available", ignoreCase = true) ||
                             reason.contains("unavailable", ignoreCase = true) ||
-                            reason.contains("removed", ignoreCase = true)
+                            reason.contains("removed", ignoreCase = true) ||
+                            ((!signedIn || clientType.canLogin) &&
+                                reason.contains("members", ignoreCase = true))
                         ) -> reason
                     status.equals("LOGIN_REQUIRED", ignoreCase = true) && reason.contains("private", ignoreCase = true) -> reason
                     else -> null
@@ -1338,7 +1336,8 @@ object MorpheStreamResolver {
             val hlsUrl = (streamingData["hlsManifestUrl"] as? JsonPrimitive)?.contentOrNull
             val dashUrl = (streamingData["dashManifestUrl"] as? JsonPrimitive)?.contentOrNull
             val isLiveBroadcast = (videoDetails?.get("isLive") as? JsonPrimitive)?.booleanOrNull == true ||
-                ((videoDetails?.get("isLiveContent") as? JsonPrimitive)?.booleanOrNull == true && (!hlsUrl.isNullOrBlank() || !dashUrl.isNullOrBlank()))
+                rawAbrUrl?.contains("yt_live_broadcast") == true ||
+                rawAbrUrl?.contains("yt_premiere_broadcast") == true
             val ucfgB64 = ((playerNode["playerConfig"] as? JsonObject)
                 ?.get("mediaCommonConfig") as? JsonObject)
                 ?.get("mediaUstreamerRequestConfig")?.let { it as? JsonObject }
@@ -1434,6 +1433,10 @@ object MorpheStreamResolver {
             }
 
             val poBytes = streamPot?.let(::decodeBase64Flex)
+            val hasVodFormats = parsed.any { !StreamResolver.isLiveUrl(it.url) }
+            val streamIsLive = isLiveBroadcast ||
+                parsed.any { StreamResolver.isLiveUrl(it.url) } ||
+                (!hasVodFormats && (!hlsUrl.isNullOrBlank() || !dashUrl.isNullOrBlank()))
             return ClientFetchResult(
                 clientType = clientType,
                 visitorData = responseVisitor ?: visitorId,
@@ -1443,7 +1446,7 @@ object MorpheStreamResolver {
                 hlsManifestUrl = hlsUrl,
                 dashManifestUrl = dashUrl,
                 formats = parsed,
-                isLive = isLiveBroadcast || !hlsUrl.isNullOrBlank() || !dashUrl.isNullOrBlank() || parsed.any { StreamResolver.isLiveUrl(it.url) },
+                isLive = streamIsLive,
                 streamingPoToken = streamPot,
                 requiresJsUrlSolve = needsJsUrlSolve,
             )

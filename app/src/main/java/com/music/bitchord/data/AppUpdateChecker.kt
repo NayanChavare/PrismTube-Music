@@ -9,6 +9,8 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.core.content.IntentCompat
 import androidx.core.content.pm.PackageInfoCompat
@@ -92,6 +94,14 @@ object AppUpdateChecker {
     /** Set from the UI thread when the user cancels; polled between network reads. */
     @Volatile
     private var downloadCancelled = false
+
+    @Volatile
+    private var activeInstallSessionId: Int? = null
+
+    @Volatile
+    private var sessionCallbackRegistered = false
+
+    private val sessionLock = Any()
 
     suspend fun check() = withContext(Dispatchers.IO) {
         runCatching {
@@ -314,10 +324,12 @@ object AppUpdateChecker {
                 }
 
                 val installer = appContext.packageManager.packageInstaller
+                ensureSessionCallback(appContext, installer)
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                     setAppPackageName(appContext.packageName)
                 }
                 val sessionId = installer.createSession(params)
+                activeInstallSessionId = sessionId
                 session = installer.openSession(sessionId)
                 file.inputStream().use { input ->
                     session.openWrite("update.apk", 0L, file.length()).use { output ->
@@ -343,6 +355,7 @@ object AppUpdateChecker {
                 clearCacheFiles(appContext)
             } catch (error: Throwable) {
                 Log.w("BitChord", "Failed to stage update APK: ${error.message}")
+                activeInstallSessionId = null
                 if (!committed) runCatching { session?.abandon() }
                 clearCacheFiles(appContext)
                 _download.value = DownloadState.Failed(error.message ?: "Couldn’t start installer")
@@ -352,20 +365,65 @@ object AppUpdateChecker {
         }
     }
 
-    internal fun onUserPromptDispatched(context: Context) {
-        clearCacheFiles(context)
-        if (_download.value is DownloadState.Installing) {
+    private fun ensureSessionCallback(appContext: Context, installer: PackageInstaller) {
+        synchronized(sessionLock) {
+            if (sessionCallbackRegistered) return
+            sessionCallbackRegistered = true
+            val handler = Handler(Looper.getMainLooper())
+            installer.registerSessionCallback(
+                object : PackageInstaller.SessionCallback() {
+                    override fun onCreated(sessionId: Int) = Unit
+                    override fun onBadgingChanged(sessionId: Int) = Unit
+                    override fun onActiveChanged(sessionId: Int, active: Boolean) = Unit
+                    override fun onProgressChanged(sessionId: Int, progress: Float) = Unit
+                    override fun onFinished(sessionId: Int, success: Boolean) {
+                        if (sessionId != activeInstallSessionId) return
+                        activeInstallSessionId = null
+                        if (success) {
+                            onInstallSucceeded(appContext)
+                        } else if (_download.value is DownloadState.Installing) {
+                            onInstallAborted(appContext)
+                        }
+                    }
+                },
+                handler,
+            )
+        }
+    }
+
+    /**
+     * Reconciles [DownloadState.Installing] when returning to the app: if Android's
+     * [PackageInstaller] session is still open/installing, keeps showing Installing; if
+     * the system prompt vanished silently without an abort broadcast, returns to Idle.
+     */
+    fun refreshInstallState(context: Context) {
+        if (_download.value !is DownloadState.Installing) return
+        val sessionId = activeInstallSessionId ?: return
+        val appContext = context.applicationContext
+        val sessionAlive = runCatching {
+            appContext.packageManager.packageInstaller.getSessionInfo(sessionId) != null
+        }.getOrDefault(false)
+        if (!sessionAlive && _download.value is DownloadState.Installing) {
+            activeInstallSessionId = null
             _download.value = DownloadState.Idle
         }
     }
 
+    internal fun onUserPromptDispatched(context: Context) {
+        // System PackageInstaller holds its own staged copy once committed, so remove
+        // our cache file now, but keep DownloadState.Installing while installation runs.
+        clearCacheFiles(context)
+    }
+
     internal fun onInstallSucceeded(context: Context) {
+        activeInstallSessionId = null
         clearCacheFiles(context)
         _download.value = DownloadState.Idle
         _available.value = null
     }
 
     internal fun onInstallAborted(context: Context) {
+        activeInstallSessionId = null
         clearCacheFiles(context)
         if (_download.value !is DownloadState.Failed) {
             _download.value = DownloadState.Idle
@@ -373,6 +431,7 @@ object AppUpdateChecker {
     }
 
     internal fun onInstallFailed(context: Context, message: String) {
+        activeInstallSessionId = null
         clearCacheFiles(context)
         _download.value = DownloadState.Failed(message)
     }

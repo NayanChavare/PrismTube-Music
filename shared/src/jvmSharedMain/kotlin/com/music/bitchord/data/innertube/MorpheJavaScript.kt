@@ -63,6 +63,9 @@ object MorpheJavaScript {
     @Volatile
     private var lastFetchedAtMs: Long = 0L
 
+    @Volatile
+    private var cachedSts: Pair<Int, Long>? = null
+
     private val loadMutex = Mutex()
     private val nCache = ConcurrentHashMap<String, String>()
     private val sCache = ConcurrentHashMap<String, String>()
@@ -73,7 +76,19 @@ object MorpheJavaScript {
         solver = challengeSolver
     }
 
-    suspend fun getSignatureTimestamp(): Int? = ensurePlayerJs()?.signatureTimestamp
+    suspend fun getSignatureTimestamp(): Int? {
+        val now = MonotonicClock.nowMs()
+        cachedBundle?.takeIf { now - lastFetchedAtMs < CACHE_TTL_MS }?.signatureTimestamp?.let { return it }
+        cachedSts?.takeIf { now - it.second < CACHE_TTL_MS }?.first?.let { return it }
+        readCachedStsFromDisk(now)?.let { sts ->
+            cachedSts = sts to now
+            return sts
+        }
+        return ensurePlayerJs()?.signatureTimestamp?.also { sts ->
+            cachedSts = sts to MonotonicClock.nowMs()
+            writeCachedStsToDisk(sts)
+        }
+    }
 
     suspend fun ensurePlayerJs(): PlayerJsBundle? {
         val now = MonotonicClock.nowMs()
@@ -253,7 +268,29 @@ object MorpheJavaScript {
             }
         }
         TrackLog.d(TAG, "loaded player JS $targetHash (sts=$sts, len=${code.length})")
+        sts?.let {
+            cachedSts = it to MonotonicClock.nowMs()
+            writeCachedStsToDisk(it)
+        }
         return PlayerJsBundle(targetHash, code, sts)
+    }
+
+    private fun readCachedStsFromDisk(nowMs: Long): Int? {
+        val file = cacheDir?.let { File(it, "player_sts.txt") } ?: return null
+        if (!file.isFile) return null
+        val parts = runCatching { file.readText().trim().split(':') }.getOrNull() ?: return null
+        val sts = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val savedWallMs = parts.getOrNull(1)?.toLongOrNull() ?: return null
+        if (System.currentTimeMillis() - savedWallMs !in 0L..CACHE_TTL_MS) return null
+        cachedSts = sts to nowMs
+        return sts
+    }
+
+    private fun writeCachedStsToDisk(sts: Int) {
+        val dir = cacheDir ?: return
+        runCatching {
+            File(dir, "player_sts.txt").writeText("$sts:${System.currentTimeMillis()}")
+        }
     }
 
     private fun httpGetText(url: String): String? = runCatching {

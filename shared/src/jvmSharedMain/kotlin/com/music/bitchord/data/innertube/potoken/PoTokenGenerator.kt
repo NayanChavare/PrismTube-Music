@@ -2,7 +2,13 @@ package com.music.bitchord.data.innertube.potoken
 
 import com.music.bitchord.data.TrackLog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
@@ -50,6 +56,16 @@ class PoTokenGenerator(
     private val webPoTokenGenLock = Mutex()
     private val streamingPotBySession = HashMap<String, String>()
     private var webPoTokenGenerator: PoTokenMinter? = null
+    private val idleScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private var idleCloseJob: Job? = null
+
+    private fun scheduleIdleClose() {
+        idleCloseJob?.cancel()
+        idleCloseJob = idleScope.launch {
+            delay(IDLE_CLOSE_MS)
+            clearGenerator()
+        }
+    }
 
     suspend fun getWebClientPoToken(videoId: String, sessionId: String): PoTokenResult? {
         val supported = available()
@@ -79,6 +95,8 @@ class PoTokenGenerator(
     }
 
     suspend fun close() {
+        idleCloseJob?.cancel()
+        idleCloseJob = null
         clearGenerator()
     }
 
@@ -96,6 +114,7 @@ class PoTokenGenerator(
 
     private companion object {
         const val POTOKEN_TIMEOUT_MS = 8_000L
+        const val IDLE_CLOSE_MS = 180_000L
     }
 
     private suspend fun getWebClientPoToken(videoId: String, sessionId: String, forceRecreate: Boolean): PoTokenResult {
@@ -139,6 +158,7 @@ class PoTokenGenerator(
             }
         }
         TrackLog.d(TAG, "PO token generated successfully")
+        scheduleIdleClose()
         return PoTokenResult(
             playerRequestPoToken = streamingPot,
             streamingDataPoToken = playerPot,

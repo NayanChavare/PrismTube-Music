@@ -7,9 +7,14 @@ import androidx.javascriptengine.JavaScriptIsolate
 import androidx.javascriptengine.JavaScriptSandbox
 import com.dokar.quickjs.QuickJs
 import com.music.bitchord.data.TrackLog
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -42,8 +47,31 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
     private var quickJs: QuickJs? = null
     private var quickLibsLoaded = false
     private var quickLoadedHash: String? = null
+    private val idleScope = CoroutineScope(jsDispatcher + SupervisorJob())
+    private var idleCloseJob: Job? = null
     @Volatile
     private var v8UnsupportedPlayerHash: String? = null
+
+    private fun scheduleIdleClose() {
+        idleCloseJob?.cancel()
+        idleCloseJob = idleScope.launch {
+            delay(IDLE_CLOSE_MS)
+            closeIdleRuntimes()
+        }
+    }
+
+    private fun closeIdleRuntimes() {
+        runCatching { v8Isolate?.close() }
+        v8Isolate = null
+        libsLoaded = false
+        loadedPlayerHash = null
+        runCatching { v8Sandbox?.close() }
+        v8Sandbox = null
+        runCatching { quickJs?.close() }
+        quickJs = null
+        quickLibsLoaded = false
+        quickLoadedHash = null
+    }
 
     private fun readAsset(name: String): String =
         app.assets.open("nsigsolver/$name").bufferedReader().use { it.readText() }
@@ -65,17 +93,22 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
 
         val hasN = nParams.isNotEmpty()
         val hasSig = sParams.isNotEmpty()
-        if (supportsV8 && v8UnsupportedPlayerHash != playerHash) {
-            runCatching { solveWithV8(playerJs, playerHash, stdinJson, hasN, hasSig) }
-                .onSuccess { return@withContext it }
-                .onFailure {
-                    v8UnsupportedPlayerHash = playerHash
-                    TrackLog.w(TAG, "V8 JavaScriptSandbox solve failed for $playerHash, using QuickJS: ${it.message}")
-                }
+        idleCloseJob?.cancel()
+        return@withContext try {
+            if (supportsV8 && v8UnsupportedPlayerHash != playerHash) {
+                runCatching { solveWithV8(playerJs, playerHash, stdinJson, hasN, hasSig) }
+                    .onSuccess { return@withContext it }
+                    .onFailure {
+                        v8UnsupportedPlayerHash = playerHash
+                        TrackLog.w(TAG, "V8 JavaScriptSandbox solve failed for $playerHash, using QuickJS: ${it.message}")
+                    }
+            }
+            runCatching { solveWithQuickJs(playerJs, playerHash, stdinJson, hasN, hasSig) }
+                .onFailure { TrackLog.w(TAG, "QuickJS solve failed: ${it.message}") }
+                .getOrNull()
+        } finally {
+            scheduleIdleClose()
         }
-        runCatching { solveWithQuickJs(playerJs, playerHash, stdinJson, hasN, hasSig) }
-            .onFailure { TrackLog.w(TAG, "QuickJS solve failed: ${it.message}") }
-            .getOrNull()
     }
 
     private suspend fun solveWithV8(
@@ -254,5 +287,6 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
 
     companion object {
         private const val TAG = "MorpheJS"
+        private const val IDLE_CLOSE_MS = 120_000L
     }
 }

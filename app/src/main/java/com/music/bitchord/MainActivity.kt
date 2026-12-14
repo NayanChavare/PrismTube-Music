@@ -267,6 +267,7 @@ import com.music.bitchord.ui.components.MiniPlayer
 import com.music.bitchord.ui.components.QueueActionNotice
 import com.music.bitchord.ui.components.QueueActionNoticeHost
 import com.music.bitchord.ui.components.TopBarAccountButton
+import com.music.bitchord.ui.components.TopBarBrandPill
 import com.music.bitchord.ui.screens.SegmentedControl
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.sharedui.resources.Res as SharedRes
@@ -389,6 +390,11 @@ internal fun inPageOrder(shown: List<String>, page: List<String>): Boolean {
 
 
 class MainActivity : AppCompatActivity() {
+    override fun onResume() {
+        super.onResume()
+        AppUpdateChecker.refreshInstallState(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -3640,6 +3646,11 @@ private fun BitChordApp(
                     onBack = when {
                         route != null || detail != null || selectedMoodGenre != null -> goBack
                         else -> null
+                    },
+                    leading = if (route == null && detail == null && selectedMoodGenre == null && selectedTab == TAB_HOME) {
+                        { TopBarBrandPill(hazeState = hazeState) }
+                    } else {
+                        null
                     },
                     modifier = Modifier.align(Alignment.TopCenter),
                     // Only on the Search tab itself, not on anything pushed over it.
