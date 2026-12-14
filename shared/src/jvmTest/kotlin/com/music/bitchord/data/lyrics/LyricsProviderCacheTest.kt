@@ -20,6 +20,7 @@ class LyricsProviderCacheTest {
     fun `persisted cache hit returns lyrics immediately without calling any remote provider`() = runBlocking {
         val cacheJson = """
             {
+              "version": 4,
               "entries": [
                 {
                   "key": "vid123",
@@ -54,12 +55,17 @@ class LyricsProviderCacheTest {
     }
 
     @Test
-    fun `synced provider preference orders cached track, artist, and global sticky provider first`() {
+    fun `synced provider preference puts Apple word-synced tier ahead of fallback sticky cache`() {
         val providerJson = """
             {
-              "preferred": "KUGOU",
-              "artists": {
-                "ariana grande": "BETTER_LYRICS"
+              "version": 4,
+              "preferredApple": "BETTER_LYRICS",
+              "appleArtists": {
+                "ariana grande": "BETTER_LYRICS_PORTATO"
+              },
+              "preferredFallback": "KUGOU",
+              "fallbackArtists": {
+                "some artist": "LRCLIB"
               },
               "tracks": {
                 "petalVid": "YOUTUBE_MUSIC"
@@ -70,25 +76,99 @@ class LyricsProviderCacheTest {
 
         val defaultOrder = listOf(
             LyricsSource.LRC_RED,
+            LyricsSource.BINI_LYRICS,
             LyricsSource.BETTER_LYRICS,
+            LyricsSource.BETTER_LYRICS_PORTATO,
             LyricsSource.KUGOU,
+            LyricsSource.LRCLIB,
             LyricsSource.YOUTUBE_MUSIC,
         )
 
+        // Exact track cache is resolved by trackStickySource so known non-Apple tracks short-circuit in runLookup.
+        assertEquals(
+            LyricsSource.YOUTUBE_MUSIC,
+            LyricsRepository.trackStickySource(defaultOrder, "petalVid", "Petal", "Ariana Grande"),
+        )
+        // Within orderForLookup, the Apple word-synced tier still stays ahead of the fallback tier,
+        // and fallback sticky puts YOUTUBE_MUSIC first inside the fallback tier.
         val byTrack = LyricsRepository.orderForLookup(defaultOrder, "petalVid", "Petal", "Ariana Grande")
-        assertEquals(LyricsSource.YOUTUBE_MUSIC, byTrack.first())
+        assertEquals(LyricsSource.YOUTUBE_MUSIC, byTrack.first { !it.wordSynced })
 
-        val byArtist = LyricsRepository.orderForLookup(defaultOrder, "otherVid", "Other", "Ariana Grande")
-        assertEquals(LyricsSource.BETTER_LYRICS, byArtist.first())
+        // Known artist in Apple tier uses Apple artist sticky first.
+        val byAppleArtist = LyricsRepository.orderForLookup(defaultOrder, "otherVid", "Other", "Ariana Grande")
+        assertEquals(LyricsSource.BETTER_LYRICS_PORTATO, byAppleArtist.first())
 
-        val byPreferred = LyricsRepository.orderForLookup(defaultOrder, "newVid", "Track", "New Artist")
-        assertEquals(LyricsSource.KUGOU, byPreferred.first())
+        // Even when artist has a fallback sticky (LRCLIB), Apple tier runs before all fallback providers.
+        val appleBeforeFallbackArtist = LyricsRepository.orderForLookup(defaultOrder, "newVid", "Track", "Some Artist")
+        assertEquals(LyricsSource.BETTER_LYRICS, appleBeforeFallbackArtist.first())
+        val firstFallbackIdx = appleBeforeFallbackArtist.indexOfFirst { it == LyricsSource.LRCLIB }
+        val lastAppleIdx = appleBeforeFallbackArtist.indexOfLast {
+            it in setOf(
+                LyricsSource.LRC_RED,
+                LyricsSource.BINI_LYRICS,
+                LyricsSource.BETTER_LYRICS,
+                LyricsSource.BETTER_LYRICS_PORTATO,
+            )
+        }
+        assertTrue(lastAppleIdx < firstFallbackIdx, "Expected entire Apple tier before fallback LRCLIB: $appleBeforeFallbackArtist")
+
+        // Fallback artist sticky still leads the fallback tier (ahead of global fallback KUGOU).
+        assertTrue(
+            appleBeforeFallbackArtist.indexOf(LyricsSource.LRCLIB) <
+                appleBeforeFallbackArtist.indexOf(LyricsSource.KUGOU),
+        )
+    }
+
+    @Test
+    fun `default Apple order prioritizes BETTER_LYRICS ahead of LRC_RED and BINI_LYRICS`() {
+        val providerJson = """{"version":4,"preferredFallback":"YOUTUBE_MUSIC"}"""
+        LyricsRepository.importProviderCache(providerJson = providerJson, lyricsCacheJson = null)
+
+        val defaultOrder = listOf(
+            LyricsSource.LRC_RED,
+            LyricsSource.BINI_LYRICS,
+            LyricsSource.BETTER_LYRICS,
+            LyricsSource.BETTER_LYRICS_PORTATO,
+            LyricsSource.LRCLIB,
+            LyricsSource.YOUTUBE_MUSIC,
+        )
+
+        val ordered = LyricsRepository.orderForLookup(defaultOrder, "freshVid", "Fresh Track", "Fresh Artist")
+        assertEquals(LyricsSource.BETTER_LYRICS, ordered.first())
+        assertTrue(ordered.indexOf(LyricsSource.BETTER_LYRICS) < ordered.indexOf(LyricsSource.LRC_RED))
+        assertTrue(ordered.indexOf(LyricsSource.BETTER_LYRICS_PORTATO) < ordered.indexOf(LyricsSource.BINI_LYRICS))
+        assertTrue(ordered.indexOf(LyricsSource.BINI_LYRICS) < ordered.indexOf(LyricsSource.YOUTUBE_MUSIC))
+    }
+
+    @Test
+    fun `legacy version 1 cache payloads are discarded on import so Apple timing can be re-evaluated`() {
+        val legacyProviderJson = """{"preferred":"YOUTUBE_MUSIC","artists":{"billie eilish":"KUGOU"},"tracks":{"v1":"YOUTUBE_MUSIC"}}"""
+        val legacyLyricsJson = """{"entries":[{"key":"v1","source":"YOUTUBE_MUSIC","lines":[{"timeMs":500,"text":"line 1"}],"savedAtMs":42}]}"""
+
+        LyricsRepository.importProviderCache(legacyProviderJson, legacyLyricsJson)
+
+        val ordered = LyricsRepository.orderForLookup(
+            listOf(LyricsSource.LRC_RED, LyricsSource.BETTER_LYRICS, LyricsSource.YOUTUBE_MUSIC),
+            videoId = "v1",
+            title = "THE GREATEST",
+            artist = "Billie Eilish",
+        )
+        assertEquals(LyricsSource.BETTER_LYRICS, ordered.first())
     }
 
     @Test
     fun `provider cache and cached lyrics round-trip through export and import`() {
-        val providerJson = """{"preferred":"LRCLIB","artists":{"billie eilish":"KUGOU"},"tracks":{"v1":"UNISON"}}"""
-        val lyricsJson = """{"entries":[{"key":"v1","source":"UNISON","lines":[{"timeMs":500,"text":"line 1"}],"savedAtMs":42}]}"""
+        val providerJson = """
+            {
+              "version": 4,
+              "preferredApple": "BETTER_LYRICS",
+              "appleArtists": { "billie eilish": "BETTER_LYRICS_PORTATO" },
+              "preferredFallback": "LRCLIB",
+              "fallbackArtists": { "other artist": "KUGOU" },
+              "tracks": { "v1": "UNISON" }
+            }
+        """.trimIndent()
+        val lyricsJson = """{"version":4,"entries":[{"key":"v1","source":"UNISON","lines":[{"timeMs":500,"text":"line 1"}],"savedAtMs":42}]}"""
 
         LyricsRepository.importProviderCache(providerJson, lyricsJson)
         val exportedProvider = LyricsRepository.exportProviderCacheJson()
@@ -97,20 +177,20 @@ class LyricsProviderCacheTest {
         LyricsRepository.clearSyncedCache()
         LyricsRepository.importProviderCache(exportedProvider, exportedLyrics)
 
-        val ordered = LyricsRepository.orderForLookup(
-            listOf(LyricsSource.LRC_RED, LyricsSource.LRCLIB, LyricsSource.KUGOU, LyricsSource.UNISON),
-            videoId = "v1",
-            title = "T",
-            artist = "Billie Eilish",
+        val seq = listOf(LyricsSource.LRC_RED, LyricsSource.BETTER_LYRICS, LyricsSource.BETTER_LYRICS_PORTATO, LyricsSource.LRCLIB, LyricsSource.KUGOU, LyricsSource.UNISON)
+        assertEquals(
+            LyricsSource.UNISON,
+            LyricsRepository.trackStickySource(seq, videoId = "v1", title = "T", artist = "Billie Eilish"),
         )
+        val ordered = LyricsRepository.orderForLookup(seq, videoId = "v1", title = "T", artist = "Billie Eilish")
         assertEquals(LyricsSource.UNISON, ordered.first())
 
         val artistOrdered = LyricsRepository.orderForLookup(
-            listOf(LyricsSource.LRC_RED, LyricsSource.LRCLIB, LyricsSource.KUGOU, LyricsSource.UNISON),
+            listOf(LyricsSource.LRC_RED, LyricsSource.BETTER_LYRICS, LyricsSource.BETTER_LYRICS_PORTATO, LyricsSource.LRCLIB, LyricsSource.KUGOU, LyricsSource.UNISON),
             videoId = "v2",
             title = "Other",
             artist = "Billie Eilish",
         )
-        assertEquals(LyricsSource.KUGOU, artistOrdered.first())
+        assertEquals(LyricsSource.BETTER_LYRICS_PORTATO, artistOrdered.first())
     }
 }

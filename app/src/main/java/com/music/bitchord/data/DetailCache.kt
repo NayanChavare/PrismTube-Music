@@ -314,7 +314,7 @@ object DetailCache {
         return File(dir, "${sha256Hex(browseId)}.json")
     }
 
-    private fun encodePart(raw: String): String =
+    internal fun encodePart(raw: String): String =
         URLEncoder.encode(raw, "UTF-8")
 
     private fun sha256Hex(raw: String): String {
@@ -422,13 +422,13 @@ object DetailCache {
     }
 
     @Serializable
-    private data class CachedArtistRefDto(
+    internal data class CachedArtistRefDto(
         val name: String,
         val browseId: String? = null,
     )
 
     @Serializable
-    private data class CachedSongDto(
+    internal data class CachedSongDto(
         val videoId: String,
         val title: String,
         val artist: String,
@@ -491,7 +491,7 @@ object DetailCache {
     }
 
     @Serializable
-    private data class CachedShelfItemDto(
+    internal data class CachedShelfItemDto(
         val title: String,
         val subtitle: String,
         val thumbnailUrl: String? = null,
@@ -501,7 +501,7 @@ object DetailCache {
     )
 
     @Serializable
-    private data class CachedShelfDto(
+    internal data class CachedShelfDto(
         val title: String,
         val items: List<CachedShelfItemDto> = emptyList(),
         val subtitle: String = "",

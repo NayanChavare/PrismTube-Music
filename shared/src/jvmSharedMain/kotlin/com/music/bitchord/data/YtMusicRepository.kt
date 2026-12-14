@@ -590,7 +590,9 @@ object YtMusicRepository {
             // liked without holding this page open behind the whole list —
             // see [syncLikedMusic] and MainViewModel's fetchLibrary.
             val liked = async { browseSongs(LIKED_MUSIC).getOrNull() }
-            val added = async { runCatching { songsPaged(LIBRARY_SONGS) }.getOrDefault(emptyList()) }
+            // LibraryScreen only displays shelves (Playlists/Albums/Artists); page 1 of
+            // LIBRARY_SONGS provides taste personalization without 10 sequential pages.
+            val added = async { runCatching { browseSongs(LIBRARY_SONGS).getOrNull()?.songs.orEmpty() }.getOrDefault(emptyList()) }
             val shelves = LIBRARY_FEEDS
                 .map { (title, browseId) ->
                     async {

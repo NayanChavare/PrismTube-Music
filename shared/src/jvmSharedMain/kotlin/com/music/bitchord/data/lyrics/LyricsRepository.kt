@@ -129,6 +129,7 @@ object LyricsRepository {
             isrc = isrc?.takeIf { it.isNotBlank() },
             sequence = sequence,
             prioritizeSyllableSync = prioritizeSyllableSync,
+            hasDuration = durationMs > 0L,
         )
         resultCache[cacheKey]?.let { cached ->
             val expired = cached.winner == null &&
@@ -187,57 +188,155 @@ object LyricsRepository {
         val knownIsrc = isrc?.takeIf { it.isNotBlank() } ?: isrcs[videoId]
         val documents = SharedDocuments(this)
         val ordered = orderForLookup(sequence, videoId, searchTitle, searchArtist)
+        val trackSticky = trackStickySource(sequence, videoId, searchTitle, searchArtist)
+        val hasWordSticky = hasAppleSticky(sequence, videoId, searchTitle, searchArtist)
+        val hasFallbackSticky = hasFallbackSticky(sequence, videoId, searchTitle, searchArtist)
 
-        // Lazy one-by-one execution: try the cached sticky provider first.
-        // Only if it misses do we move on to the next enabled source.
-        val racing: List<Pair<LyricsSource, Deferred<Result?>>> = ordered.map { source ->
-            source to async(Dispatchers.IO, start = CoroutineStart.LAZY) {
-                shared.notifyStarted(source)
-                try {
-                    val fetched = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
-                        fetch(
-                            source,
-                            videoId,
-                            searchTitle,
-                            searchArtist,
-                            durationMs,
-                            album,
-                            knownIsrc,
-                            hit = null,
-                            documents::get,
-                        )
+        val wordFirstRequiresSearch = ordered.firstOrNull { it.wordSynced } == LyricsSource.LRC_RED && knownIsrc == null
+        val canTrySingleWordSticky = hasWordSticky && !wordFirstRequiresSearch
+
+        val jobs = HashMap<LyricsSource, Deferred<Result?>>(ordered.size)
+        fun deferredFor(source: LyricsSource): Deferred<Result?> =
+            jobs.getOrPut(source) {
+                async(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                    shared.notifyStarted(source)
+                    try {
+                        val fetched = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
+                            fetch(
+                                source,
+                                videoId,
+                                searchTitle,
+                                searchArtist,
+                                durationMs,
+                                album,
+                                knownIsrc,
+                                hit = null,
+                                documents::get,
+                            )
+                        }
+                        val found = fetched?.let { result(source, it) }
+                        if (found != null) {
+                            sourceCooldownUntilMs.remove(source)
+                        }
+                        shared.notifyResult(source, found)
+                        found
+                    } catch (cancelled: CancellationException) {
+                        shared.notifyCancelled(source)
+                        throw cancelled
+                    } catch (_: Exception) {
+                        if (ordered.size > 1) {
+                            sourceCooldownUntilMs[source] = System.currentTimeMillis() + FAILURE_COOLDOWN_MS
+                        }
+                        shared.notifyResult(source, null)
+                        null
                     }
-                    val found = fetched?.let { result(source, it) }
-                    if (found != null) {
-                        sourceCooldownUntilMs.remove(source)
-                    }
-                    shared.notifyResult(source, found)
-                    found
-                } catch (cancelled: CancellationException) {
-                    shared.notifyCancelled(source)
-                    throw cancelled
-                } catch (_: Exception) {
-                    if (ordered.size > 1) {
-                        sourceCooldownUntilMs[source] = System.currentTimeMillis() + FAILURE_COOLDOWN_MS
-                    }
-                    shared.notifyResult(source, null)
-                    null
                 }
             }
-        }
 
         try {
-            val winner = pick(racing.map { (source, job) -> source to suspend { job.await() } }, prioritizeSyllableSync)
+            val winner = when {
+                // Exact non-Apple track hit synced from another device: try it once cleanly first.
+                trackSticky != null && !trackSticky.wordSynced -> {
+                    val onlyTrack = deferredFor(trackSticky).await()
+                    if (onlyTrack != null && (onlyTrack.lines.any { it.timeMs > 0 } || !prioritizeSyllableSync)) {
+                        onlyTrack
+                    } else {
+                        pickTwoTier(
+                            ordered.filter { it != trackSticky },
+                            hasWordSticky = canTrySingleWordSticky,
+                            hasFallbackSticky = false,
+                            prioritizeSyllableSync = prioritizeSyllableSync,
+                            existingFallback = onlyTrack,
+                            startJob = ::deferredFor,
+                        )
+                    }
+                }
+                else -> pickTwoTier(
+                    ordered,
+                    hasWordSticky = canTrySingleWordSticky,
+                    hasFallbackSticky = hasFallbackSticky,
+                    prioritizeSyllableSync = prioritizeSyllableSync,
+                    existingFallback = null,
+                    startJob = ::deferredFor,
+                )
+            }
             val snapshot = synchronized(shared.lock) { shared.results.toMap() }
             resultCache[cacheKey] = CachedLookup(winner, snapshot, System.currentTimeMillis())
-            if (winner != null) {
+            // Do not lock in a non-Apple fallback when duration was unknown (`0ms`), since
+            // duration-matched Apple providers (BetterLyrics, lrc.red) will be asked once ready.
+            if (winner != null && (winner.source.wordSynced || durationMs > 0L)) {
                 recordProviderHit(videoId, searchTitle, searchArtist, winner)
             }
             winner
         } finally {
-            racing.forEach { it.second.cancel() }
+            jobs.values.forEach { it.cancel() }
             documents.cancel()
         }
+    }
+
+    /**
+     * Tries Apple / word-synced providers first (sticky 1-request fast path, then remaining
+     * healthy Apple providers concurrently), falling back to standard providers (sticky 1-request
+     * fast path, then remaining fallbacks) only if Apple sources have no match.
+     */
+    private suspend fun pickTwoTier(
+        ordered: List<LyricsSource>,
+        hasWordSticky: Boolean,
+        hasFallbackSticky: Boolean,
+        prioritizeSyllableSync: Boolean,
+        existingFallback: Result?,
+        startJob: (LyricsSource) -> Deferred<Result?>,
+    ): Result? {
+        val wordSources = ordered.filter { it.wordSynced }
+        val fallbackSources = ordered.filterNot { it.wordSynced }
+        var bestLine: Result? = existingFallback?.takeIf { it.lines.any { l -> l.timeMs > 0 } }
+        var bestPlain: Result? = existingFallback?.takeIf { bestLine == null }
+
+        suspend fun runGroup(group: List<LyricsSource>, tryFirstAlone: Boolean): Result? {
+            if (group.isEmpty()) return null
+            var tailStart = 0
+            if (tryFirstAlone) {
+                val first = runCatching { startJob(group.first()).await() }.getOrNull()
+                if (first != null) {
+                    if (first.lines.any { it.isWordSynced }) return first
+                    if (first.lines.any { it.timeMs > 0 }) {
+                        if (!prioritizeSyllableSync || group.none { it.wordSynced && it != first.source }) return first
+                        if (bestLine == null) bestLine = first
+                    } else if (bestPlain == null) {
+                        bestPlain = first
+                    }
+                }
+                tailStart = 1
+            }
+            if (tailStart >= group.size) return null
+            val now = System.currentTimeMillis()
+            val rest = group.subList(tailStart, group.size)
+            val restHealthy = rest.filter { (sourceCooldownUntilMs[it] ?: 0L) <= now }
+            val restCooled = rest.filter { (sourceCooldownUntilMs[it] ?: 0L) > now }
+            // Launch healthy sources in this tier concurrently so a miss across 2-3 backup hosts
+            // finishes in one RTT instead of sequential timeouts.
+            val launched = restHealthy.map { it to startJob(it).also { d -> d.start() } } +
+                restCooled.map { it to startJob(it) }
+            val picked = pick(launched.map { (s, d) -> s to suspend { d.await() } }, prioritizeSyllableSync)
+            if (picked != null) {
+                if (picked.lines.any { it.isWordSynced }) return picked
+                if (picked.lines.any { it.timeMs > 0 }) {
+                    if (!prioritizeSyllableSync) return picked
+                    if (bestLine == null) bestLine = picked
+                } else if (bestPlain == null) {
+                    bestPlain = picked
+                }
+            }
+            return null
+        }
+
+        runGroup(wordSources, tryFirstAlone = hasWordSticky)?.let { return it }
+        // Even if a wordSynced provider returned line-synced only (e.g. Apple Line TTML), prefer
+        // it ahead of non-wordSynced fallbacks when syllable sync wasn't explicitly prioritized.
+        if (!prioritizeSyllableSync && bestLine != null) return bestLine
+
+        runGroup(fallbackSources, tryFirstAlone = hasFallbackSticky)?.let { return it }
+        return bestLine ?: bestPlain
     }
 
     private data class CacheKey(
@@ -248,6 +347,7 @@ object LyricsRepository {
         val isrc: String?,
         val sequence: List<LyricsSource>,
         val prioritizeSyllableSync: Boolean,
+        val hasDuration: Boolean = true,
     )
 
     private data class LookupKey(
@@ -462,18 +562,23 @@ object LyricsRepository {
      * worse failure than a fuzzy match.
      */
     private const val IDENTIFY_TIMEOUT_MS = 2_500L
-    private const val PROVIDER_TIMEOUT_MS = 3_000L
+    private const val PROVIDER_TIMEOUT_MS = 8_500L
     private const val FAILURE_COOLDOWN_MS = 3 * 60_000L
     private const val MAX_ARTIST_SOURCES = 80
     private const val MAX_TRACK_SOURCES = 160
     private const val MAX_PERSISTED_LYRICS = 48
+    private const val CACHE_VERSION = 4
 
     private val cacheLock = Any()
 
     @Volatile
-    private var preferredSource: LyricsSource? = null
+    private var preferredAppleSource: LyricsSource? = null
 
-    private val artistSources = lruMap<String, LyricsSource>(MAX_ARTIST_SOURCES)
+    @Volatile
+    private var preferredFallbackSource: LyricsSource? = null
+
+    private val artistAppleSources = lruMap<String, LyricsSource>(MAX_ARTIST_SOURCES)
+    private val artistFallbackSources = lruMap<String, LyricsSource>(MAX_ARTIST_SOURCES)
     private val trackSources = lruMap<String, LyricsSource>(MAX_TRACK_SOURCES)
     private val persistedLyrics = lruMap<String, StoredSongLyrics>(MAX_PERSISTED_LYRICS)
     private val sourceCooldownUntilMs = ConcurrentHashMap<LyricsSource, Long>()
@@ -484,8 +589,11 @@ object LyricsRepository {
 
     @Serializable
     private data class ProviderCachePayload(
-        val preferred: String? = null,
-        val artists: Map<String, String> = emptyMap(),
+        val version: Int = 1,
+        val preferredApple: String? = null,
+        val appleArtists: Map<String, String> = emptyMap(),
+        val preferredFallback: String? = null,
+        val fallbackArtists: Map<String, String> = emptyMap(),
         val tracks: Map<String, String> = emptyMap(),
     )
 
@@ -525,21 +633,25 @@ object LyricsRepository {
 
     @Serializable
     private data class LyricsCachePayload(
+        val version: Int = 1,
         val entries: List<StoredSongLyrics> = emptyList(),
     )
 
     fun exportProviderCacheJson(): String = synchronized(cacheLock) {
         lyricsJson.encodeToString(
             ProviderCachePayload(
-                preferred = preferredSource?.name,
-                artists = artistSources.mapValues { it.value.name },
+                version = CACHE_VERSION,
+                preferredApple = preferredAppleSource?.name,
+                appleArtists = artistAppleSources.mapValues { it.value.name },
+                preferredFallback = preferredFallbackSource?.name,
+                fallbackArtists = artistFallbackSources.mapValues { it.value.name },
                 tracks = trackSources.mapValues { it.value.name },
             ),
         )
     }
 
     fun exportCachedLyricsJson(): String = synchronized(cacheLock) {
-        lyricsJson.encodeToString(LyricsCachePayload(entries = persistedLyrics.values.toList()))
+        lyricsJson.encodeToString(LyricsCachePayload(version = CACHE_VERSION, entries = persistedLyrics.values.toList()))
     }
 
     fun importProviderCache(providerJson: String?, lyricsCacheJson: String? = null) {
@@ -547,15 +659,29 @@ object LyricsRepository {
             runCatching { lyricsJson.decodeFromString(ProviderCachePayload.serializer(), providerJson) }
                 .getOrNull()?.let { payload ->
                     synchronized(cacheLock) {
-                        preferredSource = payload.preferred
-                            ?.let { name -> LyricsSource.entries.firstOrNull { it.name == name && !it.hidden } }
-                        artistSources.clear()
-                        payload.artists.forEach { (k, v) ->
-                            LyricsSource.entries.firstOrNull { it.name == v && !it.hidden }?.let { artistSources[k] = it }
-                        }
+                        preferredAppleSource = null
+                        preferredFallbackSource = null
+                        artistAppleSources.clear()
+                        artistFallbackSources.clear()
                         trackSources.clear()
-                        payload.tracks.forEach { (k, v) ->
-                            LyricsSource.entries.firstOrNull { it.name == v && !it.hidden }?.let { trackSources[k] = it }
+                        // Drop legacy v1 caches where non-Apple fallbacks shadowed Apple providers.
+                        if (payload.version >= CACHE_VERSION) {
+                            preferredAppleSource = payload.preferredApple
+                                ?.let { name -> LyricsSource.entries.firstOrNull { it.name == name && !it.hidden && it.wordSynced } }
+                            payload.appleArtists.forEach { (k, v) ->
+                                LyricsSource.entries.firstOrNull { it.name == v && !it.hidden && it.wordSynced }
+                                    ?.let { artistAppleSources[k] = it }
+                            }
+                            preferredFallbackSource = payload.preferredFallback
+                                ?.let { name -> LyricsSource.entries.firstOrNull { it.name == name && !it.hidden && !it.wordSynced } }
+                            payload.fallbackArtists.forEach { (k, v) ->
+                                LyricsSource.entries.firstOrNull { it.name == v && !it.hidden && !it.wordSynced }
+                                    ?.let { artistFallbackSources[k] = it }
+                            }
+                            payload.tracks.forEach { (k, v) ->
+                                LyricsSource.entries.firstOrNull { it.name == v && !it.hidden }
+                                    ?.let { trackSources[k] = it }
+                            }
                         }
                     }
                 }
@@ -565,9 +691,11 @@ object LyricsRepository {
                 .getOrNull()?.let { payload ->
                     synchronized(cacheLock) {
                         persistedLyrics.clear()
-                        payload.entries.takeLast(MAX_PERSISTED_LYRICS).forEach { entry ->
-                            if (entry.key.isNotBlank() && entry.lines.isNotEmpty()) {
-                                persistedLyrics[entry.key] = entry
+                        if (payload.version >= CACHE_VERSION) {
+                            payload.entries.takeLast(MAX_PERSISTED_LYRICS).forEach { entry ->
+                                if (entry.key.isNotBlank() && entry.lines.isNotEmpty()) {
+                                    persistedLyrics[entry.key] = entry
+                                }
                             }
                         }
                     }
@@ -577,13 +705,61 @@ object LyricsRepository {
 
     fun clearSyncedCache() {
         synchronized(cacheLock) {
-            preferredSource = null
-            artistSources.clear()
+            preferredAppleSource = null
+            preferredFallbackSource = null
+            artistAppleSources.clear()
+            artistFallbackSources.clear()
             trackSources.clear()
             persistedLyrics.clear()
         }
         resultCache.clear()
         sourceCooldownUntilMs.clear()
+    }
+
+    internal fun trackStickySource(
+        sequence: List<LyricsSource>,
+        videoId: String,
+        title: String,
+        artist: String,
+    ): LyricsSource? {
+        val tKey = normalizedTrackKey(title, artist)
+        return synchronized(cacheLock) {
+            (videoId.takeIf { it.isNotBlank() }?.let { trackSources[it] } ?: trackSources[tKey])
+        }?.takeIf { it in sequence }
+    }
+
+    private fun hasAppleSticky(
+        sequence: List<LyricsSource>,
+        videoId: String,
+        title: String,
+        artist: String,
+    ): Boolean {
+        val tKey = normalizedTrackKey(title, artist)
+        val aKey = normalizedArtistKey(artist)
+        val word = sequence.filter { it.wordSynced }
+        return synchronized(cacheLock) {
+            (videoId.takeIf { it.isNotBlank() }?.let { trackSources[it] }?.takeIf { it.wordSynced }
+                ?: trackSources[tKey]?.takeIf { it.wordSynced }
+                ?: artistAppleSources[aKey]
+                ?: preferredAppleSource)
+        }?.let { it in word } == true
+    }
+
+    private fun hasFallbackSticky(
+        sequence: List<LyricsSource>,
+        videoId: String,
+        title: String,
+        artist: String,
+    ): Boolean {
+        val tKey = normalizedTrackKey(title, artist)
+        val aKey = normalizedArtistKey(artist)
+        val standard = sequence.filterNot { it.wordSynced }
+        return synchronized(cacheLock) {
+            (videoId.takeIf { it.isNotBlank() }?.let { trackSources[it] }?.takeIf { !it.wordSynced }
+                ?: trackSources[tKey]?.takeIf { !it.wordSynced }
+                ?: artistFallbackSources[aKey]
+                ?: preferredFallbackSource)
+        }?.let { it in standard } == true
     }
 
     internal fun orderForLookup(
@@ -595,21 +771,45 @@ object LyricsRepository {
         if (sequence.size <= 1) return sequence
         val trackKey = normalizedTrackKey(title, artist)
         val artistKey = normalizedArtistKey(artist)
-        val sticky = synchronized(cacheLock) {
-            (videoId.takeIf { it.isNotBlank() }?.let { trackSources[it] }
-                ?: trackSources[trackKey]
-                ?: artistSources[artistKey]
-                ?: preferredSource)
-        }?.takeIf { it in sequence }
+        val (appleSticky, fallbackSticky) = synchronized(cacheLock) {
+            val tSticky = videoId.takeIf { it.isNotBlank() }?.let { trackSources[it] } ?: trackSources[trackKey]
+            val aSticky = tSticky?.takeIf { it.wordSynced } ?: artistAppleSources[artistKey] ?: preferredAppleSource
+            val fSticky = tSticky?.takeIf { !it.wordSynced } ?: artistFallbackSources[artistKey] ?: preferredFallbackSource
+            aSticky to fSticky
+        }
 
         val now = System.currentTimeMillis()
-        val ordered = buildList {
-            if (sticky != null) add(sticky)
-            sequence.forEach { if (it != sticky) add(it) }
+        val rawWord = sequence.filter { it.wordSynced }
+        // In default order (leading with LRC_RED), prioritize BetterLyrics first since it
+        // serves full Apple TTML in one request (~1.8s) without LRC_RED search latency or
+        // Cloudflare challenges on BiniLyrics.
+        val defaultWordBase = if (rawWord.firstOrNull() == LyricsSource.LRC_RED && LyricsSource.BETTER_LYRICS in rawWord) {
+            buildList {
+                add(LyricsSource.BETTER_LYRICS)
+                rawWord.forEach { if (it != LyricsSource.BETTER_LYRICS && it != LyricsSource.BINI_LYRICS) add(it) }
+                if (LyricsSource.BINI_LYRICS in rawWord) add(LyricsSource.BINI_LYRICS)
+            }
+        } else {
+            rawWord
         }
-        val healthy = ordered.filter { (sourceCooldownUntilMs[it] ?: 0L) <= now }
-        val cooled = ordered.filter { (sourceCooldownUntilMs[it] ?: 0L) > now }
-        return healthy + cooled
+        val activeAppleSticky = appleSticky?.takeIf { it in defaultWordBase }
+        val orderedWord = buildList {
+            if (activeAppleSticky != null) add(activeAppleSticky)
+            defaultWordBase.forEach { if (it != activeAppleSticky) add(it) }
+        }
+        val healthyWord = orderedWord.filter { (sourceCooldownUntilMs[it] ?: 0L) <= now }
+        val cooledWord = orderedWord.filter { (sourceCooldownUntilMs[it] ?: 0L) > now }
+
+        val rawFallback = sequence.filterNot { it.wordSynced }
+        val activeFallbackSticky = fallbackSticky?.takeIf { it in rawFallback }
+        val orderedFallback = buildList {
+            if (activeFallbackSticky != null) add(activeFallbackSticky)
+            rawFallback.forEach { if (it != activeFallbackSticky) add(it) }
+        }
+        val healthyFallback = orderedFallback.filter { (sourceCooldownUntilMs[it] ?: 0L) <= now }
+        val cooledFallback = orderedFallback.filter { (sourceCooldownUntilMs[it] ?: 0L) > now }
+
+        return healthyWord + cooledWord + healthyFallback + cooledFallback
     }
 
     private fun persistedLyricsFor(
@@ -636,6 +836,7 @@ object LyricsRepository {
     private fun recordProviderHit(videoId: String, title: String, artist: String, winner: Result) {
         val tKey = normalizedTrackKey(title, artist)
         val aKey = normalizedArtistKey(artist)
+        val hasWordTiming = winner.lines.any { it.isWordSynced }
         val stored = StoredSongLyrics(
             key = videoId.ifBlank { tKey },
             source = winner.source.name,
@@ -643,8 +844,14 @@ object LyricsRepository {
             savedAtMs = System.currentTimeMillis(),
         )
         synchronized(cacheLock) {
-            preferredSource = winner.source
-            if (aKey.isNotBlank()) artistSources[aKey] = winner.source
+            if (winner.source.wordSynced && (hasWordTiming || winner.source == LyricsSource.BETTER_LYRICS || winner.source == LyricsSource.LRC_RED)) {
+                preferredAppleSource = winner.source
+                if (aKey.isNotBlank()) artistAppleSources[aKey] = winner.source
+            } else if (!winner.source.wordSynced) {
+                // Only update fallback cache so a non-Apple hit never shadows Apple timing for future tracks.
+                preferredFallbackSource = winner.source
+                if (aKey.isNotBlank()) artistFallbackSources[aKey] = winner.source
+            }
             if (videoId.isNotBlank()) {
                 trackSources[videoId] = winner.source
                 persistedLyrics[videoId] = stored

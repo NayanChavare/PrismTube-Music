@@ -103,6 +103,7 @@ import com.music.bitchord.playback.contextEntryKey
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
 import com.music.bitchord.data.LocalGroup
 import com.music.bitchord.data.DetailCache
+import com.music.bitchord.data.LibraryCache
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.matchesSearch
@@ -389,9 +390,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         val hasDuration = durationMs > 0L
         // Run immediately even if playback hasn't prepared the track yet
-        // (durationMs == 0); only re-run when real duration arrives if no
-        // lyrics were found yet without it.
-        if (lyricsFor == key && (lyricsHadDuration || !hasDuration || _lyrics.value != null)) return
+        // (durationMs == 0); when real duration arrives, upgrade any temporary
+        // non-word-synced fallback so duration-keyed Apple providers still run.
+        if (lyricsFor == key && (lyricsHadDuration || !hasDuration || (_lyrics.value != null && _lyricsSource.value?.wordSynced == true))) return
         lyricsFor = key
         lyricsHadDuration = hasDuration
         lyricsGeneration += 1
@@ -1035,7 +1036,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             items.isEmpty() -> page.shelves.filterNot { it === existing }
             else -> page.shelves.map { if (it === existing) existing.copy(items = items) else it }
         }
-        _library.value = UiState.Success(page.copy(shelves = shelves))
+        val updatedPage = page.copy(shelves = shelves)
+        _library.value = UiState.Success(updatedPage)
+        if (_signedIn.value) {
+            LibraryCache.put(detailScopeKey(), updatedPage, dirty = true)
+        }
     }
 
     /**
@@ -1788,17 +1793,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Call when the library tab becomes visible. */
     fun onLibraryShown() {
         if (libraryStale || _playlists.value.isEmpty()) loadPlaylists()
-        if (!libraryStale) return
-        libraryStale = false
-        when (_library.value) {
-            is UiState.Success -> refresh(Feed.LIBRARY)
-            is UiState.Error -> loadLibrary()
-            is UiState.Loading -> Unit
+        val scope = detailScopeKey()
+        val cached = if (_signedIn.value) LibraryCache.get(scope) else null
+        if (!libraryStale && _library.value is UiState.Success && cached != null && LibraryCache.isFresh(cached)) {
+            return
+        }
+        if (libraryStale) {
+            libraryStale = false
+            when (_library.value) {
+                is UiState.Success -> refresh(Feed.LIBRARY)
+                is UiState.Error -> loadLibrary(force = true)
+                is UiState.Loading -> loadLibrary(force = true)
+            }
+        } else if (_library.value !is UiState.Success || cached == null || !LibraryCache.isFresh(cached)) {
+            when (_library.value) {
+                is UiState.Success -> refresh(Feed.LIBRARY)
+                else -> loadLibrary(force = false)
+            }
         }
     }
 
     init {
         DetailCache.init(app)
+        LibraryCache.init(app)
+        hydrateLibraryFromCache()
         startSearchPipeline()
         startSuggestPipeline()
         loadHome()
@@ -1809,7 +1827,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 kotlinx.coroutines.delay(450L)
                 if (_signedIn.value) {
-                    loadLibrary()
+                    loadLibrary(force = false)
                     loadAccount()
                     loadPlaylists()
                 }
@@ -2377,10 +2395,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadLibrary() {
+    private fun hydrateLibraryFromCache(identity: String? = listenerKey()): LibraryCache.CachedLibraryEntry? {
+        if (!_signedIn.value) return null
+        val scope = identity ?: detailScopeKey()
+        val cached = LibraryCache.get(scope) ?: return null
+        if (_library.value !is UiState.Success) {
+            _library.value = UiState.Success(cached.page)
+            LikeState.seedLiked(cached.page.likedSongs.mapTo(HashSet()) { it.videoId })
+        }
+        return cached
+    }
+
+    fun loadLibrary(force: Boolean = false) {
         if (!_signedIn.value) return
         val identity = listenerKey()
-        _library.value = UiState.Loading
+        val cached = hydrateLibraryFromCache(identity)
+        if (!force && !libraryStale && cached != null && LibraryCache.isFresh(cached)) {
+            return
+        }
+        if (_library.value !is UiState.Success) {
+            _library.value = UiState.Loading
+        }
         viewModelScope.launch { fetchLibrary(identity) }
     }
 
@@ -2392,10 +2427,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // this ViewModel's scope, so it is cancelled with the screen and
                 // a liked track past the first page still reads as liked.
                 page.likedContinuation?.let { token -> syncLikedMusic(identity, token) }
-                if (page.isEmpty) UiState.Error(text(R.string.library_empty))
-                else UiState.Success(page.copy(likedContinuation = null))
+                if (page.isEmpty) {
+                    UiState.Error(text(R.string.library_empty))
+                } else {
+                    val clean = page.copy(likedContinuation = null)
+                    LibraryCache.put(identity ?: detailScopeKey(), clean)
+                    UiState.Success(clean)
+                }
             },
-            onFailure = { UiState.Error(it.friendly()) },
+            onFailure = { err ->
+                // Preserve cached library content rather than replacing it with an error screen.
+                val existing = _library.value as? UiState.Success
+                existing ?: UiState.Error(err.friendly())
+            },
         )
         if (identity == listenerKey()) {
             _library.value = next
@@ -4269,6 +4313,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun forgetListenerCache(accountId: String) {
         listenerCache.keys -= listenerCacheKeysOf(listenerCache.keys, accountId)
         DetailCache.clearAccount(accountId)
+        LibraryCache.clearAccount(accountId)
     }
 
     private fun clearListenerState(restoreCached: Boolean = false) {
@@ -4293,6 +4338,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _history.value = cached.history
             _playlists.value = cached.playlists
             _playlistOwned.value = cached.owned
+        }
+        if (restoreCached && _library.value !is UiState.Success) {
+            hydrateLibraryFromCache()
         }
     }
 
@@ -4327,6 +4375,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         authStore.signOut()
         listenerCache.clear()
+        LibraryCache.clearAll()
         Innertube.cookie = null
         // The mirror image: verdicts reached with a session in hand say nothing
         // about what an anonymous walk will be told, and the clients stood down
