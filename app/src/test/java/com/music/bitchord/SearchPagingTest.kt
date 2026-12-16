@@ -718,4 +718,72 @@ class SearchPagingTest {
 
         assertEquals(listOf("PLROAD"), playlists.map { it.playlistId })
     }
+
+    @Test
+    fun `search page excludes podcast and episode shelves while marking promoted browse`() {
+        val json = """
+        {
+          "contents": {
+            "sectionListRenderer": {
+              "contents": [
+                {
+                  "musicCardShelfRenderer": {
+                    "title": { "runs": [{ "text": "Ariana Grande" }] },
+                    "subtitle": { "runs": [{ "text": "Artist" }] },
+                    "onTap": {
+                      "browseEndpoint": {
+                        "browseId": "UC9CoOnJkIBMdeijd9qYoT_g",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicShelfRenderer": {
+                    "title": { "runs": [{ "text": "Songs" }] },
+                    "contents": [
+                      {
+                        "musicResponsiveListItemRenderer": {
+                          "playlistItemData": { "videoId": "song_one" },
+                          "flexColumns": [
+                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "petal" }] } } },
+                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Song" }, { "text": " • " }, { "text": "Ariana Grande" }] } } }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "musicShelfRenderer": {
+                    "title": { "runs": [{ "text": "Episodes" }] },
+                    "contents": [
+                      {
+                        "musicResponsiveListItemRenderer": {
+                          "playlistItemData": { "videoId": "ep_noise" },
+                          "flexColumns": [
+                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Artist Interview" }] } } },
+                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Podcast Show" }] } } }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+        """.trimIndent()
+
+        val page = InnertubeParser.parseSearchPage(Json.parseToJsonElement(json).jsonObject)
+
+        val browse = page.rows.filterIsInstance<SearchResult.Browse>().single()
+        assertTrue(browse.promoted)
+        assertEquals("Ariana Grande", browse.item.title)
+        val songs = page.rows.filterIsInstance<SearchResult.Track>().map { it.song.videoId }
+        assertEquals(listOf("song_one"), songs)
+    }
 }

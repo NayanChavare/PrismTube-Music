@@ -32,22 +32,31 @@ object KuGou {
         val keyword = keyword(title, artist, album)
         val seconds = (durationMs / 1000).toInt()
 
-        val candidate = searchSongs(keyword, seconds)?.firstNotNullOfOrNull { hash ->
-            searchLyrics(hash = hash)?.firstOrNull()
-        } ?: searchLyrics(keyword = keyword, seconds = seconds)?.firstOrNull()
-            ?: return@withContext null
+        val candidate = searchSongs(title, artist, keyword, seconds)?.firstNotNullOfOrNull { hash ->
+            searchLyrics(hash = hash)?.let { candidates ->
+                matchingCandidate(candidates, title, artist, seconds, allowBlankMetadata = true)
+            }
+        } ?: searchLyrics(keyword = keyword, seconds = seconds)?.let { candidates ->
+            matchingCandidate(candidates, title, artist, seconds, allowBlankMetadata = false)
+        } ?: return@withContext null
 
         val lrc = download(candidate.id, candidate.accesskey) ?: return@withContext null
         LrcLib.parseLrc(lrc).takeIf { it.isNotEmpty() }
     }
 
     /**
-     * Song hashes worth trying, restricted to cuts within
-     * [DURATION_TOLERANCE_SECONDS] of the track being played — otherwise the
-     * first result for a common title is as likely to be a cover or a remix
-     * as the right recording — and ordered closest match first.
+     * Song hashes worth trying, restricted to entries matching [title],
+     * [artist], and within [DURATION_TOLERANCE_SECONDS] of the track being
+     * played — otherwise the first hit or the next hash whose lyrics exist can
+     * belong to a completely different song and artist — ordered closest match
+     * first.
      */
-    private fun searchSongs(keyword: Keyword, seconds: Int): List<String>? {
+    private fun searchSongs(
+        title: String,
+        artist: String,
+        keyword: Keyword,
+        seconds: Int,
+    ): List<String>? {
         val url = "https://mobileservice.kugou.com/api/v3/search/song".toHttpUrl().newBuilder()
             .addQueryParameter("version", "9108")
             .addQueryParameter("plat", "0")
@@ -56,11 +65,71 @@ object KuGou {
             .addQueryParameter("keyword", keyword.query)
             .build()
         val body = lyricsGet(url.toString()) ?: return null
+        return filterSongHashes(body, title, artist, seconds)
+    }
+
+    internal fun filterSongHashes(
+        body: String,
+        title: String,
+        artist: String,
+        seconds: Int,
+    ): List<String>? {
         val response = runCatching { lyricsJson.decodeFromString<SearchSongResponse>(body) }.getOrNull()
-        val matches = response?.data?.info.orEmpty()
-            .filter { seconds <= 0 || abs(it.duration - seconds) <= DURATION_TOLERANCE_SECONDS }
+            ?: return null
+        val matches = response.data?.info.orEmpty()
+            .filter { info ->
+                val fallbackParts = info.filename.split(" - ", limit = 2)
+                val infoArtist = info.singername.ifBlank {
+                    fallbackParts.takeIf { it.size == 2 }?.get(0).orEmpty()
+                }
+                val infoTitle = info.songname.ifBlank {
+                    fallbackParts.takeIf { it.size == 2 }?.get(1).orEmpty()
+                }
+                (seconds <= 0 || (info.duration > 0 && abs(info.duration - seconds) <= DURATION_TOLERANCE_SECONDS)) &&
+                    lyricsTrackMatches(
+                        wantedTitle = title,
+                        wantedArtist = artist,
+                        candidateTitle = infoTitle,
+                        candidateArtist = infoArtist,
+                        requireSameVersion = true,
+                        allowBlankCandidate = false,
+                    )
+            }
         return (if (seconds > 0) matches.sortedBy { abs(it.duration - seconds) } else matches)
             .map { it.hash }
+    }
+
+    internal fun bestCandidateJson(
+        body: String,
+        title: String,
+        artist: String,
+        seconds: Int,
+        allowBlankMetadata: Boolean,
+    ): Pair<String, String>? {
+        val candidates = runCatching { lyricsJson.decodeFromString<SearchLyricsResponse>(body) }.getOrNull()?.candidates
+            ?: return null
+        val match = matchingCandidate(candidates, title, artist, seconds, allowBlankMetadata) ?: return null
+        return match.id to match.accesskey
+    }
+
+    private fun matchingCandidate(
+        candidates: List<Candidate>,
+        title: String,
+        artist: String,
+        seconds: Int,
+        allowBlankMetadata: Boolean,
+    ): Candidate? = candidates.firstOrNull { candidate ->
+        val durationSec = (candidate.duration / 1000L).toInt()
+        val durationMatches = seconds <= 0 || candidate.duration <= 0L ||
+            abs(durationSec - seconds) <= DURATION_TOLERANCE_SECONDS
+        durationMatches && lyricsTrackMatches(
+            wantedTitle = title,
+            wantedArtist = artist,
+            candidateTitle = candidate.song,
+            candidateArtist = candidate.singer,
+            requireSameVersion = true,
+            allowBlankCandidate = allowBlankMetadata,
+        )
     }
 
     private fun searchLyrics(hash: String? = null, keyword: Keyword? = null, seconds: Int = -1): List<Candidate>? {
@@ -167,14 +236,26 @@ object KuGou {
         data class Data(val info: List<Info> = emptyList())
 
         @Serializable
-        data class Info(val hash: String, val duration: Int = -1)
+        data class Info(
+            val hash: String,
+            val duration: Int = -1,
+            val songname: String = "",
+            val singername: String = "",
+            val filename: String = "",
+        )
     }
 
     @Serializable
     private data class SearchLyricsResponse(val candidates: List<Candidate> = emptyList())
 
     @Serializable
-    private data class Candidate(val id: String, val accesskey: String)
+    private data class Candidate(
+        val id: String,
+        val accesskey: String,
+        val song: String = "",
+        val singer: String = "",
+        val duration: Long = -1L,
+    )
 
     @Serializable
     private data class DownloadResponse(val content: String = "")

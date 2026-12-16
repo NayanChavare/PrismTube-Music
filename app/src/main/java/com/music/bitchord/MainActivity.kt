@@ -72,7 +72,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
@@ -184,6 +183,7 @@ import com.music.bitchord.ui.screens.HistoryScreen
 import com.music.bitchord.ui.screens.libraryDeviceItems
 import com.music.bitchord.ui.screens.libraryLinks
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
+import com.music.bitchord.ui.screens.HISTORY_FOLDER_BROWSE_ID
 import com.music.bitchord.ui.screens.SignatureApiEditor
 import com.music.bitchord.ui.screens.SettingsScreen
 import com.music.bitchord.data.sources.TrackMatcher
@@ -524,7 +524,11 @@ private fun BitChordApp(
     // rather than inside the bar because the page's scroll is what drives it,
     // and the page is a sibling of the bar rather than a child.
     val navBarScroll = rememberFloatingTabBarScrollConnection()
-    var selectedTab by rememberSaveable { mutableIntStateOf(AppSettings.lastSelectedTab.value) }
+    val initialTab = rememberSaveable {
+        AppSettings.lastSelectedTab.value.let { if (it in TAB_HOME..TAB_LIBRARY) it else TAB_HOME }
+    }
+    var defaultBackTab by rememberSaveable { mutableIntStateOf(initialTab) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
     // Explore loads the first time it's shown, not at launch beside Home.
     LaunchedEffect(selectedTab) {
         AppSettings.setLastSelectedTab(selectedTab)
@@ -547,9 +551,21 @@ private fun BitChordApp(
     val reducePlayerMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val artworkMotion = appForeground && !showNowPlaying && !reducePlayerMotion
     // Top Picks turns over each hour; coming back to the app after a
-    // turn-over is an open too.
+    // turn-over is an open too. Leaving the foreground records the tab the
+    // user left on so back navigation treats that tab as the root page.
+    var wasForeground by remember { mutableStateOf(false) }
     LaunchedEffect(appForeground) {
-        if (appForeground) viewModel.refreshTopPicksIfStale()
+        if (appForeground) {
+            wasForeground = true
+            viewModel.refreshTopPicksIfStale()
+        } else if (wasForeground) {
+            wasForeground = false
+            defaultBackTab = if (selectedTab in TAB_HOME..TAB_LIBRARY) {
+                selectedTab
+            } else {
+                AppSettings.lastSelectedTab.value.let { if (it in TAB_HOME..TAB_LIBRARY) it else TAB_HOME }
+            }
+        }
     }
     // Where the two ends of opening and closing the player meet: the mini
     // player's cover reports itself here, the sheet its offset, and the player
@@ -752,18 +768,20 @@ private fun BitChordApp(
     val navigator = viewModel.navigator
     val detailStack by viewModel.detailStack.collectAsStateWithLifecycle()
     val topEntry = navigator.visibleEntry(detailStack.size)
-    // An artist's open shelf is drawn by the artist page itself, so it is not a
-    // route the page area switches to — only the shelf the page is showing.
-    val artistShelfRoute = topEntry?.route as? AppRoute.ArtistShelf
-    val visibleEntry = topEntry?.takeIf { artistShelfRoute == null }
-    val detailActiveShelf = artistShelfRoute?.shelf
-    /** The route on screen, or null when a release page or a tab is. */
-    val route = visibleEntry?.route
     /**
      * The release page at the top of its stack, whether or not a route
      * covers it. Most things want [detail] — the one actually on screen.
      */
     val topDetail = detailStack.lastOrNull()
+    // An artist's open shelf / top songs view is drawn by the artist page
+    // itself, so it is not a route the page area switches to.
+    val artistShelfRoute = topEntry?.route as? AppRoute.ArtistShelf
+    val artistTopSongsRoute = topEntry?.route as? AppRoute.ArtistTopSongs
+    val visibleEntry = topEntry?.takeIf { artistShelfRoute == null && artistTopSongsRoute == null }
+    val detailActiveShelf = artistShelfRoute?.takeIf { it.browseId == topDetail?.browseId }?.shelf
+    val detailTopSongsOpen = artistTopSongsRoute?.browseId == topDetail?.browseId
+    /** The route on screen, or null when a release page or a tab is. */
+    val route = visibleEntry?.route
     /** The release page on screen, or null when a route or a tab is. */
     val detail = topDetail?.takeIf { visibleEntry == null }
     // The reorder list lives on its playlist's page; leaving that page by any
@@ -2059,6 +2077,11 @@ private fun BitChordApp(
     // card opens the same way from either.
     val onLibraryItemClick: (ShelfItem) -> Unit = { item ->
         item.browseId?.let { id ->
+            if (id == HISTORY_FOLDER_BROWSE_ID) {
+                navigator.push(AppRoute.History)
+                viewModel.loadHistory()
+                return@let
+            }
             if ((id == "local:all" || id == "local:downloads") && !LocalMediaRepository.hasStoragePermission(context)) {
                 mediaPermissionLauncher.launch(mediaPermission)
             }
@@ -2634,14 +2657,13 @@ private fun BitChordApp(
     }
 
     // One step back, from anywhere: the page on top of the stack, then a mood
-    // or genre opened inside Explore, then any tab but Home back to Home. Only
-    // Home itself hands back to the system, which is what actually closes or
-    // minimizes the app. The gesture and the bar's back button both come here,
-    // so they can never disagree about what is on top.
+    // or genre opened inside Explore, then any other tab back to the tab where
+    // the app was last closed/opened ([defaultBackTab]). Only that root tab
+    // hands back to the system, minimizing or closing the app.
     val canGoBack = navigator.entries.isNotEmpty() || detailStack.isNotEmpty() ||
-        selectedMoodGenre != null || selectedTab != TAB_HOME
+        selectedMoodGenre != null || selectedTab != defaultBackTab
     val goBack: () -> Unit = {
-        if (!navigator.pop() && !viewModel.closeMoodGenre()) selectedTab = TAB_HOME
+        if (!navigator.pop() && !viewModel.closeMoodGenre()) selectedTab = defaultBackTab
     }
 
     Box(
@@ -3048,6 +3070,11 @@ private fun BitChordApp(
                                 activeShelf = detailActiveShelf,
                                 onActiveShelfChange = { shelf ->
                                     if (shelf != null) navigator.push(AppRoute.ArtistShelf(page.browseId, shelf))
+                                    else navigator.pop()
+                                },
+                                showingTopSongs = detailTopSongsOpen && page.browseId == detail?.browseId,
+                                onShowingTopSongsChange = { open, title ->
+                                    if (open) navigator.push(AppRoute.ArtistTopSongs(page.browseId, title))
                                     else navigator.pop()
                                 },
                                 // Album/playlist playback hands the page snapshot to
@@ -3549,10 +3576,10 @@ private fun BitChordApp(
                         detail.type == BrowseType.PLAYLIST ||
                         detail.type == BrowseType.ARTIST) &&
                     !isLocalDetail
-                val chromePageColor = if (isDetailVisible) {
-                    detailPalette.background
-                } else {
-                    MaterialTheme.colorScheme.background
+                val chromePageColor = when {
+                    !isDetailVisible -> MaterialTheme.colorScheme.background
+                    detail.type == BrowseType.ARTIST -> detailPalette.wash
+                    else -> detailPalette.background
                 }
                 // Apple's scroll edge: what passes up under the status bar and the
                 // controls is blurred — hardest at the top, none just below the
@@ -3571,7 +3598,12 @@ private fun BitChordApp(
                 // off the same way, from the first pixel of scroll rather than
                 // partway through, since the wordmark is the top of its heading.
                 val artistListState = detail
-                    ?.takeIf { isDetailVisible && it.type == BrowseType.ARTIST }
+                    ?.takeIf {
+                        isDetailVisible &&
+                            it.type == BrowseType.ARTIST &&
+                            detailActiveShelf == null &&
+                            !detailTopSongsOpen
+                    }
                     ?.let { detailListStates.getOrPut(it.browseId) { LazyListState() } }
                 val homeHeadingVisible = route == null && detail == null && selectedTab == TAB_HOME
                 val headerListState = artistListState ?: homeListState.takeIf { homeHeadingVisible }
@@ -3612,6 +3644,7 @@ private fun BitChordApp(
                         AppRoute.History -> stringResource(R.string.history)
                         is AppRoute.LibraryShowAll -> route.shelf.title
                         is AppRoute.ArtistShelf -> route.shelf.title
+                        is AppRoute.ArtistTopSongs -> route.title
                         AppRoute.Moods -> stringResource(R.string.find_your_mood)
                         AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                         AppRoute.DriveBackup -> stringResource(R.string.drive_backup_title)
@@ -3622,7 +3655,8 @@ private fun BitChordApp(
                         is AppRoute.SettingsChoice -> stringResource(route.choice.title)
                         AppRoute.EqualizerPresets -> stringResource(R.string.equalizer_preset)
                         null -> when {
-                            detail != null && detailActiveShelf != null -> detailActiveShelf?.title.orEmpty()
+                            detail != null && detailActiveShelf != null -> detailActiveShelf.title
+                            detail != null && detailTopSongsOpen -> artistTopSongsRoute?.title.orEmpty()
                             detail != null -> detail.title
                             selectedMoodGenre != null -> selectedMoodGenre?.title.orEmpty()
                             else -> tabs[selectedTab].let {
@@ -3635,13 +3669,13 @@ private fun BitChordApp(
                     transparentBackdrop = true,
                     artworkPageChrome = true,
                     backButtonHazeState = hazeState,
-                    trailingTitle = if (detail != null && detailActiveShelf != null) detail.title else null,
+                    trailingTitle = if (detail != null && (detailActiveShelf != null || detailTopSongsOpen)) detail.title else null,
                     // Search has no large in-list header to hand the title back to —
                     // the field takes that space — so its bar title is always up.
                     scrolled = {
                         when {
                             route != null -> true
-                            detail != null && detailActiveShelf != null -> true
+                            detail != null && (detailActiveShelf != null || detailTopSongsOpen) -> true
                             detail != null -> detailScrolled
                             selectedMoodGenre != null -> true
                             else -> scrolled || selectedTab == TAB_SEARCH
@@ -3714,23 +3748,6 @@ private fun BitChordApp(
                         // None on Settings or the pages opened from it: those are
                         // about the account, and the photo would only reopen them.
                         if (!(route != null && AppRoute.Settings in navigator)) {
-                            // Left of the account photo, and only on Library itself:
-                            // a history is a record of what was played, which reads
-                            // as that tab's business rather than every tab's.
-                            if (route == null && detail == null && selectedTab == TAB_LIBRARY) {
-                                IconButton(
-                                    onClick = {
-                                        navigator.push(AppRoute.History)
-                                        viewModel.loadHistory()
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.History,
-                                        contentDescription = stringResource(R.string.listening_history),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
                             // Left of the account photo, and only on a Library
                             // "Show all" grid — the same control the Downloads
                             // folder offers (see `LocalSearchField`), adapted to

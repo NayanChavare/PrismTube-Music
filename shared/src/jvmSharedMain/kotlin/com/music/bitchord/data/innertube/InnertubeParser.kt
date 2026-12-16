@@ -65,24 +65,31 @@ object InnertubeParser {
         // for the top result, then one shelf per category). Its promoted top
         // result lives on the card itself, not in a responsive row, so read it
         // first before walking the ordinary result rows.
-        val topResults: List<SearchResult> = if (includeVideos) emptyList() else {
-            collectRenderers(response, "musicCardShelfRenderer")
-                .mapNotNull { card ->
-                    parseCardShelfSong(card)?.let(SearchResult::TopTrack)
-                        ?: parseCardShelfBrowse(card)?.let(SearchResult::Browse)
-                }
+        val cards = if (includeVideos) emptyList() else collectRenderers(response, "musicCardShelfRenderer")
+        val topResults: List<SearchResult> = cards.mapNotNull { card ->
+            parseCardShelfSong(card)?.let(SearchResult::TopTrack)
+                ?: parseCardShelfBrowse(card)?.let { SearchResult.Browse(it, promoted = true) }
         }
-        val rows = collectRenderers(response, "musicResponsiveListItemRenderer")
+        val shelfNodes = collectRenderers(response, "musicShelfRenderer")
+        val rows: List<JsonObject> = if (shelfNodes.isNotEmpty()) {
+            val cardRows = cards.flatMap { collectRenderers(it, "musicResponsiveListItemRenderer") }
+            val shelfRows = shelfNodes
+                .filterNot { shelf ->
+                    shelf.o("title").runs().trim().lowercase(Locale.ROOT) in EXCLUDED_SEARCH_SHELVES
+                }
+                .flatMap { collectRenderers(it, "musicResponsiveListItemRenderer") }
+            cardRows + shelfRows
+        } else {
+            collectRenderers(response, "musicResponsiveListItemRenderer")
+        }
 
         // The rows tucked inside an artist's promoted card, paired with the
         // credit that card bills them to — see [cardShelfCredit]. Matched by
         // identity below, because these are the same renderer objects the walk
         // above already found; a card row is just a row that also sits here.
-        val cardCredits: List<Pair<JsonObject, Credits>> = if (includeVideos) emptyList() else {
-            collectRenderers(response, "musicCardShelfRenderer").flatMap { card ->
-                val credit = cardShelfCredit(card) ?: return@flatMap emptyList()
-                collectRenderers(card, "musicResponsiveListItemRenderer").map { it to credit }
-            }
+        val cardCredits: List<Pair<JsonObject, Credits>> = cards.flatMap { card ->
+            val credit = cardShelfCredit(card) ?: return@flatMap emptyList()
+            collectRenderers(card, "musicResponsiveListItemRenderer").map { it to credit }
         }
 
         val seen = HashSet<String>()
@@ -190,6 +197,11 @@ object InnertubeParser {
         val browseId = endpoint.s("browseId") ?: return null
         val pageType = endpoint.o("browseEndpointContextSupportedConfigs")
             .o("browseEndpointContextMusicConfig").s("pageType").orEmpty()
+        if (browseId.startsWith("MPSP") || browseId.startsWith("MPED") ||
+            "PODCAST" in pageType || "AUDIOBOOK" in pageType || "NON_MUSIC" in pageType
+        ) {
+            return null
+        }
 
         val columns = renderer.a("flexColumns").orEmpty()
         val title = columns.getOrNull(0)
@@ -382,8 +394,9 @@ object InnertubeParser {
                         ?.let(songs::add)
                 }
                 if (moreSongs == null) {
-                    moreSongs = shelf.o("title").a("runs")?.firstOrNull()
-                        .o("navigationEndpoint").o("browseEndpoint").s("browseId")
+                    moreSongs = shelf.o("title").a("runs")?.firstNotNullOfOrNull {
+                        it.o("navigationEndpoint").o("browseEndpoint").s("browseId")
+                    } ?: shelf.o("bottomEndpoint").o("browseEndpoint").s("browseId")
                 }
             }
             section.o("musicCarouselShelfRenderer")?.let { carousel ->
@@ -983,7 +996,9 @@ object InnertubeParser {
         // big song's own title promotes — "tum hi ho", "o maahi" — while the
         // real track sits in the rows below, so it doesn't get the top slot.
         // Read off the page type rather than the word, which is translated.
-        if ("NON_MUSIC_AUDIO_TRACK" in pageType) return null
+        if (browseId.startsWith("MPSP") || browseId.startsWith("MPED") ||
+            "NON_MUSIC_AUDIO_TRACK" in pageType || "PODCAST" in pageType || "AUDIOBOOK" in pageType
+        ) return null
         val title = renderer.o("title").runs()
         if (title.isBlank()) return null
         val subtitle = renderer.o("subtitle").runs()
@@ -1809,6 +1824,9 @@ object InnertubeParser {
     )
     /** Header lines that name the artist, in either header shape. */
     private val HEADER_CREDIT_LINES = listOf("straplineTextOne", "subtitle")
+    private val EXCLUDED_SEARCH_SHELVES = setOf(
+        "podcasts", "episodes", "audiobooks", "profiles",
+    )
     private val TYPE_WORDS = setOf(
         "song", "video", "album", "single", "ep", "artist",
         "playlist", "podcast", "episode",

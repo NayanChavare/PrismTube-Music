@@ -481,29 +481,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _lyricsChecked.value = false
     }
 
-    /**
-     * Selects a provider from the player drawer. Completed hits are applied
-     * from memory; misses are inert; only an untouched provider goes online.
-     */
-    fun selectLyricsProvider(source: LyricsSource) {
-        val request = currentLyricsRequest ?: return
-        when (_lyricsProviderStates.value[source]) {
-            LyricsProviderState.FOUND -> {
-                selectedLyricsSource = source
-                lyricsProviderResults[source]?.let(::showLyricsResult)
-            }
-            LyricsProviderState.FETCHING -> {
-                // Apply it as soon as the already-running automatic attempt completes.
-                selectedLyricsSource = source
-            }
-            LyricsProviderState.NOT_FETCHED, null -> {
-                selectedLyricsSource = source
-                fetchLyricsProvider(request, lyricsGeneration, source)
-            }
-            LyricsProviderState.NOT_FOUND -> Unit
-        }
-    }
-
     private fun fetchLyricsProvider(
         request: LyricsRequest,
         generation: Long,
@@ -1801,13 +1778,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (libraryStale) {
             libraryStale = false
             when (_library.value) {
-                is UiState.Success -> refresh(Feed.LIBRARY)
+                is UiState.Success -> refresh(Feed.LIBRARY, silent = true)
                 is UiState.Error -> loadLibrary(force = true)
                 is UiState.Loading -> loadLibrary(force = true)
             }
         } else if (_library.value !is UiState.Success || cached == null || !LibraryCache.isFresh(cached)) {
             when (_library.value) {
-                is UiState.Success -> refresh(Feed.LIBRARY)
+                is UiState.Success -> refresh(Feed.LIBRARY, silent = true)
                 else -> loadLibrary(force = false)
             }
         }
@@ -1964,27 +1941,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _refreshing = MutableStateFlow(emptySet<Feed>())
     val refreshing: StateFlow<Set<Feed>> = _refreshing.asStateFlow()
+    private val inFlightRefreshes = HashMap<Feed, Job>()
 
     /**
      * Re-fetches [feed] in place. Unlike the `load*` entry points this leaves
      * the current content on screen rather than dropping back to the loading
      * state — a refresh that swapped the page for a spinner would be a worse
      * experience than the stale content it replaces.
+     *
+     * Automatic refreshes pass [silent] = true so updated content arrives in
+     * the background without flashing a pull-to-refresh or top-bar spinner.
      */
-    fun refresh(feed: Feed) {
-        if (feed in _refreshing.value) return
+    fun refresh(feed: Feed, silent: Boolean = false) {
         if ((feed == Feed.LIBRARY || feed == Feed.MIXES) && !_signedIn.value) return
-        val identity = listenerKey()
-        _refreshing.value = _refreshing.value + feed
-        viewModelScope.launch {
-            when (feed) {
-                Feed.HOME -> refreshHome(identity)
-                Feed.EXPLORE -> fetchExplore()
-                Feed.LIBRARY -> fetchLibrary(identity)
-                Feed.MIXES -> fetchMixes(identity)
-            }
-            _refreshing.value = _refreshing.value - feed
+        if (silent) {
+            if (feed in _refreshing.value || inFlightRefreshes[feed]?.isActive == true) return
+        } else {
+            if (feed in _refreshing.value) return
+            inFlightRefreshes[feed]?.cancel()
+            _refreshing.value = _refreshing.value + feed
         }
+        val identity = listenerKey()
+        lateinit var launched: Job
+        launched = viewModelScope.launch {
+            try {
+                when (feed) {
+                    Feed.HOME -> refreshHome(identity)
+                    Feed.EXPLORE -> fetchExplore()
+                    Feed.LIBRARY -> fetchLibrary(identity)
+                    Feed.MIXES -> fetchMixes(identity)
+                }
+            } finally {
+                if (!silent) _refreshing.value = _refreshing.value - feed
+                if (inFlightRefreshes[feed] === launched) inFlightRefreshes.remove(feed)
+            }
+        }
+        inFlightRefreshes[feed] = launched
     }
 
     fun loadExplore() {
@@ -2834,17 +2826,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_searchLoadingMore.value) return
         _searchLoadingMore.value = true
         viewModelScope.launch {
-            val next = YtMusicRepository.searchContinuation(token, session.filter)
-            val stillCurrent = searchSession == session && session.requestId == newestRequestId.get()
-            if (stillCurrent) {
-                next.onSuccess { page ->
-                    val current = (_results.value as? UiState.Success)?.data.orEmpty()
-                    val merged = (current + page.rows).distinctBy(::searchResultKey)
-                    searchCache.put(session.key, SearchCacheEntry(merged, page.continuation))
-                    searchSession = session.copy(continuation = page.continuation)
-                    _results.value = UiState.Success(merged)
+            try {
+                val next = YtMusicRepository.searchContinuation(token, session.filter)
+                val stillCurrent = searchSession == session && session.requestId == newestRequestId.get()
+                if (stillCurrent) {
+                    next.onSuccess { page ->
+                        val current = (_results.value as? UiState.Success)?.data.orEmpty()
+                        val merged = (current + page.rows).distinctBy(::searchResultKey)
+                        searchCache.put(session.key, SearchCacheEntry(merged, page.continuation))
+                        searchSession = session.copy(continuation = page.continuation)
+                        _results.value = UiState.Success(merged)
+                    }
                 }
-                _searchLoadingMore.value = false
+            } finally {
+                if (searchSession == session && session.requestId == newestRequestId.get()) {
+                    _searchLoadingMore.value = false
+                }
             }
         }
     }

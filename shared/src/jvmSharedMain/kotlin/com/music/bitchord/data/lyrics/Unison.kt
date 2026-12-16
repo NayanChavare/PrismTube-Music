@@ -46,10 +46,27 @@ object Unison {
             .build()
 
         val body = lyricsGet(url.toString()) ?: return@withContext null
+        val entry = matchedEntry(body, title, artist) ?: return@withContext null
+        linesOf(entry)
+    }
+
+    internal fun matchedEntry(body: String, title: String, artist: String): Entry? {
         val response = runCatching { lyricsJson.decodeFromString<Response>(body) }.getOrNull()
-            ?: return@withContext null
-        if (response.success != true) return@withContext null
-        linesOf(response.data ?: return@withContext null)
+            ?: return null
+        if (response.success != true) return null
+        val entry = response.data ?: return null
+        if (!lyricsTrackMatches(
+                wantedTitle = title,
+                wantedArtist = artist,
+                candidateTitle = entry.song,
+                candidateArtist = entry.artist,
+                requireSameVersion = true,
+                allowBlankCandidate = true,
+            )
+        ) {
+            return null
+        }
+        return entry
     }
 
     /** The three shapes, told apart by what the entry says it is. */

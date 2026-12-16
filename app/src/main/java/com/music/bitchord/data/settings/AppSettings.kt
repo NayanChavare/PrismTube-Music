@@ -921,7 +921,7 @@ object AppSettings {
             )
         }.getOrDefault(LastPlayerScreen.MAIN)
         syncedLyrics.value = true
-        lastSelectedTab.value = prefs.getInt(KEY_LAST_SELECTED_TAB, 0).coerceIn(0, 4)
+        lastSelectedTab.value = prefs.getInt(KEY_LAST_SELECTED_TAB, 0).let { if (it in 0..3) it else 0 }
         LyricsRepository.importProviderCache(
             providerJson = prefs.getString(KEY_LYRICS_PROVIDER_CACHE, null),
             lyricsCacheJson = readLyricsCacheFile(),
@@ -1354,11 +1354,12 @@ object AppSettings {
     }
 
     fun setLastSelectedTab(tab: Int) {
-        val clamped = tab.coerceIn(0, 4)
-        if (lastSelectedTab.value == clamped && this::prefs.isInitialized && prefs.contains(KEY_LAST_SELECTED_TAB)) return
-        lastSelectedTab.value = clamped
+        // Search (4) is never a landing/default page; keep the preceding Home/Explore/Radio/Library tab.
+        if (tab !in 0..3) return
+        if (lastSelectedTab.value == tab && this::prefs.isInitialized && prefs.contains(KEY_LAST_SELECTED_TAB)) return
+        lastSelectedTab.value = tab
         if (this::prefs.isInitialized) {
-            prefs.edit().putInt(KEY_LAST_SELECTED_TAB, clamped).apply()
+            prefs.edit().putInt(KEY_LAST_SELECTED_TAB, tab).apply()
         }
     }
 

@@ -127,4 +127,14 @@ class AppNavigatorTest {
         assertTrue(navigator.pop())
         assertTrue(navigator.visibleRoute() is AppRoute.LibraryShowAll)
     }
+
+    @Test
+    fun artistTopSongsInterleavesWithArtistDetail() {
+        releases += "artist"
+        navigator.push(AppRoute.ArtistTopSongs("UC123", "Top songs"))
+        assertTrue(navigator.visibleRoute() is AppRoute.ArtistTopSongs)
+        assertTrue(navigator.pop())
+        assertNull(navigator.visibleRoute())
+        assertEquals(listOf("artist"), releases)
+    }
 }

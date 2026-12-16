@@ -26,6 +26,7 @@ object LrcLib {
 
     private const val BASE = "https://lrclib.net/api"
     private const val AGENT = LYRICS_AGENT
+    private const val DURATION_TOLERANCE_SECONDS = 8.0
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -49,13 +50,27 @@ object LrcLib {
             .addQueryParameter("duration", seconds.toString())
             .build()
         val body = get(url.toString()) ?: return null
-        return (json.parseToJsonElement(body) as? JsonObject)
-            ?.get("syncedLyrics")?.jsonPrimitive?.contentOrNull
+        val obj = json.parseToJsonElement(body) as? JsonObject ?: return null
+        val hitTitle = obj["trackName"]?.jsonPrimitive?.contentOrNull
+        val hitArtist = obj["artistName"]?.jsonPrimitive?.contentOrNull
+        if (!lyricsTrackMatches(
+                wantedTitle = title,
+                wantedArtist = artist,
+                candidateTitle = hitTitle,
+                candidateArtist = hitArtist,
+                requireSameVersion = true,
+                allowBlankCandidate = true,
+            )
+        ) {
+            return null
+        }
+        return obj["syncedLyrics"]?.jsonPrimitive?.contentOrNull
     }
 
     /**
-     * Fuzzy fallback. Prefers whichever hit is closest in length to what we're
-     * actually playing — same song, different edit, would drift otherwise.
+     * Fuzzy fallback. Prefers whichever hit matches [title] and [artist] and
+     * sits within [DURATION_TOLERANCE_SECONDS] of what we're playing — same
+     * song, different artist or wrong edit would drift or show unrelated words.
      */
     private fun bestSearchHit(title: String, artist: String, seconds: Int): String? {
         val url = "$BASE/search".toHttpUrl().newBuilder()
@@ -63,12 +78,38 @@ object LrcLib {
             .addQueryParameter("artist_name", artist)
             .build()
         val body = get(url.toString()) ?: return null
+        return bestSearchHitFromJson(body, title, artist, seconds)
+    }
+
+    internal fun bestSearchHitFromJson(
+        body: String,
+        title: String,
+        artist: String,
+        seconds: Int,
+    ): String? {
         val hits = json.parseToJsonElement(body) as? JsonArray ?: return null
         val syncedHits = hits.mapNotNull { it as? JsonObject }
-            .filter { it["syncedLyrics"]?.jsonPrimitive?.contentOrNull?.isNotBlank() == true }
+            .filter { hit ->
+                if (hit["syncedLyrics"]?.jsonPrimitive?.contentOrNull?.isNotBlank() != true) {
+                    return@filter false
+                }
+                val hitTitle = hit["trackName"]?.jsonPrimitive?.contentOrNull
+                val hitArtist = hit["artistName"]?.jsonPrimitive?.contentOrNull
+                val duration = hit["duration"]?.jsonPrimitive?.doubleOrNull
+                val durationOk = seconds <= 0 || duration == null ||
+                    abs(duration - seconds) <= DURATION_TOLERANCE_SECONDS
+                durationOk && lyricsTrackMatches(
+                    wantedTitle = title,
+                    wantedArtist = artist,
+                    candidateTitle = hitTitle,
+                    candidateArtist = hitArtist,
+                    requireSameVersion = true,
+                    allowBlankCandidate = false,
+                )
+            }
         val match = if (seconds > 0) {
             syncedHits.minByOrNull {
-                val d = it["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+                val d = it["duration"]?.jsonPrimitive?.doubleOrNull ?: seconds.toDouble()
                 abs(d - seconds)
             }
         } else {

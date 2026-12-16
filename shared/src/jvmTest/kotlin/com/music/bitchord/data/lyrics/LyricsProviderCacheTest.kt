@@ -20,7 +20,7 @@ class LyricsProviderCacheTest {
     fun `persisted cache hit returns lyrics immediately without calling any remote provider`() = runBlocking {
         val cacheJson = """
             {
-              "version": 4,
+              "version": 5,
               "entries": [
                 {
                   "key": "vid123",
@@ -58,7 +58,7 @@ class LyricsProviderCacheTest {
     fun `synced provider preference puts Apple word-synced tier ahead of fallback sticky cache`() {
         val providerJson = """
             {
-              "version": 4,
+              "version": 5,
               "preferredApple": "BETTER_LYRICS",
               "appleArtists": {
                 "ariana grande": "BETTER_LYRICS_PORTATO"
@@ -121,7 +121,7 @@ class LyricsProviderCacheTest {
 
     @Test
     fun `default Apple order prioritizes BETTER_LYRICS ahead of LRC_RED and BINI_LYRICS`() {
-        val providerJson = """{"version":4,"preferredFallback":"YOUTUBE_MUSIC"}"""
+        val providerJson = """{"version":5,"preferredFallback":"YOUTUBE_MUSIC"}"""
         LyricsRepository.importProviderCache(providerJson = providerJson, lyricsCacheJson = null)
 
         val defaultOrder = listOf(
@@ -157,10 +157,39 @@ class LyricsProviderCacheTest {
     }
 
     @Test
+    fun `pre-v5 persisted lyrics cache payloads are discarded on import`() {
+        val oldProviderJson = """{"version":4,"tracks":{"Q3TWR-Rs4A8":"KUGOU"}}"""
+        val oldCacheJson = """
+            {
+              "version": 4,
+              "entries": [
+                {
+                  "key": "Q3TWR-Rs4A8",
+                  "source": "KUGOU",
+                  "lines": [
+                    { "timeMs": 860, "text": "머릿속 스위치를" }
+                  ],
+                  "savedAtMs": 1000
+                }
+              ]
+            }
+        """.trimIndent()
+        LyricsRepository.importProviderCache(providerJson = oldProviderJson, lyricsCacheJson = oldCacheJson)
+
+        val seq = listOf(LyricsSource.LRC_RED, LyricsSource.KUGOU)
+        assertEquals(
+            null,
+            LyricsRepository.trackStickySource(seq, "Q3TWR-Rs4A8", "Noise Cancelling Headphones (Calm Version)", "Sylvia Daley"),
+        )
+        val exported = LyricsRepository.exportCachedLyricsJson()
+        assertTrue("Q3TWR-Rs4A8" !in exported && "머릿속" !in exported)
+    }
+
+    @Test
     fun `provider cache and cached lyrics round-trip through export and import`() {
         val providerJson = """
             {
-              "version": 4,
+              "version": 5,
               "preferredApple": "BETTER_LYRICS",
               "appleArtists": { "billie eilish": "BETTER_LYRICS_PORTATO" },
               "preferredFallback": "LRCLIB",
@@ -168,7 +197,7 @@ class LyricsProviderCacheTest {
               "tracks": { "v1": "UNISON" }
             }
         """.trimIndent()
-        val lyricsJson = """{"version":4,"entries":[{"key":"v1","source":"UNISON","lines":[{"timeMs":500,"text":"line 1"}],"savedAtMs":42}]}"""
+        val lyricsJson = """{"version":5,"entries":[{"key":"v1","source":"UNISON","lines":[{"timeMs":500,"text":"line 1"}],"savedAtMs":42}]}"""
 
         LyricsRepository.importProviderCache(providerJson, lyricsJson)
         val exportedProvider = LyricsRepository.exportProviderCacheJson()
@@ -198,7 +227,7 @@ class LyricsProviderCacheTest {
     fun `cached track url and isrc survive provider cache round-trip`() {
         val providerJson = """
             {
-              "version": 4,
+              "version": 5,
               "preferredApple": "LRC_RED",
               "tracks": { "vidUrl": "LRC_RED" },
               "trackUrls": { "vidUrl": "https://lrc.red/s/USUM72600001.ttml" },

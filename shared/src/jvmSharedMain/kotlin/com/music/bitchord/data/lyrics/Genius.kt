@@ -163,30 +163,41 @@ object Genius {
         }.getOrNull()
     }
 
-    private fun bestMatch(
+    internal fun bestMatch(
         candidates: List<JsonObject>,
         targetTitle: String,
         targetArtist: String,
     ): JsonObject? {
         if (candidates.isEmpty()) return null
-        val normTitle = targetTitle.lowercase(Locale.ROOT)
-        val normArtist = targetArtist.lowercase(Locale.ROOT)
+        val normTitle = lyricCoreOf(targetTitle)
+        val rawNormTitle = lyricNormalized(targetTitle)
+        val normArtist = lyricNormalized(targetArtist)
 
         val scored = candidates.mapNotNull { item ->
-            val title = item["title"]?.jsonPrimitive?.contentOrNull?.lowercase(Locale.ROOT) ?: ""
-            val artist = item["artist_names"]?.jsonPrimitive?.contentOrNull?.lowercase(Locale.ROOT) ?: ""
+            val rawTitle = item["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val rawArtist = item["artist_names"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val candFullTitle = lyricNormalized(rawTitle)
+            val candCoreTitle = lyricCoreOf(rawTitle)
             var score = 0
 
-            val titleMatches = normTitle.isNotBlank() && (title == normTitle || title.contains(normTitle) || normTitle.contains(title))
-            val artistMatches = normArtist.isNotBlank() && (artist == normArtist || artist.contains(normArtist) || normArtist.contains(artist))
+            val titleMatches = rawNormTitle.isNotBlank() && (
+                candFullTitle == rawNormTitle ||
+                    (
+                        normTitle.isNotBlank() && (
+                            candCoreTitle == normTitle ||
+                                (candCoreTitle.length >= 4 && normTitle.length >= 4 && (candCoreTitle.contains(normTitle) || normTitle.contains(candCoreTitle)))
+                            )
+                        )
+                )
+            val artistMatches = targetArtist.isBlank() || lyricArtistsMatch(targetArtist, rawArtist)
 
-            if (!titleMatches && !artistMatches) return@mapNotNull null
+            if (!titleMatches || !artistMatches) return@mapNotNull null
 
-            if (title == normTitle) score += 50
-            else if (titleMatches) score += 25
+            if (candFullTitle == rawNormTitle || candCoreTitle == normTitle) score += 50
+            else score += 25
 
-            if (artistMatches) {
-                if (artist == normArtist) score += 40
+            if (targetArtist.isNotBlank()) {
+                if (lyricNormalized(rawArtist) == normArtist) score += 40
                 else score += 20
             }
 

@@ -322,6 +322,8 @@ fun DetailScreen(
     listState: LazyListState = rememberLazyListState(),
     activeShelf: HomeShelf? = null,
     onActiveShelfChange: (HomeShelf?) -> Unit = {},
+    showingTopSongs: Boolean = false,
+    onShowingTopSongsChange: ((Boolean, String) -> Unit)? = null,
     /**
      * Holding one of the album cards on an artist page — the same menu the
      * shelves on every other tab open, so a release can be queued from
@@ -542,15 +544,23 @@ fun DetailScreen(
         }
     }
 
+    val artistSubPage: ArtistSubPage? = when {
+        activeShelf != null -> ArtistSubPage.Shelf(activeShelf)
+        showingTopSongs && isArtist -> ArtistSubPage.TopSongs
+        else -> null
+    }
     AnimatedContent(
-        targetState = activeShelf,
+        targetState = artistSubPage,
         transitionSpec = {
             fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
         },
         label = "artist_shelf_transition",
-        modifier = modifier.fillMaxSize(),
-    ) { targetShelf ->
-        if (targetShelf == null) {
+        modifier = modifier
+            .fillMaxSize()
+            .background(if (isArtist) palette.wash else palette.background),
+    ) { subPage ->
+        when (subPage) {
+            null -> {
             // An artist's photograph dissolves into [ArtworkPalette.wash]; a
             // release's sleeve sits framed on one flat colour with nothing to
             // dissolve, so it takes the same [ArtworkPalette.background] the
@@ -740,13 +750,22 @@ fun DetailScreen(
                     )
                 } else if (isArtist) {
                     // An artist's full song list would bury the album shelves, so
-                    // it pages sideways four at a time and stops at twenty.
+                    // it pages sideways four at a time and offers "Show all" to
+                    // browse and play the complete Top songs list.
                     item {
-                        val top = state.data.take(MAX_ARTIST_SONGS)
+                        val allSongs = state.data
+                        val top = allSongs.take(MAX_ARTIST_SONGS)
+                        val topSongsTitle = stringResource(R.string.top_songs)
+                        val canShowAllTop = allSongs.size > SONGS_PER_COLUMN * 2 && onShowingTopSongsChange != null
                         val isCurrentRow = playingRowMatcher(top, currentSong)
                         SectionHeading(
-                            title = stringResource(R.string.top_songs),
+                            title = topSongsTitle,
                             palette = palette,
+                            onShowAll = if (canShowAllTop) {
+                                { onShowingTopSongsChange(true, topSongsTitle) }
+                            } else {
+                                null
+                            },
                             horizontalPadding = ARTIST_CONTENT_GUTTER,
                         )
                         BoxWithConstraints {
@@ -773,7 +792,7 @@ fun DetailScreen(
                                             CompactSongRow(
                                                 song = song,
                                                 palette = palette,
-                                                onClick = { onSongClick(top, songIndex) },
+                                                onClick = { onSongClick(allSongs, songIndex) },
                                                 onLongPress = { onSongLongPress(song) },
                                                 downloadedTint = downloadedTint,
                                                 isCurrent = isCurrentRow(song),
@@ -923,18 +942,33 @@ fun DetailScreen(
                             .padding(top = topBarContentPadding(), start = PAGE_GUTTER, end = PAGE_GUTTER),
                     )
                 }
+            }
+        }
+        is ArtistSubPage.Shelf -> ArtistShelfGridPage(
+                shelf = subPage.shelf,
+                palette = palette,
+                onItemClick = onSectionItemClick,
+                onItemLongPress = onSectionItemLongPress,
+                contentPadding = contentPadding,
+            )
+            ArtistSubPage.TopSongs -> ArtistTopSongsPage(
+                songs = rawSongs,
+                palette = palette,
+                downloadedTint = downloadedTint,
+                currentSong = currentSong,
+                isPlaying = isPlaying,
+                onSongClick = onSongClick,
+                onSongLongPress = onSongLongPress,
+                onSongSwipe = onSongSwipe,
+                contentPadding = contentPadding,
+            )
+        }
+}
+}
 
-    }
-} else {
-    ArtistShelfGridPage(
-        shelf = targetShelf,
-        palette = palette,
-        onItemClick = onSectionItemClick,
-        onItemLongPress = onSectionItemLongPress,
-        contentPadding = contentPadding,
-    )
-}
-}
+private sealed interface ArtistSubPage {
+    data object TopSongs : ArtistSubPage
+    data class Shelf(val shelf: HomeShelf) : ArtistSubPage
 }
 
 /**
@@ -2499,6 +2533,60 @@ private fun SectionCard(
 }
 
 @Composable
+private fun ArtistTopSongsPage(
+    songs: List<Song>,
+    palette: ArtworkPalette,
+    downloadedTint: Color?,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    onSongClick: (List<Song>, Int) -> Unit,
+    onSongLongPress: (Song) -> Unit,
+    onSongSwipe: (Song) -> Unit,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    val isCurrentRow = playingRowMatcher(songs, currentSong)
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(
+            top = topBarContentPadding(),
+            bottom = contentPadding.calculateBottomPadding() + 16.dp,
+        ),
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.wash),
+    ) {
+        itemsIndexed(
+            songs,
+            key = { index, song -> "${index}_${song.videoId}" },
+        ) { index, song ->
+            val isCurrent = isCurrentRow(song)
+            SongRow(
+                song = song,
+                onClick = { onSongClick(songs, index) },
+                onLongPress = { onSongLongPress(song) },
+                onSwipeToQueue = { onSongSwipe(song) },
+                rowBackground = Color.Transparent,
+                subtitleColor = palette.onBackgroundVariant,
+                downloadedTint = downloadedTint,
+                isCurrent = isCurrent,
+                isPlaying = isCurrent && isPlaying,
+                activeTint = palette.accent,
+                searchPlayingStyle = true,
+            )
+            if (index < songs.lastIndex) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
+                    thickness = 0.5.dp,
+                    color = palette.divider,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ArtistShelfGridPage(
     shelf: HomeShelf,
     palette: ArtworkPalette,
@@ -2508,7 +2596,7 @@ private fun ArtistShelfGridPage(
     modifier: Modifier = Modifier,
 ) {
     val gridState = rememberLazyGridState()
-    BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
+    BoxWithConstraints(modifier.fillMaxSize().background(palette.wash)) {
         val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
         LazyVerticalGrid(
             columns = GridCells.Fixed(grid.columns),

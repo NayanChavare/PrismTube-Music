@@ -603,7 +603,7 @@ object LyricsRepository {
     private const val MAX_ARTIST_SOURCES = 80
     private const val MAX_TRACK_SOURCES = 240
     private const val MAX_PERSISTED_LYRICS = 120
-    private const val CACHE_VERSION = 4
+    private const val CACHE_VERSION = 5
 
     private val cacheLock = Any()
 
