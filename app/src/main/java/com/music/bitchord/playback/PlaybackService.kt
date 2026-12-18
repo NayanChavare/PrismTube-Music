@@ -624,9 +624,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private var configuredFloatOutput = false
     private var outputReconfigureJob: Job? = null
-    private var pausedForCall = false
-    private var resumingFromCall = false
-    private var transientAudioFocusLossAtMs = 0L
+    private val callTracker = CallPlaybackTracker()
     private var callResumeJob: Job? = null
     private val playbackHaptics by lazy { hapticsFor(this) }
     private val audioModeListener: AudioManager.OnModeChangedListener? =
@@ -972,37 +970,30 @@ class PlaybackService : MediaLibraryService() {
          * on the audio, which is what the media notification shows too.
          */
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
-            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
-                transientAudioFocusLossAtMs = SystemClock.elapsedRealtime()
-            }
+            callTracker.onTransientSuppressionChanged(
+                playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS,
+            )
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (!playWhenReady) {
-                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST ||
-                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE
-                ) {
-                    pausedForCall = false
-                    transientAudioFocusLossAtMs = 0L
+                if (callTracker.onPlaybackStopped(reason, inCallMode = isInCallAudioMode())) {
                     callResumeJob?.cancel()
+                    callResumeJob = null
                 }
-                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
-                    transientAudioFocusLossAtMs = SystemClock.elapsedRealtime()
-                    flushSpatialProcessors()
-                } else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+                ) {
                     flushSpatialProcessors()
                 }
             } else if (isInCallAudioMode()) {
-                // Prevent auto-resume (or focus gain) from sounding through an active call path;
-                // hold paused until the mode settles back to MODE_NORMAL.
-                pausePlaybackForCall()
+                // Prevent auto-resume (or stray focus gain) from sounding through an active call path
+                // without marking a previously paused session as pausedForCall.
+                holdPlayersPausedForCall()
                 return
-            } else {
-                transientAudioFocusLossAtMs = 0L
-                if (!resumingFromCall) {
-                    pausedForCall = false
-                    callResumeJob?.cancel()
-                }
+            } else if (callTracker.onPlaybackStartedOutsideCall()) {
+                callResumeJob?.cancel()
+                callResumeJob = null
             }
             // A pause or resume the listener asked for, or one that arrived
             // from a headset, the notification or audio focus. The queue
@@ -5441,7 +5432,7 @@ class PlaybackService : MediaLibraryService() {
             // Replacing two renderers during a blend would cut one half of it.
             // Wait for the short transition to settle, then swap the engine.
             while (crossfade?.isTransitioning() == true) delay(50)
-            if (isInCallAudioMode()) {
+            if (isInCallAudioMode() || callTracker.pausingForCall || callTracker.pausedForCall || callTracker.resumingFromCall) {
                 applyOutputRoute()
                 return@launch
             }
@@ -5471,23 +5462,36 @@ class PlaybackService : MediaLibraryService() {
         spatialAudioProcessorB.flush()
     }
 
+    private fun holdPlayersPausedForCall() {
+        crossfade?.onSkipRequested()
+        val activeWillStop = player?.playWhenReady == true
+        callTracker.pausingForCall = activeWillStop
+        eachPlayer { it.playWhenReady = false }
+        if (activeWillStop && callTracker.pausingForCall) {
+            // Re-entrant ExoPlayer listener flushes complete on the current Looper message;
+            // reset afterwards if no synchronous stop callback already consumed it.
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                callTracker.pausingForCall = false
+            }
+        } else {
+            callTracker.pausingForCall = false
+        }
+        flushSpatialProcessors()
+    }
+
     private fun pausePlaybackForCall() {
         if (speakers.active) return
         callResumeJob?.cancel()
-        resumingFromCall = false
+        callResumeJob = null
+        callTracker.resumingFromCall = false
         val active = player
-        val recentFocusLoss = transientAudioFocusLossAtMs != 0L &&
-            (SystemClock.elapsedRealtime() - transientAudioFocusLossAtMs) <= CALL_FOCUS_LOSS_WINDOW_MS
-        val wasActive = pausedForCall ||
-            active?.playWhenReady == true ||
-            crossfade?.isTransitioning() == true ||
-            active?.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS ||
-            recentFocusLoss
-        if (!wasActive) return
-        pausedForCall = true
-        crossfade?.onSkipRequested()
-        eachPlayer { it.playWhenReady = false }
-        flushSpatialProcessors()
+        val shouldPause = callTracker.shouldPauseForCall(
+            playWhenReady = active?.playWhenReady == true,
+            crossfadeTransitioning = crossfade?.isTransitioning() == true,
+            transientSuppressed = active?.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS,
+        )
+        if (!shouldPause) return
+        holdPlayersPausedForCall()
     }
 
     private fun onAudioModeChanged(mode: Int) {
@@ -5495,18 +5499,18 @@ class PlaybackService : MediaLibraryService() {
             pausePlaybackForCall()
             return
         }
-        if (mode == AudioManager.MODE_NORMAL && pausedForCall) {
+        if (mode == AudioManager.MODE_NORMAL && callTracker.pausedForCall) {
             callResumeJob?.cancel()
             callResumeJob = scope.launch {
                 // Let the OS audio HAL and Bluetooth HFP->A2DP teardown settle before resuming,
                 // preventing 1-3s of AudioTrack underrun / sample-rate switching crackling.
                 delay(CALL_SETTLE_DELAY_MS)
-                val retryDelays = longArrayOf(0L, 600L, 1_200L)
-                resumingFromCall = true
+                val retryDelays = longArrayOf(0L, 500L, 900L, 1_300L, 1_700L)
+                callTracker.resumingFromCall = true
                 try {
                     for (waitMs in retryDelays) {
                         if (waitMs > 0L) delay(waitMs)
-                        if (!pausedForCall || isInCallAudioMode()) return@launch
+                        if (!callTracker.pausedForCall || isInCallAudioMode() || speakers.active) return@launch
                         flushSpatialProcessors()
                         applyOutputRoute()
                         val active = player ?: return@launch
@@ -5516,15 +5520,14 @@ class PlaybackService : MediaLibraryService() {
                         if (active.playWhenReady &&
                             active.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
                         ) {
-                            pausedForCall = false
-                            transientAudioFocusLossAtMs = 0L
+                            callTracker.finishCallResume()
+                            requestOutputReconfiguration()
                             return@launch
                         }
                     }
-                    pausedForCall = false
-                    transientAudioFocusLossAtMs = 0L
+                    callTracker.finishCallResume()
                 } finally {
-                    resumingFromCall = false
+                    callTracker.resumingFromCall = false
                 }
             }
         }
@@ -7849,7 +7852,6 @@ class PlaybackService : MediaLibraryService() {
         const val MAX_AUTOPLAY_WATCHDOG_ATTEMPTS = 3
         const val MAX_SESSION_HISTORY = 250
         const val MAX_DECODED_MIME_CACHE = 64
-        const val CALL_FOCUS_LOSS_WINDOW_MS = 15_000L
     }
 }
 
