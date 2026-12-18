@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.ui.components.trackArtSize
 import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.data.model.toSong
@@ -763,7 +764,7 @@ private fun TopBrowseCard(
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = item.subtitle.ifBlank {
+                    text = InnertubeParser.stripSubscriberCount(item.subtitle).ifBlank {
                         item.type.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase(Locale.ROOT) }
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -1121,7 +1122,9 @@ private fun RecentSearchEntityRow(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = entity.subtitle.ifBlank { entity.entityType.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase(Locale.ROOT) } },
+                    text = InnertubeParser.stripSubscriberCount(entity.subtitle).ifBlank {
+                        entity.entityType.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase(Locale.ROOT) }
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1186,7 +1189,9 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = item.subtitle.ifBlank { item.type.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase(Locale.ROOT) } },
+                text = InnertubeParser.stripSubscriberCount(item.subtitle).ifBlank {
+                    item.type.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase(Locale.ROOT) }
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

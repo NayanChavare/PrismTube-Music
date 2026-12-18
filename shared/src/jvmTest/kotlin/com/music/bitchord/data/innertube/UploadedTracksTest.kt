@@ -93,4 +93,26 @@ class UploadedTracksTest {
         assertEquals(listOf("plain"), songs.map { it.videoId })
         assertFalse(UploadedTracks.contains("plain"))
     }
+
+    @Test
+    fun musicVideoTypesMarkHistoryRowsAsVideoEvenWithoutAspectInfo() {
+        val songs = parse(
+            row("mv1", musicVideoType = "MUSIC_VIDEO_TYPE_OMV"),
+            row("mv2", musicVideoType = "MUSIC_VIDEO_TYPE_UGC"),
+            row("song1", musicVideoType = "MUSIC_VIDEO_TYPE_ATV"),
+        )
+
+        assertEquals(listOf(true, true, false), songs.map { it.isVideo })
+    }
+
+    @Test
+    fun stripSubscriberCountRemovesSubscribersAndKeepsMonthlyListeners() {
+        assertEquals("Artist", InnertubeParser.stripSubscriberCount("Artist • 1.47K subscribers"))
+        assertEquals("", InnertubeParser.stripSubscriberCount("1.47K subscribers"))
+        assertEquals(
+            "Artist • 256M monthly audience",
+            InnertubeParser.stripSubscriberCount("Artist • 256M monthly audience"),
+        )
+        assertEquals("구독자 1.2만명".let { "" }, InnertubeParser.stripSubscriberCount("구독자 1.2만명"))
+    }
 }

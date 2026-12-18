@@ -28,12 +28,21 @@ import com.music.bitchord.download.SavedCollection
  * and the two remote libraries it can reach.
  */
 @Composable
-fun libraryLinks(): List<LibraryLink> {
+fun libraryLinks(
+    hasDownloads: Boolean = true,
+    hasLocalMusic: Boolean = true,
+): List<LibraryLink> {
     val webdavConfigured by AppSettings.webdavUrl.collectAsStateWithLifecycle()
     val smbHost by AppSettings.smbHost.collectAsStateWithLifecycle()
     val smbShare by AppSettings.smbShare.collectAsStateWithLifecycle()
     val showCacheFolder by AppSettings.showCacheFolder.collectAsStateWithLifecycle()
-    fun link(title: String, subtitle: String, browseId: String, icon: ImageVector = deviceFolderIcon(browseId) ?: Icons.Rounded.Cloud) = LibraryLink(
+    fun link(
+        title: String,
+        subtitle: String,
+        browseId: String,
+        icon: ImageVector = deviceFolderIcon(browseId) ?: Icons.Rounded.Cloud,
+        isQuickTile: Boolean = false,
+    ) = LibraryLink(
         item = ShelfItem(
             title = title,
             subtitle = subtitle,
@@ -42,23 +51,27 @@ fun libraryLinks(): List<LibraryLink> {
             browseId = browseId,
         ),
         icon = icon,
+        isQuickTile = isQuickTile,
     )
     return listOfNotNull(
         link(
             stringResource(R.string.downloads),
             stringResource(R.string.downloaded_songs),
             "local:downloads",
-        ),
+            isQuickTile = true,
+        ).takeIf { hasDownloads },
         link(
             stringResource(R.string.local_music),
             stringResource(R.string.audio_files_on_device),
             "local:all",
-        ),
+            isQuickTile = true,
+        ).takeIf { hasLocalMusic },
         link(
             stringResource(R.string.history),
             stringResource(R.string.listening_history),
             HISTORY_FOLDER_BROWSE_ID,
             icon = Icons.Rounded.History,
+            isQuickTile = true,
         ),
         // Opt-in from Settings → Storage: what the song cache is holding from
         // YouTube. See [com.music.bitchord.playback.AudioCache.cachedSongs].

@@ -128,6 +128,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.music.bitchord.auth.WebSessionMode
@@ -955,6 +958,34 @@ private fun BitChordApp(
     // has anything left to open.
     val downloadedReleases = remember(savedCollections, savedDownloads) {
         Downloads.savedReleases()
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val hasDownloadedSongs by produceState(
+        initialValue = savedDownloads.isNotEmpty() || downloadedReleases.isNotEmpty(),
+        savedDownloads,
+        downloadedReleases,
+        resumeTick,
+        context,
+    ) {
+        value = LocalMediaRepository.getDownloadedSongs(context).isNotEmpty()
+    }
+    val hasLocalMusic by produceState(
+        initialValue = false,
+        localMusicFolderUri,
+        filterNonMusicAudio,
+        savedDownloads,
+        resumeTick,
+        context,
+    ) {
+        value = LocalMediaRepository.getLocalMusic(context).isNotEmpty()
     }
     // Playlists imported without (or instead of) a YouTube Music account live
     // in the app's own store, and sit on the same shelf as the downloaded ones.
@@ -3541,7 +3572,10 @@ private fun BitChordApp(
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
                                 pullState = libraryPull,
                                 contentPadding = listPadding,
-                                links = libraryLinks(),
+                                links = libraryLinks(
+                                    hasDownloads = hasDownloadedSongs,
+                                    hasLocalMusic = hasLocalMusic,
+                                ),
                                 deviceItems = (libraryDeviceItems(downloadedReleases) + localPlaylistItems).map { item ->
                                     val custom = item.browseId?.let { localPlaylistCovers[it] }
                                     if (custom != null) item.copy(thumbnailUrl = custom) else item

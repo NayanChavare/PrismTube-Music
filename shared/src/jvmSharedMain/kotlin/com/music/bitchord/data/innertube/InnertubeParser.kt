@@ -210,25 +210,27 @@ object InnertubeParser {
 
         val subtitle = columns.getOrNull(1)
             .o("musicResponsiveListItemFlexColumnRenderer").o("text").runs()
+        val type = when {
+            "ALBUM" in pageType -> BrowseType.ALBUM
+            "ARTIST" in pageType -> BrowseType.ARTIST
+            "PLAYLIST" in pageType -> BrowseType.PLAYLIST
+            else -> BrowseType.OTHER
+        }
+        val cleanSubtitle = if (type == BrowseType.ARTIST) stripSubscriberCount(subtitle) else subtitle
         // A playlist/album billed as a video chart/compilation — "N videos"
         // in the subtitle, or "video" right in the title, e.g. "Daily Top
         // Music Videos" — would have every row dropped by
         // parseResponsiveListItem anyway, so skip the dead-end card rather
         // than link to an empty page.
-        if (VIDEO_WORD.containsMatchIn(title) || VIDEO_WORD.containsMatchIn(subtitle)) return null
+        if (VIDEO_WORD.containsMatchIn(title) || VIDEO_WORD.containsMatchIn(cleanSubtitle)) return null
 
         return BrowseItem(
             browseId = browseId,
             title = title,
-            subtitle = subtitle,
+            subtitle = cleanSubtitle,
             thumbnailUrl = renderer.o("thumbnail").o("musicThumbnailRenderer")
                 .o("thumbnail").a("thumbnails").best(),
-            type = when {
-                "ALBUM" in pageType -> BrowseType.ALBUM
-                "ARTIST" in pageType -> BrowseType.ARTIST
-                "PLAYLIST" in pageType -> BrowseType.PLAYLIST
-                else -> BrowseType.OTHER
-            },
+            type = type,
         )
     }
 
@@ -437,7 +439,7 @@ object InnertubeParser {
             thumbnailUrl = artistThumbnail(header),
             name = credit.artistName,
             description = parseDescription(response),
-            subscriberCountText = subscriberCount(header),
+            subscriberCountText = null,
             monthlyListenerCount = monthlyListeners(header),
             subscription = subscription(header),
             radio = headerWatchTarget(header, "startRadioButton"),
@@ -821,12 +823,11 @@ object InnertubeParser {
             // is simply absent, which is what makes "remove from playlist"
             // offer itself exactly where it means something.
             setVideoId = renderer.o("playlistItemData").s("playlistSetVideoId"),
-            // The row type word is the clean signal when present ("All" tab);
-            // otherwise a music-video upload gives itself away with widescreen
-            // art where a catalogue track has square album cover art. Not an
-            // episode, whose art is a widescreen still too: it is listened to,
-            // and a "video" is dropped from the All tab's results.
-            isVideo = !episode && (rowType == "video" || thumbnails.isNotSquare()),
+            // The row type word ("All" tab) or watch endpoint musicVideoType
+            // identifies music-video uploads reliably even when a history/feed
+            // row ships cropped square art; widescreen thumbnails catch any
+            // remaining video rows that omit the type field.
+            isVideo = !episode && (rowType == "video" || renderer.isMusicVideoType() || thumbnails.isNotSquare()),
             isPodcast = episode,
             isExplicit = renderer.hasExplicitBadge(),
             // Extract the "Remove from history" feedback token from the row's menu, if present.
@@ -949,7 +950,7 @@ object InnertubeParser {
             artists = completeArtistCredits(artist.orEmpty(), credits.artists),
             albumId = credits.albumId,
             albumName = credits.albumName,
-            isVideo = !episode && (rowType == "video" || thumbnails.isNotSquare()),
+            isVideo = !episode && (rowType == "video" || renderer.isMusicVideoType() || thumbnails.isNotSquare()),
             isPodcast = episode,
             isExplicit = renderer["subtitleBadges"].hasExplicitBadge(),
         )
@@ -1002,20 +1003,22 @@ object InnertubeParser {
         val title = renderer.o("title").runs()
         if (title.isBlank()) return null
         val subtitle = renderer.o("subtitle").runs()
-        if (VIDEO_WORD.containsMatchIn(title) || VIDEO_WORD.containsMatchIn(subtitle)) return null
+        val type = when {
+            "ALBUM" in pageType -> BrowseType.ALBUM
+            "ARTIST" in pageType -> BrowseType.ARTIST
+            "PLAYLIST" in pageType -> BrowseType.PLAYLIST
+            else -> BrowseType.OTHER
+        }
+        val cleanSubtitle = if (type == BrowseType.ARTIST) stripSubscriberCount(subtitle) else subtitle
+        if (VIDEO_WORD.containsMatchIn(title) || VIDEO_WORD.containsMatchIn(cleanSubtitle)) return null
 
         return BrowseItem(
             browseId = browseId,
             title = title,
-            subtitle = subtitle,
+            subtitle = cleanSubtitle,
             thumbnailUrl = renderer.o("thumbnail").o("musicThumbnailRenderer")
                 .o("thumbnail").a("thumbnails").best(),
-            type = when {
-                "ALBUM" in pageType -> BrowseType.ALBUM
-                "ARTIST" in pageType -> BrowseType.ARTIST
-                "PLAYLIST" in pageType -> BrowseType.PLAYLIST
-                else -> BrowseType.OTHER
-            },
+            type = type,
         )
     }
 
@@ -1046,7 +1049,7 @@ object InnertubeParser {
             .o("thumbnail").a("thumbnails")
         return ShelfItem(
             title = title,
-            subtitle = subtitle,
+            subtitle = stripSubscriberCount(subtitle),
             thumbnailUrl = thumbnails.best(),
             videoId = null,
             browseId = browseId,
@@ -1757,9 +1760,14 @@ object InnertubeParser {
         ) {
             return null
         }
+        val isArtistCard = resolvedBrowseId != null && (
+            resolvedBrowseId.startsWith("UC") ||
+                endpoint.o("browseEndpoint").o("browseEndpointContextSupportedConfigs")
+                    .o("browseEndpointContextMusicConfig").s("pageType").orEmpty().contains("ARTIST")
+            )
         return ShelfItem(
             title = title,
-            subtitle = subtitle,
+            subtitle = if (isArtistCard) stripSubscriberCount(subtitle) else subtitle,
             thumbnailUrl = thumbnails.best(),
             videoId = videoId,
             browseId = resolvedBrowseId,
@@ -1836,6 +1844,20 @@ object InnertubeParser {
      * (instead of "50 songs"), or the word right in a title like
      * "Daily Top Music Videos".
      */
+    /** Drops YouTube channel subscriber count segments from artist subtitles while keeping role/monthly listeners. */
+    fun stripSubscriberCount(subtitle: String): String {
+        if (subtitle.isBlank()) return ""
+        return subtitle.split(" • ")
+            .map(String::trim)
+            .filter { it.isNotEmpty() && !SUBSCRIBER_SEGMENT.containsMatchIn(it) }
+            .joinToString(" • ")
+    }
+
+    private val SUBSCRIBER_SEGMENT = Regex(
+        """\bsubscribers?\b|位订阅者|位訂閱者|登録者|구독자|подписчик|abonnés|abonnenten|suscriptores|iscritti|inscritos|subskrybent|abone|pelanggan|ผู้ติดตาม|người đăng ký|מנויים|सदस्य|सब्सक्राइबर""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val VIDEO_WORD = Regex("""\bvideos?\b""", RegexOption.IGNORE_CASE)
 }
 
@@ -1869,6 +1891,12 @@ private fun JsonElement?.hasKey(key: String): Boolean = when (this) {
     is JsonArray -> any { it.hasKey(key) }
     else -> false
 }
+
+/** Whether a row explicitly identifies itself as a music-video or user-video upload. */
+private fun JsonObject.isMusicVideoType(): Boolean =
+    findString("musicVideoType").let {
+        it == "MUSIC_VIDEO_TYPE_OMV" || it == "MUSIC_VIDEO_TYPE_UGC"
+    }
 
 /** Whether a row plays a podcast episode, by the type its play action states. */
 private fun JsonObject.isPodcastEpisode(): Boolean =

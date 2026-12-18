@@ -145,20 +145,6 @@ fun LibraryScreen(
                     )
                 }
             }
-            if (links.isNotEmpty()) {
-                item(key = "links") { LibraryLinkList(links = links, onClick = onShelfItemClick) }
-            }
-            if (deviceItems.isNotEmpty()) {
-                item(key = "shelf:$onDevice") {
-                    val onDeviceShelf = HomeShelf(title = onDevice, items = deviceItems)
-                    LibraryGridShelf(
-                        shelf = onDeviceShelf,
-                        onItemClick = onShelfItemClick,
-                        onItemLongPress = onShelfItemLongPress,
-                        onShowAll = { onShowAll(onDeviceShelf) },
-                    )
-                }
-            }
             if (!signedIn) {
                 item(key = "shelf:$PLAYLISTS") {
                     val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
@@ -177,9 +163,7 @@ fun LibraryScreen(
                         onAction = onSignIn,
                     )
                 }
-                return@LazyColumn
-            }
-            when (state) {
+            } else when (state) {
                 is UiState.Loading -> librarySkeleton()
                 is UiState.Error -> item {
                     MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
@@ -189,8 +173,8 @@ fun LibraryScreen(
                     // is exactly the account most in need of the button that
                     // makes one — so the row is drawn either way, empty but
                     // for the tile that creates the first playlist.
-                    val shelves = state.data.shelves
-                    if (shelves.none { it.title == PLAYLISTS }) {
+                    val orderedShelves = orderedLibraryShelves(state.data.shelves)
+                    if (orderedShelves.none { it.title == PLAYLISTS }) {
                         item(key = "shelf:$PLAYLISTS") {
                             val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
                             PlaylistShelf(
@@ -202,7 +186,8 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    shelves.forEachIndexed { shelfIndex, shelf ->
+                    orderedShelves.forEachIndexed { shelfIndex, rawShelf ->
+                        val shelf = rawShelf.sanitizedForLibrary()
                         item(key = "shelf:$shelfIndex:${shelf.title}") {
                             if (shelf.title == PLAYLISTS) {
                                 val pinnedFirst = shelf.pinnedFirst(pinnedPlaylists)
@@ -226,13 +211,32 @@ fun LibraryScreen(
                     }
                 }
             }
+            if (links.isNotEmpty()) {
+                item(key = "links") { LibraryLinkList(links = links, onClick = onShelfItemClick) }
+            }
+            if (deviceItems.isNotEmpty()) {
+                item(key = "shelf:$onDevice") {
+                    val onDeviceShelf = HomeShelf(title = onDevice, items = deviceItems)
+                    LibraryGridShelf(
+                        shelf = onDeviceShelf,
+                        onItemClick = onShelfItemClick,
+                        onItemLongPress = onShelfItemLongPress,
+                        onShowAll = { onShowAll(onDeviceShelf) },
+                    )
+                }
+            }
         }
     }
 }
 
 /** One of the Library's folder rows: the page [item] opens, behind [icon]. */
 /** [logo], when set, is drawn in place of [icon] — a service's own mark. */
-data class LibraryLink(val item: ShelfItem, val icon: ImageVector, val logo: DrawableResource? = null)
+data class LibraryLink(
+    val item: ShelfItem,
+    val icon: ImageVector,
+    val logo: DrawableResource? = null,
+    val isQuickTile: Boolean = false,
+)
 
 /**
  * Modern quick-access cards for Library destinations (Downloads, Local music,
@@ -241,8 +245,14 @@ data class LibraryLink(val item: ShelfItem, val icon: ImageVector, val logo: Dra
  */
 @Composable
 private fun LibraryLinkList(links: List<LibraryLink>, onClick: (ShelfItem) -> Unit) {
-    val quickLinks = remember(links) { links.take(3) }
-    val extraLinks = remember(links) { links.drop(3) }
+    val quickLinks = remember(links) {
+        val marked = links.filter { it.isQuickTile }
+        if (marked.isNotEmpty() || links.any { it.isQuickTile }) marked else links.take(3)
+    }
+    val extraLinks = remember(links, quickLinks) {
+        val quickSet = quickLinks.toSet()
+        links.filter { it !in quickSet }
+    }
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -531,15 +541,42 @@ private fun PlaylistShelf(
     )
 }
 
-/** A Library shelf's preview row never swipes past this many cards. */
-private const val LIBRARY_ROW_MAX_ITEMS = 5
+/** Minimum preview card count per Library shelf row on narrow phone screens. */
+private const val LIBRARY_ROW_MIN_ITEMS = 5
 
 /**
- * A Library shelf: a sideways-scrolling row of [SHELF_CARD_WIDTH] cards, the
- * same as every other shelf, but stopped at [LIBRARY_ROW_MAX_ITEMS] rather
- * than left to run the shelf's whole length — with a "Show all" beside the
- * title whenever there's more than that, opening the rest as a
- * vertically-scrolling grid instead. See [LibraryGridPage].
+ * Computes how many preview items fit across a [availableWidth] dp Library shelf
+ * row, keeping at least [LIBRARY_ROW_MIN_ITEMS] on phones and expanding on wider
+ * tablet/landscape viewports so rows fill the screen instead of cutting off half-way.
+ */
+internal fun libraryRowMaxItems(availableWidth: androidx.compose.ui.unit.Dp): Int {
+    val step = SHELF_CARD_WIDTH + LIBRARY_GRID_SPACING
+    val fitting = ((availableWidth + LIBRARY_GRID_SPACING) / step).toInt().coerceAtLeast(1)
+    return maxOf(LIBRARY_ROW_MIN_ITEMS, fitting + 2)
+}
+
+/**
+ * Orders Library shelves with Playlists first, followed by Albums and Artists,
+ * preserving any extra shelves afterwards.
+ */
+internal fun orderedLibraryShelves(shelves: List<HomeShelf>): List<HomeShelf> {
+    val rank = mapOf(
+        PLAYLISTS to 0,
+        ALBUMS to 1,
+        ARTISTS to 2,
+    )
+    return shelves.withIndex()
+        .sortedWith(compareBy({ rank[it.value.title] ?: Int.MAX_VALUE }, { it.index }))
+        .map { it.value }
+}
+
+private fun HomeShelf.sanitizedForLibrary(): HomeShelf =
+    if (title == ARTISTS) copy(items = items.map { if (it.subtitle.isBlank()) it else it.copy(subtitle = "") }) else this
+
+/**
+ * A Library shelf: a sideways-scrolling row of [SHELF_CARD_WIDTH] cards, capped
+ * dynamically to the viewport width via [libraryRowMaxItems] with a "Show all"
+ * beside the title whenever more items remain.
  *
  * [leadingCard], if given, occupies the first slot and counts against that
  * cap — see [PlaylistShelf].
@@ -555,30 +592,34 @@ internal fun LibraryGridShelf(
     pinnedPlaylists: List<String> = emptyList(),
 ) {
     val extraCount = (if (leadingCard != null) 1 else 0) + (if (trailingCard != null) 1 else 0)
-    val visibleItems = shelf.items.take((LIBRARY_ROW_MAX_ITEMS - extraCount).coerceAtLeast(0))
-    val cardKeys = remember(visibleItems) { shelfCardKeys(visibleItems) }
-    Column(Modifier.padding(bottom = 26.dp)) {
-        SectionHeader(
-            title = shelf.title,
-            subtitle = shelf.subtitle,
-            onShowAll = onShowAll.takeIf { shelf.items.size + extraCount > LIBRARY_ROW_MAX_ITEMS },
-        )
-        ShelfRow(
-            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
-            flingBehavior = ScrollableDefaults.flingBehavior(),
-        ) {
-            leadingCard?.let { card -> item(key = "leading") { card() } }
-            items(visibleItems.size, key = { cardKeys[it] }) { index ->
-                val item = visibleItems[index]
-                ShelfCard(
-                    item = item,
-                    onClick = { onItemClick(item) },
-                    onLongPress = { onItemLongPress(item) },
-                    isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
-                )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val availableWidth = (maxWidth - PAGE_GUTTER * 2).coerceAtLeast(SHELF_CARD_WIDTH)
+        val maxItems = libraryRowMaxItems(availableWidth)
+        val visibleItems = shelf.items.take((maxItems - extraCount).coerceAtLeast(0))
+        val cardKeys = remember(visibleItems) { shelfCardKeys(visibleItems) }
+        Column(Modifier.padding(bottom = 26.dp)) {
+            SectionHeader(
+                title = shelf.title,
+                subtitle = shelf.subtitle,
+                onShowAll = onShowAll.takeIf { shelf.items.size + extraCount > maxItems },
+            )
+            ShelfRow(
+                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
+                flingBehavior = ScrollableDefaults.flingBehavior(),
+            ) {
+                leadingCard?.let { card -> item(key = "leading") { card() } }
+                items(visibleItems.size, key = { cardKeys[it] }) { index ->
+                    val item = visibleItems[index]
+                    ShelfCard(
+                        item = item,
+                        onClick = { onItemClick(item) },
+                        onLongPress = { onItemLongPress(item) },
+                        isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
+                    )
+                }
+                trailingCard?.let { card -> item(key = "trailing") { card() } }
             }
-            trailingCard?.let { card -> item(key = "trailing") { card() } }
         }
     }
 }
@@ -622,7 +663,7 @@ fun LibraryGridPage(
     // Pinning wins over the default order, but an explicit sort is a stronger,
     // more deliberate signal than a pin and is left to reorder the whole grid,
     // pinned cards included.
-    val sortedShelf = shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
+    val sortedShelf = shelf.sanitizedForLibrary().pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
     val gridCardKeys = remember(sortedShelf.items) { shelfCardKeys(sortedShelf.items) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
@@ -688,5 +729,7 @@ private fun HomeShelf.sortedForLibrary(sort: LibrarySort): HomeShelf = when (sor
     )
 }
 
-/** The library feed whose cards are the account's own — see [PlaylistShelf]. */
+/** The library feeds in display order — see [PlaylistShelf] and [orderedLibraryShelves]. */
 private const val PLAYLISTS = YtMusicRepository.PLAYLISTS_SHELF
+private const val ALBUMS = YtMusicRepository.ALBUMS_SHELF
+private const val ARTISTS = YtMusicRepository.ARTISTS_SHELF

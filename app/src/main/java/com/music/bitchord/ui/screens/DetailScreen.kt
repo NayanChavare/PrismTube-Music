@@ -685,8 +685,7 @@ fun DetailScreen(
             // than sitting between the action row and the songs.
             // The artist's counts close it, under the text, so a page whose blurb is
             // empty still gets the section for them.
-            val hasStats = isArtist &&
-                (page.subscriberCountText != null || page.monthlyListenerCount != null)
+            val hasStats = isArtist && page.monthlyListenerCount != null
             // The header holds Apple's logo here, so the ink goes at the foot of the page instead.
             val aboutSignature = if (isArtist && appleArt?.logoUrl != null) signature else null
             val showAbout = (!description.isNullOrBlank() &&
@@ -706,7 +705,6 @@ fun DetailScreen(
                         stats = if (hasStats) {
                             {
                                 ArtistStatsRow(
-                                    subscriberCountText = page.subscriberCountText,
                                     monthlyListenerCount = page.monthlyListenerCount,
                                     palette = palette,
                                 )
@@ -1937,10 +1935,9 @@ private fun CircleIconButton(
     }
 }
 
-/** "1.2M subscribers" and "3.4M monthly listeners", off the artist header. */
+/** "3.4M monthly listeners", off the artist header. */
 @Composable
 private fun ArtistStatsRow(
-    subscriberCountText: String?,
     monthlyListenerCount: String?,
     palette: ArtworkPalette,
 ) {
@@ -1953,17 +1950,8 @@ private fun ArtistStatsRow(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.Start,
     ) {
-        // YouTube's own count text already reads "1.2M subscribers" in full,
-        // so only the number is kept and the label re-said in the app's own
-        // words — the one way to fit both stats on one line on a narrow
-        // screen without either wrapping into two.
-        subscriberCountText?.let {
-            StatChip(
-                icon = Icons.Rounded.Person,
-                text = stringResource(R.string.subscribers, it.substringBefore(' ')),
-                palette = palette,
-            )
-        }
+        // YouTube's own count text already reads "3.4M monthly listeners" in full,
+        // so only the number is kept and the label re-said in the app's own words.
         monthlyListenerCount?.let {
             StatChip(
                 icon = Icons.Rounded.GraphicEq,

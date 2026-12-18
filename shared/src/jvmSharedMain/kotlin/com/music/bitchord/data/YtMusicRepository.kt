@@ -176,6 +176,7 @@ object YtMusicRepository {
                     thumbnailUrl = it.thumbnailUrl,
                     videoId = it.videoId,
                     browseId = null,
+                    isVideo = it.isVideo,
                 )
             },
         )
@@ -596,7 +597,9 @@ object YtMusicRepository {
             val shelves = LIBRARY_FEEDS
                 .map { (title, browseId) ->
                     async {
-                        HomeShelf(title, runCatching { libraryItemsPaged(browseId) }.getOrDefault(emptyList()))
+                        val raw = runCatching { libraryItemsPaged(browseId) }.getOrDefault(emptyList())
+                        val items = if (title == ARTISTS_SHELF) raw.map { it.copy(subtitle = "") } else raw
+                        HomeShelf(title, items)
                     }
                 }
                 .awaitAll()
@@ -1001,11 +1004,13 @@ object YtMusicRepository {
      * turns those features off.
      */
     const val PLAYLISTS_SHELF = "Playlists"
+    const val ALBUMS_SHELF = "Albums"
+    const val ARTISTS_SHELF = "Artists"
 
     private val LIBRARY_FEEDS = listOf(
         PLAYLISTS_SHELF to LIBRARY_PLAYLISTS,
-        "Albums" to "FEmusic_liked_albums",
-        "Artists" to "FEmusic_library_corpus_artists",
+        ALBUMS_SHELF to "FEmusic_liked_albums",
+        ARTISTS_SHELF to "FEmusic_library_corpus_artists",
         "Podcasts" to "FEmusic_library_non_music_audio_list",
     )
 

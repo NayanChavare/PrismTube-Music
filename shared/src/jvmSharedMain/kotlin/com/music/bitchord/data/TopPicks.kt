@@ -327,7 +327,7 @@ object TopPicks {
         return TopPick(
             kind = TopPickKind.FEATURED_ARTIST,
             title = artist.name,
-            subtitle = artist.page.monthlyListenerCount ?: artist.page.subscriberCountText.orEmpty(),
+            subtitle = artist.page.monthlyListenerCount.orEmpty(),
             artistName = artist.name,
             artistBrowseId = artist.browseId,
             images = listOf(face),

@@ -73,4 +73,31 @@ class LocalMediaFilterTest {
             ),
         )
     }
+
+    @Test
+    fun acceptsAudioFormatsAcrossExpandedDirectories() {
+        for ((name, path) in listOf(
+            "demo.wav" to "/storage/emulated/0/Download/demo.wav",
+            "live.opus" to "/storage/emulated/0/Documents/Audio/live.opus",
+            "track.wma" to "/storage/emulated/0/Sounds/track.wma",
+            "clip.amr" to "/storage/emulated/0/CustomFolder/clip.amr",
+        )) {
+            assertTrue(
+                name,
+                LocalMediaRepository.isEligibleLocalMusic(
+                    durationMs = 95_000,
+                    displayName = name,
+                    path = path,
+                ),
+            )
+        }
+        assertTrue(
+            LocalMediaRepository.isEligibleLocalMusic(
+                durationMs = 95_000,
+                displayName = "picked.wav",
+                path = "/storage/emulated/0/Recordings/picked.wav",
+                skipPathCheck = true,
+            ),
+        )
+    }
 }
