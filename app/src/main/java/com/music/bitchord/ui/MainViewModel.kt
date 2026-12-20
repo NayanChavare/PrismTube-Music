@@ -103,6 +103,7 @@ import com.music.bitchord.playback.contextEntryKey
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
 import com.music.bitchord.data.LocalGroup
 import com.music.bitchord.data.DetailCache
+import com.music.bitchord.data.AccountAvatarCache
 import com.music.bitchord.data.LibraryCache
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
@@ -1793,6 +1794,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         DetailCache.init(app)
         LibraryCache.init(app)
+        AccountAvatarCache.init(app)
+        hydrateAccountFromSession()
         hydrateLibraryFromCache()
         startSearchPipeline()
         startSuggestPipeline()
@@ -1901,32 +1904,66 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun hydrateAccountFromSession() {
+        val session = authStore.activeSession ?: return
+        val profileId = _activeProfileId.value ?: session.activeProfileId
+        val profile = session.profiles.firstOrNull { it.profileId == profileId }
+            ?: session.profiles.firstOrNull()
+        val cachedAvatar = profile?.let {
+            AccountAvatarCache.cachedUri(session.accountId, it.profileId)
+        }
+        val avatar = cachedAvatar ?: profile?.avatar
+        val name = profile?.name?.takeIf { it.isNotBlank() } ?: session.name
+        val email = profile?.handle?.takeIf { it.isNotBlank() } ?: session.email
+        if (name.isNotBlank() || email.isNotBlank() || avatar != null) {
+            _account.value = Account(name = name, email = email, thumbnailUrl = avatar)
+        }
+    }
+
     private fun loadAccount() {
         val identity = listenerKey()
+        val accountId = _activeAccountId.value
+        val profileId = _activeProfileId.value
         viewModelScope.launch {
             val account = YtMusicRepository.account().getOrNull()
             if (identity != listenerKey()) return@launch
-            _account.value = account
-            // A channel picked in the in-app browser arrives as ids and nothing
-            // else — the page's `ytcfg` never says what the channel is called.
-            // The account menu, asked *as* that channel, answers with its name,
-            // which is what the settings row needs to show.
-            if (account != null && _selectedChannelKey.value != null) {
-                _selectedChannelName.value = account.name
-                val accountId = _activeAccountId.value
-                val profileId = _activeProfileId.value
-                val session = accountId?.let { id -> authStore.sessions.firstOrNull { it.accountId == id } }
-                val updated = session?.let { saved -> saved.copy(
-                    name = account.name, email = account.email,
-                    profiles = saved.profiles.map { profile ->
-                        if (profile.profileId == profileId) profile.copy(
-                            name = account.name, handle = account.email, avatar = account.thumbnailUrl,
-                        ) else profile
-                    },
-                ) }
+            if (account == null) return@launch
+            val remoteAvatar = account.thumbnailUrl
+            val existingLocal = if (accountId != null && profileId != null) {
+                AccountAvatarCache.cachedUri(accountId, profileId)
+            } else {
+                null
+            }
+            // Show cached local photo immediately to avoid flickering/reloading.
+            _account.value = account.copy(thumbnailUrl = existingLocal ?: remoteAvatar)
+
+            // Persist profile metadata (including avatar URL) so cold start never waits for network.
+            if (accountId != null && profileId != null) {
+                val session = authStore.sessions.firstOrNull { it.accountId == accountId }
+                val updated = session?.let { saved ->
+                    saved.copy(
+                        name = if (saved.activeProfileId == profileId) account.name else saved.name,
+                        email = if (saved.activeProfileId == profileId && account.email.isNotBlank()) account.email else saved.email,
+                        profiles = saved.profiles.map { profile ->
+                            if (profile.profileId == profileId) profile.copy(
+                                name = account.name,
+                                handle = account.email,
+                                avatar = remoteAvatar ?: profile.avatar,
+                            ) else profile
+                        },
+                    )
+                }
                 if (updated != null) {
                     authStore.upsertSession(updated, activate = false)
                     _googleAccounts.value = authStore.sessions
+                }
+                if (_selectedChannelKey.value != null) {
+                    _selectedChannelName.value = account.name
+                }
+                // Only downloads if remote URL changed or local file is missing.
+                val cachedUri = AccountAvatarCache.ensureCached(accountId, profileId, remoteAvatar)
+                if (identity == listenerKey() && cachedUri != null && cachedUri != _account.value?.thumbnailUrl) {
+                    _account.value = _account.value?.copy(thumbnailUrl = cachedUri)
                 }
             }
         }
@@ -4092,6 +4129,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _account.value = account
             _channels.value = emptyList()
             _signedIn.value = true
+            viewModelScope.launch {
+                val cachedUri = AccountAvatarCache.ensureCached(accountId, profile.profileId, account.thumbnailUrl)
+                if (cachedUri != null && _activeAccountId.value == accountId && _activeProfileId.value == profile.profileId) {
+                    _account.value = _account.value?.copy(thumbnailUrl = cachedUri)
+                }
+            }
 
             // Every resolver verdict and personalised page belongs to the
             // identity that was active before validation succeeded.
@@ -4311,6 +4354,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         listenerCache.keys -= listenerCacheKeysOf(listenerCache.keys, accountId)
         DetailCache.clearAccount(accountId)
         LibraryCache.clearAccount(accountId)
+        AccountAvatarCache.clearAccount(accountId)
     }
 
     private fun clearListenerState(restoreCached: Boolean = false) {
@@ -4335,6 +4379,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _history.value = cached.history
             _playlists.value = cached.playlists
             _playlistOwned.value = cached.owned
+        }
+        if (restoreCached && _account.value == null) {
+            hydrateAccountFromSession()
         }
         if (restoreCached && _library.value !is UiState.Success) {
             hydrateLibraryFromCache()

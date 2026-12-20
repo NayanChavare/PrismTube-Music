@@ -63,6 +63,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.LocalOverscrollFactory
@@ -301,7 +302,12 @@ import com.music.bitchord.ui.player.QueueBulkAction
 import kotlinx.coroutines.CompletableDeferred
 import com.music.bitchord.ui.player.MusicVideoEngine
 import com.music.bitchord.ui.player.PlayerSheetMotion
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.lerp as lerpRect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.graphics.Shape
@@ -347,6 +353,7 @@ import com.music.bitchord.ui.screens.SearchScreen
 import com.music.bitchord.data.settings.SongSort
 import com.music.bitchord.ui.onboarding.OnboardingScreen
 import com.music.bitchord.ui.theme.BitChordTheme
+import com.music.bitchord.ui.theme.isMaterialExpressiveSupported
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import com.music.bitchord.data.canvas.AppleArtistArtRepository
 import com.music.bitchord.data.canvas.keyColors
@@ -358,6 +365,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -409,6 +417,7 @@ class MainActivity : AppCompatActivity() {
         MusicLink.consume(intent)
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
+            val materialExpressive by AppSettings.materialExpressive.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
@@ -417,7 +426,7 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            BitChordTheme(darkTheme = darkTheme, font = appFont) {
+            BitChordTheme(darkTheme = darkTheme, font = appFont, expressive = materialExpressive) {
                 // The glass surfaces sample this layer, and a layer records only
                 // what is drawn into it — which, for BitChord, is a page that
                 // paints no background of its own. Everywhere a page is not
@@ -2780,8 +2789,19 @@ private fun BitChordApp(
                             (target.isShowAll() && initial == libraryTab)
                         if (tabSwap || libraryShowAllSwap) {
                             EnterTransition.None togetherWith ExitTransition.None
+                        } else if (reducePlayerMotion) {
+                            fadeIn(tween(140)) togetherWith fadeOut(tween(140))
                         } else {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(180))
+                            (fadeIn(androidx.compose.animation.core.tween(240, easing = FastOutSlowInEasing)) +
+                                androidx.compose.animation.scaleIn(
+                                    initialScale = 0.965f,
+                                    animationSpec = androidx.compose.animation.core.tween(260, easing = OnboardingDismissEasing),
+                                )) togetherWith
+                                (fadeOut(androidx.compose.animation.core.tween(180, easing = FastOutSlowInEasing)) +
+                                    androidx.compose.animation.scaleOut(
+                                        targetScale = 0.985f,
+                                        animationSpec = androidx.compose.animation.core.tween(180, easing = FastOutSlowInEasing),
+                                    ))
                         }
                     },
                     modifier = Modifier
@@ -4364,10 +4384,13 @@ private fun BitChordApp(
                     confirmValueChange = confirmSheetValue,
                 )
             }
-            DisposableEffect(nowPlayingSheetState) {
+            val useContainerMorph = !reducePlayerMotion && playerDock.hasMiniBar()
+            DisposableEffect(nowPlayingSheetState, useContainerMorph) {
+                playerDock.containerMorph = useContainerMorph
                 playerSheetMotion.sheet = nowPlayingSheetState
                 playerDock.sheetOffset = playerSheetMotion::position
                 onDispose {
+                    playerDock.containerMorph = false
                     playerDock.sheetOffset = null
                     playerSheetMotion.onSheetGone()
                 }
@@ -4420,36 +4443,89 @@ private fun BitChordApp(
                     onDispose { }
                 }
                 val playerMenuHaze = remember { HazeState() }
+                val sheetOriginRef = remember { arrayOf(Offset.Zero) }
+                val morphPalette = rememberArtworkPalette(playerSong.thumbnailUrl)
+                val morphBgColor = morphPalette.background
                 Box(
                     Modifier
-                        // Where the app is holding the player, if it is — see
-                        // [PlayerSheetMotion.contentOffsetPx]. Placement only.
-                        .offset { IntOffset(0, playerSheetMotion.contentOffsetPx()) }
+                        // When container-morphing directly out of the mini player
+                        // pill, cancel M3's own sheet slide so the player stays
+                        // pinned at origin while its clipped outline expands and
+                        // shrinks directly between the mini player and full screen.
+                        .offset {
+                            IntOffset(
+                                0,
+                                if (useContainerMorph) {
+                                    playerSheetMotion.cancelSheetOffsetPx()
+                                } else {
+                                    playerSheetMotion.contentOffsetPx()
+                                },
+                            )
+                        }
                         // The dim behind the player, from the window's top to
-                        // its bottom whatever the player's offset, and as deep
-                        // as the player is open.
+                        // its bottom, smoothly following open progress.
                         .drawBehind {
                             val open = playerDock.openFraction()
-                            // Not at all under a portrait player that is fully up:
-                            // its own background is opaque, and a full-screen
-                            // blend behind it is paid on every frame the window
-                            // draws for nothing anyone can see.
                             if (!reducePlayerMotion && open > 0f && !(open >= 1f && playerDock.attached)) {
-                                val top = playerSheetMotion.position().takeUnless { it.isNaN() } ?: 0f
+                                val eased = open * open * (3f - 2f * open)
+                                val top = if (useContainerMorph) {
+                                    0f
+                                } else {
+                                    playerSheetMotion.position().takeUnless { it.isNaN() } ?: 0f
+                                }
                                 drawRect(
-                                    color = Color.Black.copy(alpha = PLAYER_SCRIM_ALPHA * open),
-                                    topLeft = Offset(0f, -top.toInt().toFloat()),
+                                    color = Color.Black.copy(alpha = PLAYER_SCRIM_ALPHA * eased),
+                                    topLeft = Offset(0f, -top.roundToInt().toFloat()),
                                     size = Size(size.width, size.height),
                                 )
                             }
                         }
-                        .guardSheetFromContentTouches(nowPlayingSheetState)
-                        // The sheet fills the window, so its height is the
-                        // whole of its travel: hidden sits that far down.
+                        .onGloballyPositioned { coords ->
+                            val rawOffset = if (useContainerMorph) 0f else (playerSheetMotion.position().takeUnless { it.isNaN() } ?: 0f)
+                            sheetOriginRef[0] = coords.positionOnScreen() - Offset(0f, rawOffset)
+                        }
                         .onSizeChanged {
                             playerDock.sheetTravel = it.height.toFloat()
                             playerSheetMotion.laidOut = true
-                        },
+                        }
+                        .graphicsLayer {
+                            if (!reducePlayerMotion) {
+                                val open = playerDock.openFraction()
+                                if (open < 1f) {
+                                    val miniOnScreen = if (useContainerMorph) playerDock.miniBarOnScreen() else null
+                                    if (miniOnScreen != null) {
+                                        val origin = sheetOriginRef[0]
+                                        val localMini = miniOnScreen.translate(-origin.x, -origin.y)
+                                        val full = Rect(0f, 0f, size.width, size.height)
+                                        val morphed = lerpRect(localMini, full, open)
+                                        val miniRadius = (localMini.height / 2f).coerceAtLeast(0f)
+                                        val radius = miniRadius * (1f - open)
+                                        shape = MorphRectShape(morphed, radius)
+                                        clip = true
+                                    } else {
+                                        val cornerProgress = ((open - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                        val radius = 32.dp * (1f - cornerProgress)
+                                        shape = RoundedCornerShape(topStart = radius, topEnd = radius)
+                                        clip = radius > 0.dp
+                                    }
+                                } else {
+                                    clip = false
+                                }
+                            }
+                        }
+                        .drawBehind {
+                            if (useContainerMorph) {
+                                val open = playerDock.openFraction()
+                                if (open < 1f) {
+                                    // Smoothly blend the song's real color in mid-transition
+                                    // instead of snapping to a solid opaque slab on frame 0.
+                                    val t = ((open - 0.06f) / 0.66f).coerceIn(0f, 1f)
+                                    val colorAlpha = t * t * (3f - 2f * t)
+                                    drawRect(color = morphBgColor.copy(alpha = colorAlpha))
+                                }
+                            }
+                        }
+                        .guardSheetFromContentTouches(nowPlayingSheetState),
                 ) {
                     // The still the ⋯ menu below blurs under its panel — taken
                     // by the tap that opens it (see onOpenMenu), not the player
@@ -5840,6 +5916,19 @@ private const val SNAPSHOT_RELEASE_DELAY_MS = 400L
 private object PlayerSheetShape : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
         Outline.Rectangle(Rect(0f, -size.height, size.width, size.height))
+}
+
+private data class MorphRectShape(val rect: Rect, val radius: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rounded(
+            RoundRect(
+                left = rect.left,
+                top = rect.top,
+                right = rect.right,
+                bottom = rect.bottom,
+                cornerRadius = CornerRadius(radius, radius),
+            ),
+        )
 }
 
 private const val TAB_HOME = 0

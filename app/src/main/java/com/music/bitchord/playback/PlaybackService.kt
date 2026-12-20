@@ -1247,8 +1247,7 @@ class PlaybackService : MediaLibraryService() {
             )
             val currentId = player?.currentMediaItem?.mediaId
             if (mediaId == null || mediaId == currentId) {
-                activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(mimeType) ||
-                    NerdStats.declaredFormat(currentId)?.isDolbyAtmos == true
+                activeTrackIsDolbyAtmos = resolveIsDolbyAtmos(mimeType, currentId)
                 applySpatialAudioEnabled()
             }
             publishNerdStats()
@@ -3640,8 +3639,7 @@ class PlaybackService : MediaLibraryService() {
         val trackId = mediaItem?.mediaId
         val decodedMime = trackId?.let { decodedMimeByMediaId[it] }
             ?: currentAudioInputFormat?.takeIf { audioFormatFor == trackId }?.sampleMimeType
-        activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(decodedMime) ||
-            NerdStats.declaredFormat(trackId)?.isDolbyAtmos == true
+        activeTrackIsDolbyAtmos = resolveIsDolbyAtmos(decodedMime, trackId)
         applySpatialAudioEnabled()
 
         // A genuinely different track, so the gain is re-read for it. A
@@ -5852,6 +5850,19 @@ class PlaybackService : MediaLibraryService() {
         equalizerProcessorA.setTuning(enabled, curve, balance)
         equalizerProcessorB.setTuning(enabled, curve, balance)
     }
+
+    /**
+     * Trust the decoder's actual reported MIME type whenever it is known; only
+     * fall back to the source's claimed format before the first format event
+     * arrives so a stale Atmos claim never disables [SpatialAudioProcessor] on
+     * a track that actually decoded as stereo.
+     */
+    private fun resolveIsDolbyAtmos(decodedMime: String?, mediaId: String?): Boolean =
+        if (!decodedMime.isNullOrBlank()) {
+            NerdStats.isDolbyAtmosMime(decodedMime)
+        } else {
+            NerdStats.declaredFormat(mediaId)?.isDolbyAtmos == true
+        }
 
     /**
      * The effective spatial-audio state: the user's toggle, unless the

@@ -22,15 +22,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * The spring every open and close runs on: critically damped, so it never
- * bounces, with about 0.45s of response — the way Apple Music's player sheet
- * moves. Unlike a timed ease it has no fast end: it leaves briskly and then
- * spends most of its time settling, slower and slower, into place, which is
- * where the eye is following the artwork home.
+ * bounces, with a brisk takeoff and silky settle that feels responsive at
+ * 90–120 Hz.
  */
-private const val SLIDE_STIFFNESS = 195f
+private const val SLIDE_STIFFNESS = 190f
 
 /** Close enough to stop, in pixels — rather than a spring's whole long tail. */
 private const val SLIDE_SETTLED_PX = 0.5f
@@ -115,6 +114,9 @@ class PlayerSheetMotion(
 
     private var settle: Job? = null
 
+    /** Live spring velocity (px/s), carried over when an open/close is interrupted. */
+    private var lastVelocity = 0f
+
     /**
      * Whether the player is already on its way down. A second close — back
      * pressed twice, say — restarted the slide from a standstill where it
@@ -135,6 +137,13 @@ class PlayerSheetMotion(
     fun position(): Float = if (holding) held else sheetOffset()
 
     /**
+     * Cancels M3's own sheet offset when the host keeps the player pinned at
+     * origin for a container morph directly from the mini player pill.
+     */
+    fun cancelSheetOffsetPx(): Int =
+        -(sheetOffset().takeUnless { it.isNaN() }?.roundToInt() ?: 0)
+
+    /**
      * What the sheet's content adds to the sheet's own offset to stand at
      * [held]. In whole pixels on both sides, so the two land exactly where
      * [position] says — and nothing at all when the sheet is in charge.
@@ -148,7 +157,7 @@ class PlayerSheetMotion(
             sampleSheet(sheetAt)
             return 0
         }
-        return target.toInt() - sheetAt.toInt()
+        return (target - sheetAt).roundToInt()
     }
 
     private fun sampleSheet(at: Float) {
@@ -176,8 +185,9 @@ class PlayerSheetMotion(
                 settle?.cancel()
                 reopening()
                 val from = held
+                val carryVelocity = lastVelocity
                 settle = scope.launch {
-                    slide(from = from, to = 0f)
+                    slide(from = from, to = 0f, velocity = carryVelocity)
                     held = Float.NaN
                 }
             }
@@ -185,15 +195,17 @@ class PlayerSheetMotion(
         }
         settle?.cancel()
         closing = false
-        val travel = travel()
-        held = travel
+        val initialTravel = travel()
+        held = initialTravel
         // Raised already open: [held] is what slides it up.
         setShown(true)
         settle = scope.launch {
             // The sheet's window takes a frame or two to exist. Started before
             // then, the first stretch of the slide would happen to nothing.
             withTimeoutOrNull(LAYOUT_WAIT_MS) { snapshotFlow { laidOut }.first { it } }
-            slide(from = travel, to = 0f)
+            val start = travel()
+            held = start
+            slide(from = start, to = 0f)
             held = Float.NaN
         }
     }
@@ -211,12 +223,15 @@ class PlayerSheetMotion(
      */
     fun attachWindow(window: Window?) {
         this.window = window ?: return
-        windowAnimations = window.attributes.windowAnimations
+        val currentAnims = window.attributes.windowAnimations
+        if (currentAnims != 0) windowAnimations = currentAnims
         window.setWindowAnimations(0)
         windowRestore?.cancel()
-        windowRestore = scope.launch {
-            delay(WINDOW_ENTER_MS)
-            window.setWindowAnimations(windowAnimations)
+        if (!closing) {
+            windowRestore = scope.launch {
+                delay(WINDOW_ENTER_MS)
+                if (!closing) window.setWindowAnimations(windowAnimations)
+            }
         }
     }
 
@@ -263,7 +278,7 @@ class PlayerSheetMotion(
             dismissQuietly()
             return
         }
-        val velocity = if (holding) 0f else recentSheetVelocity()
+        val velocity = if (holding) lastVelocity else recentSheetVelocity()
         held = from
         settle = scope.launch {
             slide(from = from, to = travel(), velocity = velocity.coerceAtLeast(0f))
@@ -320,6 +335,7 @@ class PlayerSheetMotion(
     /** From the host, once the sheet has left composition. */
     fun onSheetGone() {
         closing = false
+        lastVelocity = 0f
         sheetSampleAt = Float.NaN
         sheetVelocity = 0f
         settle?.cancel()
@@ -341,12 +357,14 @@ class PlayerSheetMotion(
                 stiffness = SLIDE_STIFFNESS,
                 visibilityThreshold = SLIDE_SETTLED_PX,
             ),
-        ) { value, _ ->
+        ) { value, velocityNow ->
+            lastVelocity = velocityNow
             // Critically damped never bounces from rest, but thrown hard
             // enough at its target it can pass it once: never past open or
             // past the bar.
             held = value.coerceIn(0f, travel)
         }
+        lastVelocity = 0f
     }
 
     /** Gone — with the window's own exit animation already off (see [quietWindow]). */

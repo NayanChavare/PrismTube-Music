@@ -1800,7 +1800,11 @@ fun NowPlayingScreen(
     val dockMoving by remember { derivedStateOf { docking() } }
     // The rest of the player gets out of the way a little ahead of the artwork,
     // so the cover lands on the bar rather than on a ghost of the player.
-    val dockFade: () -> Float = { ((dockT() - DOCK_FADE_LEAD) / (1f - DOCK_FADE_LEAD)).coerceIn(0f, 1f) }
+    val dockFade: () -> Float = {
+        val start = if (dock?.containerMorph == true) 0.06f else DOCK_FADE_LEAD
+        val t = ((dockT() - start) / (1f - start)).coerceIn(0f, 1f)
+        t * t * (3f - 2f * t)
+    }
     val clipTransitionAlpha: () -> Float = { (1f - 2f * p()).coerceIn(0f, 1f) * dockFade() }
 
     // The clip's own frame, standing in for it while the sleeve moves — so
@@ -1885,7 +1889,7 @@ fun NowPlayingScreen(
                     }
                     val offset = dock.offset() ?: return@onGloballyPositioned
                     dockFrame.anchorFor = coordinates.size
-                    dockFrame.anchor = coordinates.positionOnScreen() - Offset(0f, offset.toInt().toFloat())
+                    dockFrame.anchor = coordinates.positionOnScreen() - Offset(0f, offset.roundToInt().toFloat())
                     if (!dock.attached) dock.attached = true
                 }
             } else {
@@ -2003,7 +2007,7 @@ fun NowPlayingScreen(
                 val anchor = dockFrame.anchor ?: return null
                 val host = dockFrame.host?.takeIf { it.isAttached } ?: return null
                 val sleeve = dockFrame.landscapeArt?.takeIf { it.isAttached } ?: return null
-                val offset = (dock.offset() ?: return null).toInt().toFloat()
+                val offset = (dock.offset() ?: return null).roundToInt().toFloat()
                 val travel = dock.sheetTravel.takeIf { it > 0f } ?: return null
                 if (sleeve.size.width <= 0) return null
                 val open = Rect(
@@ -2993,7 +2997,7 @@ fun NowPlayingScreen(
                             val mini = dock.miniArtOnScreen() ?: return null
                             val anchor = dockFrame.anchor ?: return null
                             val offset = dock.offset() ?: return null
-                            dockFrame.offset = offset.toInt().toFloat()
+                            dockFrame.offset = offset.roundToInt().toFloat()
                             return mini.translate(
                                 -(anchor.x + boxLeftPx),
                                 -(anchor.y + dockFrame.offset - bannerTopPx),

@@ -369,6 +369,7 @@ private fun GlassNowPlaying(
                 locked = controlsLocked,
                 onBlocked = onBlockedControl,
             )
+            .playerDockBar(dock)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale

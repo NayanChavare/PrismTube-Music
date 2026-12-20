@@ -1,15 +1,27 @@
 package com.music.bitchord.ui.theme
 
 import android.app.Activity
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -138,20 +150,134 @@ private fun Typography.withFamily(family: FontFamily) = Typography(
     labelSmall = labelSmall.copy(fontFamily = family),
 )
 
+/**
+ * Material You 3 Expressive (Android 17) theme + tinted blur is restricted to
+ * Android 16 (API 36 / Baklava) and newer.
+ */
+fun isMaterialExpressiveSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
+    sdkInt >= Build.VERSION_CODES.BAKLAVA
+
+/** True when Material You 3 Expressive (Android 16+ dynamic color + tinted blur) is active. */
+val LocalMaterialExpressive = staticCompositionLocalOf { false }
+
+private val ExpressiveFallbackDarkColors = darkColorScheme(
+    primary = Color(0xFFCFBCFF),
+    onPrimary = Color(0xFF381E72),
+    primaryContainer = Color(0xFF4F378A),
+    onPrimaryContainer = Color(0xFFE9DDFF),
+    secondary = Color(0xFFCBC2DB),
+    onSecondary = Color(0xFF332D41),
+    secondaryContainer = Color(0xFF4A4458),
+    onSecondaryContainer = Color(0xFFE8DEF8),
+    tertiary = Color(0xFFEFB8C8),
+    onTertiary = Color(0xFF4A2532),
+    tertiaryContainer = Color(0xFF633B48),
+    onTertiaryContainer = Color(0xFFFFD9E3),
+    background = Color(0xFF1A1822),
+    onBackground = Color(0xFFE6E0E9),
+    surface = Color(0xFF1D1B26),
+    onSurface = Color(0xFFE6E0E9),
+    surfaceVariant = Color(0xFF282434),
+    onSurfaceVariant = Color(0xFFCAC4D0),
+    surfaceContainerLowest = Color(0xFF12101A),
+    surfaceContainerLow = Color(0xFF1A1822),
+    surfaceContainer = Color(0xFF201D2A),
+    surfaceContainerHigh = Color(0xFF2A2636),
+    surfaceContainerHighest = Color(0xFF353143),
+    outline = Color(0xFF938F99),
+)
+
+private val ExpressiveFallbackLightColors = lightColorScheme(
+    primary = Color(0xFF65558F),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFE9DDFF),
+    onPrimaryContainer = Color(0xFF220F46),
+    secondary = Color(0xFF625B71),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE8DEF8),
+    onSecondaryContainer = Color(0xFF1E192B),
+    tertiary = Color(0xFF7D5260),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFD8E4),
+    onTertiaryContainer = Color(0xFF31111D),
+    background = Color(0xFFF9F6FD),
+    onBackground = Color(0xFF1C1B1F),
+    surface = Color(0xFFFDF8FF),
+    onSurface = Color(0xFF1C1B1F),
+    surfaceVariant = Color(0xFFEDE7F4),
+    onSurfaceVariant = Color(0xFF49454F),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF6F1FB),
+    surfaceContainer = Color(0xFFF0EAF6),
+    surfaceContainerHigh = Color(0xFFEAE3F1),
+    surfaceContainerHighest = Color(0xFFE4DCEC),
+    outline = Color(0xFFCAC4D0),
+)
+
+private val ExpressiveShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(32.dp),
+)
+
+/**
+ * Android 17 / Material You 3 Expressive color scheme derived from the system
+ * wallpaper on API 31+, with deepened/harmonised tonal container steps for
+ * crisp contrast behind tinted frosted glass.
+ */
+private fun materialExpressiveColorScheme(context: Context, darkTheme: Boolean): ColorScheme {
+    val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        if (darkTheme) ExpressiveFallbackDarkColors else ExpressiveFallbackLightColors
+    }
+    return if (darkTheme) {
+        // Android 17 / Material 3 Expressive dark mode uses wallpaper-tinted
+        // tonal surfaces instead of pitch black, with lifted cards for clear
+        // depth across Settings and app screens.
+        base.copy(
+            background = lerp(base.surfaceContainerLow, base.surfaceContainer, 0.7f),
+            surface = base.surfaceContainer,
+            surfaceVariant = lerp(base.surfaceContainerHigh, base.primary, 0.05f),
+            outline = lerp(base.outline, base.primary, 0.14f),
+        )
+    } else {
+        base.copy(
+            background = lerp(base.surfaceContainer, base.surfaceContainerLow, 0.35f),
+            surface = base.surfaceContainerLowest,
+            surfaceVariant = base.surfaceContainerLowest,
+            outline = lerp(base.outline, base.primary, 0.14f),
+        )
+    }
+}
+
 @Composable
 fun BitChordTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     font: AppFont = AppFont.DEFAULT,
+    expressive: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = when (font) {
-            AppFont.DEFAULT -> BitChordTypography
-            AppFont.LEGACY -> LegacyTypography
-        },
-        content = content,
-    )
+    val context = LocalContext.current
+    val useExpressive = expressive && isMaterialExpressiveSupported()
+    val colorScheme = when {
+        useExpressive -> materialExpressiveColorScheme(context, darkTheme)
+        darkTheme -> DarkColors
+        else -> LightColors
+    }
+    CompositionLocalProvider(LocalMaterialExpressive provides useExpressive) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            shapes = if (useExpressive) ExpressiveShapes else MaterialTheme.shapes,
+            typography = when (font) {
+                AppFont.DEFAULT -> BitChordTypography
+                AppFont.LEGACY -> LegacyTypography
+            },
+            content = content,
+        )
+    }
 }
 
 /**

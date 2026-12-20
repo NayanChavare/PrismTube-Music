@@ -1653,4 +1653,6 @@
     <string name="artwork_theme_ultraviolet">紫罗兰</string>
     <string name="artwork_theme_crimson">深红</string>
     <string name="artwork_theme_neon">霓虹</string>
+    <string name="material_expressive">Material 3 Expressive</string>
+    <string name="material_expressive_subtitle">Use Android\'s dynamic colors and tinted blur instead of the original theme</string>
 </resources>

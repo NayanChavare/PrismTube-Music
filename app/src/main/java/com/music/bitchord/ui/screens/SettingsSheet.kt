@@ -172,6 +172,8 @@ import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
+import com.music.bitchord.ui.theme.LocalMaterialExpressive
+import com.music.bitchord.ui.theme.isMaterialExpressiveSupported
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import java.util.Locale
@@ -254,6 +256,7 @@ fun SettingsScreen(
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
+    val materialExpressive by AppSettings.materialExpressive.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
     val outputPcmMode by AppSettings.outputPcmMode.collectAsStateWithLifecycle()
@@ -1218,6 +1221,23 @@ fun SettingsScreen(
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
+            if (isMaterialExpressiveSupported()) {
+                val materialExpressiveTitle = stringResource(R.string.material_expressive)
+                row(materialExpressiveTitle, "material", "you", "expressive", "dynamic", "color", "colour", "blur", "theme", "original") {
+                    SettingsRow(
+                        icon = SfIcons.Gradient,
+                        title = materialExpressiveTitle,
+                        subtitle = stringResource(R.string.material_expressive_subtitle),
+                        trailing = {
+                            IosSwitch(
+                                checked = materialExpressive,
+                                onCheckedChange = AppSettings::setMaterialExpressive,
+                            )
+                        },
+                        onClick = { AppSettings.setMaterialExpressive(!materialExpressive) },
+                    )
+                }
+            }
             val playNextOnSwipeTitle = stringResource(R.string.play_next_on_swipe)
             row(playNextOnSwipeTitle, "swipe", "queue") {
                 SettingsRow(
@@ -1642,7 +1662,7 @@ internal fun AccountCard(
                 } else {
                     Modifier
                         .padding(horizontal = GROUP_INSET)
-                        .clip(GroupShape)
+                        .clip(settingsGroupShape())
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 },
             )
@@ -1820,6 +1840,10 @@ private fun bitPerfectSubtitle(mode: BitPerfectMode, status: BitPerfectOutput.St
 // ---- Building blocks --------------------------------------------------------
 
 internal val GroupShape = RoundedCornerShape(14.dp)
+private val ExpressiveGroupShape = RoundedCornerShape(22.dp)
+
+@Composable
+private fun settingsGroupShape() = if (LocalMaterialExpressive.current) ExpressiveGroupShape else GroupShape
 internal val GROUP_INSET = 16.dp
 internal val ROW_INSET = 16.dp
 internal val ICON_SIZE = 22.dp
@@ -1981,7 +2005,7 @@ internal fun SettingsGroup(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GROUP_INSET)
-            .clip(GroupShape)
+            .clip(settingsGroupShape())
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         content()

@@ -1682,4 +1682,6 @@
     <string name="artwork_theme_ultraviolet">बैंगनी</string>
     <string name="artwork_theme_crimson">सिंदूरी</string>
     <string name="artwork_theme_neon">नियॉन</string>
+    <string name="material_expressive">Material 3 Expressive</string>
+    <string name="material_expressive_subtitle">Use Android\'s dynamic colors and tinted blur instead of the original theme</string>
 </resources>
