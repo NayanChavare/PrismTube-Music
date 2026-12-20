@@ -151,13 +151,14 @@ private fun Typography.withFamily(family: FontFamily) = Typography(
 )
 
 /**
- * Material You 3 Expressive (Android 17) theme + tinted blur is restricted to
- * Android 16 (API 36 / Baklava) and newer.
+ * Material You 3 Expressive theme + tinted blur is available on
+ * Android 12 (API 31 / S) and newer, where dynamic wallpaper color schemes
+ * were introduced.
  */
 fun isMaterialExpressiveSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
-    sdkInt >= Build.VERSION_CODES.BAKLAVA
+    sdkInt >= Build.VERSION_CODES.S
 
-/** True when Material You 3 Expressive (Android 16+ dynamic color + tinted blur) is active. */
+/** True when Material You 3 Expressive (Android 12+ dynamic color + tinted blur) is active. */
 val LocalMaterialExpressive = staticCompositionLocalOf { false }
 
 private val ExpressiveFallbackDarkColors = darkColorScheme(

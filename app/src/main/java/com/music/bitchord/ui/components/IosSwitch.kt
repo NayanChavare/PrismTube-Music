@@ -43,7 +43,7 @@ import com.music.bitchord.ui.theme.LocalMaterialExpressive
 /**
  * App switch control.
  *
- * When Material 3 Expressive (Android 16+) is active, renders an Android 17
+ * When Material 3 Expressive (Android 12+) is active, renders an Android 17
  * Material 3 Expressive pill switch with dynamic color roles, outlined
  * unchecked track, spring-sized thumb, and crisp checkmark icon when on.
  * Otherwise renders the original iOS-style switch.
@@ -138,7 +138,7 @@ fun IosSwitch(
 }
 
 /**
- * Android 16/17 Material 3 Expressive switch: 52×32dp pill track, 2dp outline
+ * Material 3 Expressive switch: 52×32dp pill track, 2dp outline
  * when unchecked, spring-sized thumb (16dp off / 24dp on / 28dp pressed), and
  * dynamic primary/onPrimary checkmark glyph when checked.
  */
