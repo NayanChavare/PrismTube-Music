@@ -4,49 +4,56 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Subtle frosted inner disc backing inside the outer ring -->
-    <path
-        android:fillColor="#1AFFFFFF"
-        android:pathData="M54,27 A27,27 0 1,0 54,81 A27,27 0 1,0 54,27 Z" />
-    <!-- Outer YouTube-Music-style concentric ring in PrismTube glass gradient -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M54,27 A27,27 0 1,0 54,81 A27,27 0 1,0 54,27 Z"
-        android:strokeWidth="4.0">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:endX="81"
-                android:endY="81"
-                android:startX="27"
-                android:startY="27"
-                android:type="linear">
-                <item android:color="#FF38BDF8" android:offset="0.0" />
-                <item android:color="#FFA855F7" android:offset="0.5" />
-                <item android:color="#FFFB5C74" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Inner prism gradient disc -->
-    <path android:pathData="M54,34.5 A19.5,19.5 0 1,0 54,73.5 A19.5,19.5 0 1,0 54,34.5 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="73.5"
-                android:endY="73.5"
-                android:startX="34.5"
-                android:startY="34.5"
-                android:type="linear">
-                <item android:color="#FF38BDF8" android:offset="0.0" />
-                <item android:color="#FFA855F7" android:offset="0.5" />
-                <item android:color="#FFFB5C74" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Upper refractive glass sheen -->
-    <path
-        android:fillColor="#52FFFFFF"
-        android:pathData="M35.6,47.8 A19.5,19.5 0 0,1 72.4,47.8 Q54,55.5 35.6,47.8 Z" />
-    <!-- Crisp inner play triangle -->
-    <path
-        android:fillColor="#F5FFFFFF"
-        android:pathData="M49.0,45.8 C49.0,44.4 50.6,43.5 51.8,44.3 L63.7,52.5 C64.8,53.2 64.8,54.8 63.7,55.5 L51.8,63.7 C50.6,64.5 49.0,63.6 49.0,62.2 Z" />
+    <!-- Matched to official YouTube Music adaptive-icon circle size (~54dp outer diameter in 108dp canvas; fits well inside the 66dp circular safe zone on Nothing OS / Pixel launchers) -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.93"
+        android:scaleY="0.93">
+        <!-- Subtle frosted inner disc backing inside the outer ring -->
+        <path
+            android:fillColor="#1AFFFFFF"
+            android:pathData="M54,27 A27,27 0 1,0 54,81 A27,27 0 1,0 54,27 Z" />
+        <!-- Outer YouTube-Music-style concentric ring in PrismTube glass gradient -->
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M54,27 A27,27 0 1,0 54,81 A27,27 0 1,0 54,27 Z"
+            android:strokeWidth="4.0">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:endX="81"
+                    android:endY="81"
+                    android:startX="27"
+                    android:startY="27"
+                    android:type="linear">
+                    <item android:color="#FF38BDF8" android:offset="0.0" />
+                    <item android:color="#FFA855F7" android:offset="0.5" />
+                    <item android:color="#FFFB5C74" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- Inner prism gradient disc -->
+        <path android:pathData="M54,34.5 A19.5,19.5 0 1,0 54,73.5 A19.5,19.5 0 1,0 54,34.5 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="73.5"
+                    android:endY="73.5"
+                    android:startX="34.5"
+                    android:startY="34.5"
+                    android:type="linear">
+                    <item android:color="#FF38BDF8" android:offset="0.0" />
+                    <item android:color="#FFA855F7" android:offset="0.5" />
+                    <item android:color="#FFFB5C74" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- Upper refractive glass sheen -->
+        <path
+            android:fillColor="#52FFFFFF"
+            android:pathData="M35.6,47.8 A19.5,19.5 0 0,1 72.4,47.8 Q54,55.5 35.6,47.8 Z" />
+        <!-- Crisp inner play triangle -->
+        <path
+            android:fillColor="#F5FFFFFF"
+            android:pathData="M49.0,45.8 C49.0,44.4 50.6,43.5 51.8,44.3 L63.7,52.5 C64.8,53.2 64.8,54.8 63.7,55.5 L51.8,63.7 C50.6,64.5 49.0,63.6 49.0,62.2 Z" />
+    </group>
 </vector>
