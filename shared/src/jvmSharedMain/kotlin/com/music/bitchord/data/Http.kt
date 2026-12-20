@@ -9,7 +9,11 @@ import okio.BufferedSource
 import okio.ForwardingSource
 import okio.Source
 import okio.buffer
+import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
@@ -133,11 +137,37 @@ object Http {
         chain.proceed(request)
     }
 
+    /**
+     * Keeps the shared OkHttp dispatcher alive for the lifetime of the process.
+     *
+     * Ktor's OkHttp engine shuts down the dispatcher executor of the client it
+     * derives from `preconfigured` when that HttpClient closes. Because those
+     * clients share this app-wide dispatcher, closing any short-lived Ktor
+     * client would otherwise break every subsequent async request with
+     * "executor rejected" until process restart.
+     */
+    private class ProcessLifetimeExecutor(
+        private val delegate: ExecutorService,
+    ) : AbstractExecutorService() {
+        override fun execute(command: Runnable) = delegate.execute(command)
+        override fun shutdown() = Unit
+        override fun shutdownNow(): MutableList<Runnable> = mutableListOf()
+        override fun isShutdown() = false
+        override fun isTerminated() = false
+        override fun awaitTermination(timeout: Long, unit: TimeUnit) = false
+    }
+
+    private val dispatcherExecutor: ExecutorService = ProcessLifetimeExecutor(
+        ThreadPoolExecutor(0, Int.MAX_VALUE, 60, TimeUnit.SECONDS, SynchronousQueue()) { task ->
+            Thread(task, "OkHttp Dispatcher").apply { isDaemon = false }
+        },
+    )
+
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
+        .dispatcher(Dispatcher(dispatcherExecutor).apply { maxRequestsPerHost = 16 })
         .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
         .apply { if (USAGE_LOGGING_ENABLED) addNetworkInterceptor(usageInterceptor) }
         .build()
