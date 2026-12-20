@@ -668,13 +668,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ?: YtMusicRepository.releaseLibraryState(browseId).getOrNull()
                 ?: return@launch
             val target = !current.saved
+            val previousLibrary = _library.value
             _releaseLibrary.value += (browseId to current.copy(saved = target))
+            if (!target) removeFromLibraryShelves(browseId)
             YtMusicRepository.setSaved(current.playlistId, target)
                 .onSuccess {
                     libraryStale = true
                 }
                 .onFailure { err ->
                     _releaseLibrary.value += (browseId to current)
+                    if (!target) restoreLibrary(previousLibrary)
                     _playlistNotices.tryEmit(err.friendly())
                 }
         }
@@ -846,7 +849,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!requireSignIn()) return
         val current = _detailStack.value.firstOrNull { it.browseId == browseId }?.library ?: return
         val target = !current.saved
+        val previousLibrary = _library.value
         setSavedOnPage(browseId, target)
+        if (!target) removeFromLibraryShelves(browseId)
         viewModelScope.launch {
             YtMusicRepository.setSaved(current.playlistId, target)
                 .onSuccess {
@@ -855,6 +860,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 .onFailure { err ->
                     setSavedOnPage(browseId, current.saved)
+                    if (!target) restoreLibrary(previousLibrary)
                     _playlistNotices.tryEmit(err.friendly())
                 }
         }
@@ -872,14 +878,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val current = _detailStack.value
             .firstOrNull { it.browseId == browseId }?.subscription ?: return
         val target = !current.subscribed
+        val previousLibrary = _library.value
         setSubscribedOnPage(browseId, target)
+        if (!target) removeFromLibraryShelves(browseId)
         viewModelScope.launch {
             if (YtMusicRepository.setSubscribed(current.channelId, target).isSuccess) {
                 // The Library tab's Subscriptions shelf is now out of date.
                 libraryStale = true
             } else {
                 setSubscribedOnPage(browseId, current.subscribed)
+                if (!target) restoreLibrary(previousLibrary)
             }
+        }
+    }
+
+    private fun removeFromLibraryShelves(browseId: String) {
+        val page = (_library.value as? UiState.Success)?.data ?: return
+        val bareId = browseId.removePrefix("VL")
+        val matches: (ShelfItem) -> Boolean = { item ->
+            val id = item.browseId
+            id == browseId || id == bareId || id == "VL$bareId"
+        }
+        var changed = false
+        val shelves = page.shelves.mapNotNull { shelf ->
+            val kept = shelf.items.filterNot(matches)
+            if (kept.size != shelf.items.size) changed = true
+            if (kept.isEmpty()) null else if (kept.size != shelf.items.size) shelf.copy(items = kept) else shelf
+        }
+        if (!changed) return
+        val updatedPage = page.copy(shelves = shelves)
+        _library.value = UiState.Success(updatedPage)
+        if (_signedIn.value) {
+            LibraryCache.put(detailScopeKey(), updatedPage, dirty = true)
+        }
+    }
+
+    private fun restoreLibrary(previous: UiState<LibraryPage>) {
+        _library.value = previous
+        val data = (previous as? UiState.Success)?.data ?: return
+        if (_signedIn.value) {
+            LibraryCache.put(detailScopeKey(), data, dirty = false)
         }
     }
 

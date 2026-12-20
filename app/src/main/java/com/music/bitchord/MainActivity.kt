@@ -2875,22 +2875,27 @@ private fun BitChordApp(
                                 contentPadding = listPadding,
                             )
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
-                            pageRoute.shelf.let { shelf ->
-                                LibraryGridPage(
-                                    shelf = shelf,
-                                    gridState = libraryShowAllGridState,
-                                    onItemClick = onLibraryItemClick,
-                                    onItemLongPress = onBrowseLongPress,
-                                    // Only the Playlists shelf can grow one — see
-                                    // [PlaylistShelf].
-                                    onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
-                                        { creatingPlaylist = true }
-                                    } else {
-                                        null
-                                    },
-                                    contentPadding = listPadding,
-                                )
-                            }
+                            val shelf = (libraryState as? UiState.Success)?.data?.shelves
+                                ?.firstOrNull { it.title == pageRoute.shelf.title }
+                                ?: if (libraryState is UiState.Success) {
+                                    pageRoute.shelf.copy(items = emptyList())
+                                } else {
+                                    pageRoute.shelf
+                                }
+                            LibraryGridPage(
+                                shelf = shelf,
+                                gridState = libraryShowAllGridState,
+                                onItemClick = onLibraryItemClick,
+                                onItemLongPress = onBrowseLongPress,
+                                // Only the Playlists shelf can grow one — see
+                                // [PlaylistShelf].
+                                onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
+                                    { creatingPlaylist = true }
+                                } else {
+                                    null
+                                },
+                                contentPadding = listPadding,
+                            )
                         } else if (pageRoute == AppRoute.Moods) {
                             MoodGridPage(
                                 gridState = moodsGridState,
