@@ -27,18 +27,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halilibo.richtext.markdown.Markdown
 import com.halilibo.richtext.ui.RichTextStyle
 import com.halilibo.richtext.ui.material3.RichText
+import com.halilibo.richtext.ui.string.RichTextStringStyle
 import com.music.bitchord.R
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.LocalMaterialExpressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
@@ -245,9 +250,28 @@ fun UpdateAvailableDialog(
                         // which nothing here provides — this card is a plain
                         // Column.background(...), not a Surface, so without
                         // this the notes render at LocalContentColor's black
-                        // default regardless of theme.
+                        // default regardless of theme. Override linkStyle too,
+                        // since RichText's default is pure Color.Blue (#0000FF),
+                        // which is barely legible on dark frosted surfaces.
+                        val useExpressive = LocalMaterialExpressive.current
+                        val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                        val linkColor = when {
+                            useExpressive -> MaterialTheme.colorScheme.primary
+                            isDarkSurface -> Color(0xFF58A6FF)
+                            else -> Color(0xFF0969DA)
+                        }
+                        val richTextStyle = remember(linkColor) {
+                            RichTextStyle.Default.copy(
+                                stringStyle = RichTextStringStyle(
+                                    linkStyle = SpanStyle(
+                                        color = linkColor,
+                                        textDecoration = TextDecoration.Underline,
+                                    ),
+                                ),
+                            )
+                        }
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                            RichText(style = RichTextStyle.Default) {
+                            RichText(style = richTextStyle) {
                                 Markdown(notes)
                             }
                         }
