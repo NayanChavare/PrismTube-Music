@@ -486,7 +486,13 @@ fun DetailScreen(
     val queue = remember(matches) { matches.map { it.value } }
     // Never a track the playlist already holds: one added from elsewhere
     // while the page is open leaves the suggestions it was in.
-    val suggested = remember(page.suggestedSongs, songs, query) {
+    // Never show suggested tracks on Liked Music (auto playlist), even if a
+    // stale cached entry carried them.
+    val isLikedMusic = page.browseId == com.music.bitchord.data.YtMusicRepository.LIKED_MUSIC ||
+        page.browseId == "VLLM" ||
+        page.browseId == "LM"
+    val suggested = remember(page.suggestedSongs, songs, query, isLikedMusic) {
+        if (isLikedMusic) return@remember emptyList()
         val inPlaylist = songs.mapTo(HashSet()) { it.videoId }
         page.suggestedSongs.filterNot { it.videoId in inPlaylist }.matching(query).map { it.value }
     }

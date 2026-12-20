@@ -235,21 +235,20 @@ private fun materialExpressiveColorScheme(context: Context, darkTheme: Boolean):
         if (darkTheme) ExpressiveFallbackDarkColors else ExpressiveFallbackLightColors
     }
     return if (darkTheme) {
-        // Android 17 / Material 3 Expressive dark mode uses wallpaper-tinted
-        // tonal surfaces instead of pitch black, with lifted cards for clear
-        // depth across Settings and app screens.
+        // Android 17 QPR2 true-tone dark mode: wallpaper-tinted tonal canvas
+        // with deeper primaryContainer hue on cards and frosted surfaces.
         base.copy(
-            background = lerp(base.surfaceContainerLow, base.surfaceContainer, 0.7f),
-            surface = base.surfaceContainer,
-            surfaceVariant = lerp(base.surfaceContainerHigh, base.primary, 0.05f),
-            outline = lerp(base.outline, base.primary, 0.14f),
+            background = lerp(base.surfaceContainerLow, base.primaryContainer, 0.12f),
+            surface = lerp(base.surfaceContainer, base.primaryContainer, 0.14f),
+            surfaceVariant = lerp(base.surfaceContainerHigh, base.primaryContainer, 0.18f),
+            outline = lerp(base.outline, base.primary, 0.20f),
         )
     } else {
         base.copy(
-            background = lerp(base.surfaceContainer, base.surfaceContainerLow, 0.35f),
+            background = lerp(base.surfaceContainer, base.primaryContainer, 0.18f),
             surface = base.surfaceContainerLowest,
-            surfaceVariant = base.surfaceContainerLowest,
-            outline = lerp(base.outline, base.primary, 0.14f),
+            surfaceVariant = lerp(base.surfaceContainerLowest, base.primaryContainer, 0.10f),
+            outline = lerp(base.outline, base.primary, 0.18f),
         )
     }
 }

@@ -3816,12 +3816,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         maybeSuggestFor(browseId, completedPage.type)
     }
 
+    private fun isLikedMusicId(browseId: String): Boolean =
+        browseId == YtMusicRepository.LIKED_MUSIC || browseId == "VLLM" || browseId == "LM"
+
     private fun maybeSuggestFor(
         browseId: String,
         type: BrowseType,
         isLocalPlaylist: Boolean = false,
         owned: Boolean? = null,
     ) {
+        if (isLikedMusicId(browseId)) return
         val page = _detailStack.value.lastOrNull { it.browseId == browseId } ?: return
         if (page.songs !is UiState.Success || page.suggestedSongs.isNotEmpty()) return
         val editable = isLocalPlaylist ||
@@ -3830,6 +3834,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun suggestFor(browseId: String) {
+        if (isLikedMusicId(browseId)) return
         val page = _detailStack.value.lastOrNull { it.browseId == browseId } ?: return
         if (page.suggestedSongs.isNotEmpty()) return
         val songs = (page.songs as? UiState.Success)?.data ?: return

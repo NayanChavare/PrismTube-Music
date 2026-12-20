@@ -31,6 +31,9 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.lerp
+import com.music.bitchord.ui.theme.LocalMaterialExpressive
 import android.view.KeyEvent
 import android.view.Window
 import androidx.compose.runtime.Composable
@@ -232,6 +235,16 @@ fun DacVolumeHud(hazeState: HazeState) {
     // Lays out nothing but the capsule, so the page under the rest of the
     // screen keeps every touch.
     Box(Modifier.fillMaxSize()) {
+        val hudSurface = if (LocalMaterialExpressive.current) {
+            lerp(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.primaryContainer, 0.34f)
+        } else {
+            Color(0xFF1C1C1E)
+        }
+        val hudBorder = if (LocalMaterialExpressive.current) {
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.26f)
+        } else {
+            Color.White.copy(alpha = 0.12f)
+        }
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -257,17 +270,17 @@ fun DacVolumeHud(hazeState: HazeState) {
                     .clip(RoundedCornerShape(percent = 50))
                     .then(
                         if (reduceBlur) {
-                            Modifier.background(Color(0xFF1C1C1E).copy(alpha = 0.82f))
+                            Modifier.background(hudSurface.copy(alpha = 0.88f))
                         } else {
                             // A light frost, as iOS draws it: the page shows
                             // through, blurred and only slightly darkened.
                             Modifier.optimizedHazeEffect(
                                 state = hazeState,
-                                style = HazeMaterials.ultraThin(Color(0xFF1C1C1E)),
+                                style = HazeMaterials.ultraThin(hudSurface),
                             )
                         },
                     )
-                    .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(percent = 50))
+                    .border(0.5.dp, hudBorder, RoundedCornerShape(percent = 50))
                     .pointerInput(Unit) {
                         var start = 0f
                         var travelled = 0f

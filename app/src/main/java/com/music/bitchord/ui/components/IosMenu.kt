@@ -61,7 +61,9 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.luminance
+import com.music.bitchord.ui.theme.LocalMaterialExpressive
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -132,8 +134,39 @@ private val LightMenu = IosMenuColors(
 @Composable
 fun iosMenuColors(): IosMenuColors {
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
+    val override = LocalGlassTintOverride.current
+    val scheme = MaterialTheme.colorScheme
+    val isLight = scheme.background.luminance() >= 0.5f
+    if (override != null) {
+        val baseLabel = override.onTint ?: if (isLight) Color(0xFF1A1A1A) else Color.White
+        return IosMenuColors(
+            dark = !isLight,
+            fill = override.menuFill,
+            rim = override.edge,
+            label = if (!isLight && !plain) baseLabel.copy(alpha = 0.88f) else baseLabel,
+            secondaryLabel = baseLabel.copy(alpha = if (isLight) 0.58f else 0.65f),
+            separator = baseLabel.copy(alpha = if (isLight) 0.12f else 0.12f),
+            pressed = override.menuPressed,
+        )
+    }
+    if (LocalMaterialExpressive.current) {
+        val fill = if (isLight) {
+            lerpColor(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.50f)
+        } else {
+            lerpColor(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.38f)
+        }
+        return IosMenuColors(
+            dark = !isLight,
+            fill = fill,
+            rim = lerpColor(scheme.onPrimaryContainer.copy(alpha = 0.16f), scheme.primary.copy(alpha = 0.30f), 0.5f),
+            label = if (!isLight && !plain) scheme.onSurface.copy(alpha = 0.88f) else scheme.onSurface,
+            secondaryLabel = scheme.onSurfaceVariant,
+            separator = scheme.outlineVariant.copy(alpha = if (isLight) 0.65f else 0.45f),
+            pressed = scheme.primary.copy(alpha = if (isLight) 0.14f else 0.18f),
+        )
+    }
     return when {
-        MaterialTheme.colorScheme.background.luminance() >= 0.5f -> LightMenu
+        isLight -> LightMenu
         plain -> PlainDarkMenu
         else -> DarkMenu
     }
@@ -233,7 +266,7 @@ private val MENU_BLUR = 24.dp
 private const val MENU_BACKDROP_SCALE = 0.25f
 
 /** The longest a menu waits for its frost's still before growing without it. */
-private const val STILL_WAIT_MS = 150L
+private const val STILL_WAIT_MS = 60L
 
 /** The break between groups: a hairline inset from the panel's edges, with air either side. */
 @Composable
@@ -466,7 +499,6 @@ fun <T : Any> IosMenuPopover(
             // blur reduced, none is taken.
             if (progress.value == 0f) {
                 withFrameNanos { }
-                withFrameNanos { }
                 (backdrop as? SnapshotBackdrop)?.takeIf {
                     isGlassSupported() && !AppSettings.reduceDynamicBlur.value
                 }?.let { still ->
@@ -476,14 +508,13 @@ fun <T : Any> IosMenuPopover(
             progress.animateTo(
                 1f,
                 if (reduceMotion) {
-                    tween(durationMillis = 120, easing = LinearEasing)
+                    tween(durationMillis = 110, easing = LinearEasing)
                 } else {
-                    // Critically damped: it settles without overshooting.
-                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 600f)
+                    spring(dampingRatio = 0.86f, stiffness = 460f)
                 },
             )
         } else {
-            progress.animateTo(0f, tween(durationMillis = if (reduceMotion) 100 else 170, easing = FastOutSlowInEasing))
+            progress.animateTo(0f, tween(durationMillis = if (reduceMotion) 90 else 150, easing = FastOutSlowInEasing))
             last = null
         }
     }
@@ -583,16 +614,37 @@ fun <T : Any> IosMenuPopover(
             .coerceIn(margin, (width - margin - panel.width).coerceAtLeast(margin))
         val lowest = (bottom - panel.height).coerceAtLeast(top)
         val hangsDown = anchorBounds != null && anchorBounds.center.y < height / 2f
-        val panelY = if (hangsDown) anchorBounds.top.roundToInt().coerceIn(top, lowest) else lowest
+        val panelY = if (anchorBounds != null) {
+            if (hangsDown) {
+                anchorBounds.top.roundToInt().coerceIn(top, lowest)
+            } else {
+                (anchorBounds.bottom.roundToInt() - panel.height).coerceIn(top, lowest)
+            }
+        } else {
+            lowest
+        }
+        val pivotX = if (anchorBounds != null && panel.width > 0) {
+            ((anchorBounds.center.x - panelX) / panel.width).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+        val pivotY = if (anchorBounds != null && panel.height > 0) {
+            ((anchorBounds.center.y - panelY) / panel.height).coerceIn(0f, 1f)
+        } else {
+            if (hangsDown) 0f else 1f
+        }
+        val glidePx = 10.dp.toPx()
 
         val growth: GraphicsLayerScope.() -> Unit = {
             val p = progress.value
-            alpha = (p * 2.5f).coerceIn(0f, 1f)
+            val clamped = p.coerceIn(0f, 1f)
+            alpha = (clamped * 1.8f).coerceIn(0f, 1f)
             if (!reduceMotion) {
-                transformOrigin = TransformOrigin(1f, if (hangsDown) 0f else 1f)
-                val scale = lerp(0.3f, 1f, p)
+                transformOrigin = TransformOrigin(pivotX, pivotY)
+                val scale = lerp(0.72f, 1f, p)
                 scaleX = scale
                 scaleY = scale
+                translationY = (if (hangsDown) -glidePx else glidePx) * (1f - clamped)
             }
         }
         layout(width, height) {

@@ -261,6 +261,8 @@ import com.music.bitchord.ui.components.GlassNavBar
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.LocalAppBackdrop
+import com.music.bitchord.ui.components.LocalGlassTintOverride
+import com.music.bitchord.ui.components.rememberSeamlessGlassTint
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
@@ -353,7 +355,6 @@ import com.music.bitchord.ui.screens.SearchScreen
 import com.music.bitchord.data.settings.SongSort
 import com.music.bitchord.ui.onboarding.OnboardingScreen
 import com.music.bitchord.ui.theme.BitChordTheme
-import com.music.bitchord.ui.theme.isMaterialExpressiveSupported
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import com.music.bitchord.data.canvas.AppleArtistArtRepository
 import com.music.bitchord.data.canvas.keyColors
@@ -3635,6 +3636,10 @@ private fun BitChordApp(
                     detail.type == BrowseType.ARTIST -> detailPalette.wash
                     else -> detailPalette.background
                 }
+                val chromeGlassTint = rememberSeamlessGlassTint(
+                    palette = if (isDetailVisible) detailPalette else null,
+                    reduceMotion = reducePlayerMotion,
+                )
                 // Apple's scroll edge: what passes up under the status bar and the
                 // controls is blurred — hardest at the top, none just below the
                 // controls — rather than faded out to the page colour. It is a
@@ -3692,6 +3697,7 @@ private fun BitChordApp(
                     )
                 }
 
+                CompositionLocalProvider(LocalGlassTintOverride provides chromeGlassTint) {
                 FrostedTopBar(
                     title = when (route) {
                         AppRoute.Downloads -> stringResource(R.string.downloads)
@@ -4095,6 +4101,7 @@ private fun BitChordApp(
                         onActiveTabTap = onActiveTabTap,
                     )
                 }
+                }
             }
 
         }
@@ -4446,6 +4453,10 @@ private fun BitChordApp(
                 val sheetOriginRef = remember { arrayOf(Offset.Zero) }
                 val morphPalette = rememberArtworkPalette(playerSong.thumbnailUrl)
                 val morphBgColor = morphPalette.background
+                val playerGlassTint = rememberSeamlessGlassTint(
+                    palette = morphPalette,
+                    reduceMotion = reducePlayerMotion,
+                )
                 Box(
                     Modifier
                         // When container-morphing directly out of the mini player
@@ -4555,13 +4566,15 @@ private fun BitChordApp(
                             nowPlaying(playerSong)
                         }
                     }
-                    IosMenuPopover(
-                        item = songActions?.takeIf { songMenuOrigin == null && menuFromPlayer },
-                        anchor = songMenuAnchor,
-                        onDismiss = { songActions = null },
-                        backdrop = if (playerLiveCanvas) livePlayerBackdrop else playerBackdrop,
-                    ) { song ->
-                        songMenuBody(song)
+                    CompositionLocalProvider(LocalGlassTintOverride provides playerGlassTint) {
+                        IosMenuPopover(
+                            item = songActions?.takeIf { songMenuOrigin == null && menuFromPlayer },
+                            anchor = songMenuAnchor,
+                            onDismiss = { songActions = null },
+                            backdrop = if (playerLiveCanvas) livePlayerBackdrop else playerBackdrop,
+                        ) { song ->
+                            songMenuBody(song)
+                        }
                     }
                     HeldContextMenu(
                         item = songActions?.takeIf { menuFromPlayer },
@@ -4622,14 +4635,25 @@ private fun BitChordApp(
             LaunchedEffect(playerRaised) {
                 if (!playerRaised && menuFromPlayer) songActions = null
             }
-            IosMenuPopover(
-                item = songActions?.takeIf { songMenuOrigin == null && !(menuFromPlayer && playerRaised) },
-                anchor = songMenuAnchor,
-                onDismiss = { songActions = null },
-                backdrop = pageBackdrop,
-                hazeState = hazeState,
-            ) { song ->
-                songMenuBody(song)
+            val pageMenuGlassTint = rememberSeamlessGlassTint(
+                palette = if (detail != null &&
+                    (detail.type == BrowseType.ALBUM ||
+                        detail.type == BrowseType.PLAYLIST ||
+                        detail.type == BrowseType.ARTIST) &&
+                    !isLocalDetail
+                ) detailPalette else null,
+                reduceMotion = reducePlayerMotion,
+            )
+            CompositionLocalProvider(LocalGlassTintOverride provides pageMenuGlassTint) {
+                IosMenuPopover(
+                    item = songActions?.takeIf { songMenuOrigin == null && !(menuFromPlayer && playerRaised) },
+                    anchor = songMenuAnchor,
+                    onDismiss = { songActions = null },
+                    backdrop = pageBackdrop,
+                    hazeState = hazeState,
+                ) { song ->
+                    songMenuBody(song)
+                }
             }
             // A closed menu forgets where it was held and what it hung off, so
             // whatever opens it next starts from nothing.
@@ -5138,14 +5162,25 @@ private fun BitChordApp(
                 browseMenuBody(target)
             }
             // A tap on a ⋯ — the release page's own — hangs the menu off it.
-            IosMenuPopover(
-                item = browseActions?.takeIf { browseMenuOrigin == null && !browseRenameInSheet },
-                anchor = browseMenuAnchor,
-                onDismiss = { browseActions = null },
-                backdrop = pageBackdrop,
-                hazeState = hazeState,
-            ) { target ->
-                browseMenuBody(target)
+            val browseMenuGlassTint = rememberSeamlessGlassTint(
+                palette = if (detail != null &&
+                    (detail.type == BrowseType.ALBUM ||
+                        detail.type == BrowseType.PLAYLIST ||
+                        detail.type == BrowseType.ARTIST) &&
+                    !isLocalDetail
+                ) detailPalette else null,
+                reduceMotion = reducePlayerMotion,
+            )
+            CompositionLocalProvider(LocalGlassTintOverride provides browseMenuGlassTint) {
+                IosMenuPopover(
+                    item = browseActions?.takeIf { browseMenuOrigin == null && !browseRenameInSheet },
+                    anchor = browseMenuAnchor,
+                    onDismiss = { browseActions = null },
+                    backdrop = pageBackdrop,
+                    hazeState = hazeState,
+                ) { target ->
+                    browseMenuBody(target)
+                }
             }
             LaunchedEffect(browseActions == null) {
                 if (browseActions == null) {

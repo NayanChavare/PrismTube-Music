@@ -5879,7 +5879,7 @@ class PlaybackService : MediaLibraryService() {
         spatialAudioProcessorA.enabled = enabled
         spatialAudioProcessorB.enabled = enabled
         if (BuildConfig.DEBUG) {
-            TrackLog.d(
+            TrackLog.i(
                 "AUDIO_OUT",
                 "spatial enabled=$enabled (setting=${AppSettings.spatialAudio.value} atmos=$activeTrackIsDolbyAtmos) speakerMode=$onSpeaker route=${AudioOutputStatus.current.value.routeKind}",
                 about = player?.currentMediaItem?.mediaId,

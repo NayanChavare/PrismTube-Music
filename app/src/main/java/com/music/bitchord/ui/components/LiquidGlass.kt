@@ -10,11 +10,16 @@
 package com.music.bitchord.ui.components
 
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -29,6 +34,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.LocalMaterialExpressive
 import com.music.bitchord.ui.components.backdrop.Backdrop
 import com.music.bitchord.ui.components.backdrop.BackdropEffectScope
@@ -42,6 +48,141 @@ import com.music.bitchord.ui.components.backdrop.highlight.HighlightElement
 import com.music.bitchord.ui.components.backdrop.internal.ShapeProvider
 import com.music.bitchord.ui.components.backdrop.shadow.Shadow
 import androidx.compose.ui.unit.dp
+
+/**
+ * Optional artwork-matched glass tint palette provided while an album,
+ * playlist, artist page, or the Now Playing player is visible. Null everywhere
+ * else so Material You 3 Expressive uses the system wallpaper palette.
+ */
+@Immutable
+data class GlassTintOverride(
+    val tint: Color,
+    val indicator: Color,
+    val edge: Color,
+    val menuFill: Color,
+    val menuPressed: Color,
+    val onTint: Color? = null,
+)
+
+val LocalGlassTintOverride = compositionLocalOf<GlassTintOverride?> { null }
+
+/**
+ * Produces a smoothly animated [GlassTintOverride] for artwork-coloured
+ * surfaces (artist, album, playlist pages and the player submenu).
+ *
+ * When [palette] is null, seamlessly interpolates back to the active Material
+ * You 3 Expressive wallpaper tint (or default dark/light glass) so leaving a
+ * detail page never snaps colors.
+ */
+@Composable
+fun rememberSeamlessGlassTint(
+    palette: ArtworkPalette?,
+    reduceMotion: Boolean = false,
+): GlassTintOverride {
+    val scheme = MaterialTheme.colorScheme
+    val expressive = LocalMaterialExpressive.current
+    val isLight = scheme.surface.luminance() > 0.5f
+
+    val baseTint = when {
+        expressive -> expressiveGlassTint()
+        isLight -> Color(0xFFFAFAFA)
+        else -> Color(0xFF121212)
+    }
+    val baseIndicator = when {
+        expressive && isLight -> scheme.primaryContainer.copy(alpha = 0.88f)
+        expressive -> lerp(scheme.primaryContainer, scheme.primary, 0.28f).copy(alpha = 0.58f)
+        isLight -> Color.White.copy(alpha = 0.50f)
+        else -> Color.White.copy(alpha = DARK_INDICATOR_OPACITY)
+    }
+    val baseEdge = when {
+        expressive -> lerp(
+            scheme.onPrimaryContainer.copy(alpha = 0.16f),
+            scheme.primary.copy(alpha = 0.30f),
+            0.5f,
+        )
+        else -> GLASS_EDGE_COLOR
+    }
+    val baseMenuFill = when {
+        expressive && isLight -> lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.50f)
+        expressive -> lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.38f)
+        isLight -> Color(0xFFF6F6F7)
+        else -> Color(0xFF1C1C1E)
+    }
+    val baseMenuPressed = when {
+        expressive -> scheme.primary.copy(alpha = if (isLight) 0.14f else 0.18f)
+        isLight -> Color.Black.copy(alpha = 0.07f)
+        else -> Color.White.copy(alpha = 0.10f)
+    }
+
+    val targetTint = if (palette != null) {
+        if (isLight) {
+            lerp(palette.wash, Color.White, 0.30f)
+        } else {
+            lerp(palette.elevated, palette.accent, 0.12f)
+        }
+    } else {
+        baseTint
+    }
+    val targetIndicator = if (palette != null) {
+        if (isLight) {
+            lerp(palette.accent, Color.White, 0.55f).copy(alpha = 0.72f)
+        } else {
+            lerp(palette.elevated, palette.accent, 0.30f).copy(alpha = 0.62f)
+        }
+    } else {
+        baseIndicator
+    }
+    val targetEdge = if (palette != null) {
+        lerp(
+            if (isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.16f),
+            palette.accent.copy(alpha = 0.34f),
+            0.45f,
+        )
+    } else {
+        baseEdge
+    }
+    val targetMenuFill = if (palette != null) {
+        if (isLight) {
+            lerp(palette.wash, Color.White, 0.24f)
+        } else {
+            lerp(palette.background, palette.elevated, 0.62f)
+        }
+    } else {
+        baseMenuFill
+    }
+    val targetMenuPressed = if (palette != null) {
+        palette.accent.copy(alpha = if (isLight) 0.14f else 0.20f)
+    } else {
+        baseMenuPressed
+    }
+    val targetOnTint = palette?.onBackground ?: if (isLight) Color(0xFF1A1A1A) else scheme.onSurface
+
+    // Entering a detail/player page: `palette` is already smoothly animated
+    // (or snapped when cached) inside `rememberArtworkPalette`, so follow it
+    // immediately to avoid double-lagging behind the page background.
+    // Leaving back to `palette == null`: animate smoothly back to the base
+    // theme glass tint.
+    val spec = if (reduceMotion || palette != null) {
+        snap<Color>()
+    } else {
+        tween<Color>(durationMillis = 260, easing = FastOutSlowInEasing)
+    }
+    val tint by animateColorAsState(targetTint, spec, label = "glassTint")
+    val indicator by animateColorAsState(targetIndicator, spec, label = "glassIndicator")
+    val edge by animateColorAsState(targetEdge, spec, label = "glassEdge")
+    val menuFill by animateColorAsState(targetMenuFill, spec, label = "glassMenuFill")
+    val menuPressed by animateColorAsState(targetMenuPressed, spec, label = "glassMenuPressed")
+    val onTint by animateColorAsState(targetOnTint, spec, label = "glassOnTint")
+
+    return GlassTintOverride(
+        tint = tint,
+        indicator = indicator,
+        edge = edge,
+        menuFill = menuFill,
+        menuPressed = menuPressed,
+        onTint = onTint,
+    )
+}
 
 /** Whether the liquid glass nav bar is turned on — see [AppSettings.liquidGlass]. */
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { false }
@@ -66,14 +207,14 @@ fun isGlassSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean = sdkInt >= B
 
 /** Apple-matched defaults (Echo's GlassEffectConfig()), fixed rather than user sliders. */
 private const val VIBRANCY = 1f
-private const val EXPRESSIVE_VIBRANCY = 1.25f
-private const val BLUR_RADIUS_DP = 8f
-private const val EXPRESSIVE_BLUR_RADIUS_DP = 16f
+private const val EXPRESSIVE_VIBRANCY = 1.38f
+private const val BLUR_RADIUS_DP = 24f
 private const val LENS_HEIGHT = 0.5f
 private const val LENS_AMOUNT = 0.5f
 private const val LENS_MAX_DP = 48f
-private const val SURFACE_OPACITY = 0.4f
-private const val EXPRESSIVE_SURFACE_OPACITY = 0.52f
+private const val SURFACE_OPACITY = 0.42f
+private const val EXPRESSIVE_SURFACE_OPACITY_DARK = 0.62f
+private const val EXPRESSIVE_SURFACE_OPACITY_LIGHT = 0.68f
 
 /**
  * Resolution fraction the glass surface records and processes its backdrop at.
@@ -94,7 +235,7 @@ private const val GLASS_RESOLUTION_SCALE = 0.33f
  * is twice the radius — and that wider blur hides a smaller recording, which
  * takes the surface from about 11% of its pixels to about 6%.
  */
-private const val FROST_BLUR_RADIUS_DP = 16f
+private const val FROST_BLUR_RADIUS_DP = 22f
 private const val FROST_RESOLUTION_SCALE = 0.25f
 
 /**
@@ -129,14 +270,31 @@ fun glassContentColor(): Color =
  * raised out of the bar, as on iOS, not sunk.
  */
 @Composable
+internal fun expressiveGlassTint(): Color {
+    val scheme = MaterialTheme.colorScheme
+    val isLight = scheme.surface.luminance() > 0.5f
+    return if (isLight) {
+        lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.58f)
+    } else {
+        lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.46f)
+    }
+}
+
+internal fun expressiveGlassOpacity(isLight: Boolean): Float =
+    if (isLight) EXPRESSIVE_SURFACE_OPACITY_LIGHT else EXPRESSIVE_SURFACE_OPACITY_DARK
+
+@Composable
 fun glassIndicatorColor(): Color {
+    val override = LocalGlassTintOverride.current
+    if (override != null) return override.indicator
     val expressive = LocalMaterialExpressive.current
-    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val scheme = MaterialTheme.colorScheme
+    val isLight = scheme.surface.luminance() > 0.5f
     return if (expressive) {
         if (isLight) {
-            lerp(Color.White, MaterialTheme.colorScheme.primaryContainer, 0.45f).copy(alpha = 0.72f)
+            scheme.primaryContainer.copy(alpha = 0.88f)
         } else {
-            lerp(Color.White, MaterialTheme.colorScheme.primary, 0.45f).copy(alpha = 0.24f)
+            lerp(scheme.primaryContainer, scheme.primary, 0.28f).copy(alpha = 0.58f)
         }
     } else if (isLight) {
         Color.White.copy(alpha = 0.5f)
@@ -163,17 +321,24 @@ fun Modifier.lightweightLiquidGlass(
 ): Modifier {
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     val expressive = LocalMaterialExpressive.current
+    val override = LocalGlassTintOverride.current
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val glassTint = when {
-        expressive -> lerp(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.primaryContainer, 0.14f)
-        MaterialTheme.colorScheme.surface.luminance() > 0.5f -> Color(0xFFFAFAFA)
+        override != null -> override.tint
+        expressive -> expressiveGlassTint()
+        isLight -> Color(0xFFFAFAFA)
         else -> Color(0xFF121212)
     }
-    val edgeColor = if (expressive) {
-        lerp(GLASS_EDGE_COLOR, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), 0.35f)
-    } else {
-        GLASS_EDGE_COLOR
+    val edgeColor = when {
+        override != null -> override.edge
+        expressive -> lerp(
+            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f),
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+            0.5f,
+        )
+        else -> GLASS_EDGE_COLOR
     }
-    val opacity = if (expressive) EXPRESSIVE_SURFACE_OPACITY else SURFACE_OPACITY
+    val opacity = if (expressive || override != null) expressiveGlassOpacity(isLight) else SURFACE_OPACITY
     val shapeProvider = ShapeProvider { shape }
 
     return clip(shape)
@@ -244,32 +409,35 @@ fun Modifier.liquidGlass(
     if (!isGlassSupported()) return this
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     if (reduceDynamicBlur) {
+        val edge = if (LocalMaterialExpressive.current) {
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+        } else {
+            GLASS_EDGE_COLOR
+        }
         return background(MaterialTheme.colorScheme.surface, shape)
-            .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
+            .border(GLASS_EDGE_WIDTH, edge, shape)
     }
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
     val expressive = LocalMaterialExpressive.current
+    val override = LocalGlassTintOverride.current
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val backdrop = LocalAppBackdrop.current
     val exportedBackdrop = LocalGlassExport.current
     val density = LocalDensity.current
     val resolutionScale = if (glassPerformance) FROST_RESOLUTION_SCALE else GLASS_RESOLUTION_SCALE
-    val blurRadiusDp = when {
-        glassPerformance && expressive -> FROST_BLUR_RADIUS_DP + 6f
-        glassPerformance -> FROST_BLUR_RADIUS_DP
-        expressive -> EXPRESSIVE_BLUR_RADIUS_DP
-        else -> BLUR_RADIUS_DP
-    }
+    val blurRadiusDp = if (glassPerformance) FROST_BLUR_RADIUS_DP else BLUR_RADIUS_DP
     val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale
     val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val vibrancy = if (expressive) EXPRESSIVE_VIBRANCY else VIBRANCY
     val themeTint = when {
-        expressive -> lerp(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.primaryContainer, 0.14f)
-        MaterialTheme.colorScheme.surface.luminance() > 0.5f -> Color(0xFFFAFAFA)
+        override != null -> override.tint
+        expressive -> expressiveGlassTint()
+        isLight -> Color(0xFFFAFAFA)
         else -> Color(0xFF121212)
     }
     val surfaceTintColor = surfaceTint ?: themeTint.copy(
-        alpha = if (expressive) EXPRESSIVE_SURFACE_OPACITY else SURFACE_OPACITY,
+        alpha = if (expressive || override != null) expressiveGlassOpacity(isLight) else SURFACE_OPACITY,
     )
     val shapeProvider: () -> Shape = remember(shape) { { shape } }
     val effectsBlock: BackdropEffectScope.() -> Unit = remember(blurPx, lensHeightPx, lensAmountPx, glassPerformance, vibrancy) {

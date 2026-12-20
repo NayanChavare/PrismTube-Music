@@ -31,7 +31,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import com.music.bitchord.ui.theme.LocalMaterialExpressive
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -69,19 +71,25 @@ fun AccountProfileSelector(
     var managing by remember { mutableStateOf(false) }
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val shape = MaterialTheme.shapes.extraLarge
-    val surface = MaterialTheme.colorScheme.surface
+    val expressive = LocalMaterialExpressive.current
+    val surface = when {
+        LocalGlassTintOverride.current != null -> LocalGlassTintOverride.current!!.tint
+        expressive -> expressiveGlassTint()
+        else -> MaterialTheme.colorScheme.surface
+    }
     val dark = surface.luminance() < 0.5f
-    // The thin material lets too much of the page through behind the text. Dark
-    // mode gets a black wash over it; light mode a white one, which keeps the
-    // dark text readable over a busy cover instead of muddying it.
     val material = HazeMaterials.thin(surface)
-    val style = remember(material, dark) {
+    val style = remember(material, dark, expressive) {
+        val wash = when {
+            expressive && dark -> surface.copy(alpha = 0.46f)
+            expressive -> Color.White.copy(alpha = 0.28f)
+            dark -> Color.Black.copy(alpha = 0.38f)
+            else -> Color.White.copy(alpha = 0.40f)
+        }
         HazeStyle(
             backgroundColor = material.backgroundColor,
-            tints = material.tints + HazeTint(
-                if (dark) Color.Black.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.40f),
-            ),
-            blurRadius = material.blurRadius,
+            tints = material.tints + HazeTint(wash),
+            blurRadius = 26.dp,
             noiseFactor = material.noiseFactor,
             fallbackTint = material.fallbackTint,
         )
