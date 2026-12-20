@@ -22,10 +22,15 @@ on:
         default: false
         type: boolean
       release_notes:
-        description: 'Optional release notes (leave empty to auto-generate from commits)'
+        description: 'Optional release notes (leave empty to auto-generate with Copilot/fallback)'
         required: false
         default: ''
         type: string
+      use_copilot:
+        description: 'Use GitHub Copilot CLI to draft changelog when release notes are empty (falls back automatically)'
+        required: false
+        default: true
+        type: boolean
       git_ref:
         description: 'Optional branch, tag, or commit SHA to build (defaults to workflow branch)'
         required: false
@@ -171,10 +176,33 @@ jobs:
         path: release-apks/*.apk
         if-no-files-found: error
 
+    - name: Generate Changelog (Copilot with Fallback)
+      id: changelog
+      if: ${{ inputs.release_notes == '' && inputs.use_copilot }}
+      continue-on-error: true
+      timeout-minutes: 3
+      env:
+        COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+      run: |
+        if [ -n "$COPILOT_GITHUB_TOKEN" ]; then
+          npm install -g @github/copilot || echo "Copilot CLI install failed; will fall back."
+        fi
+        if python3 .github/scripts/generate_changelog.py \
+          --tag "${{ steps.version.outputs.tag }}" \
+          --output release-changelog.md \
+          --is-hotfix "${{ steps.version.outputs.is_hotfix }}"; then
+          echo "generated=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "generated=false" >> "$GITHUB_OUTPUT"
+          rm -f release-changelog.md
+        fi
+
     - name: Create Tag & Publish GitHub Release
       env:
         GH_TOKEN: ${{ github.token }}
         RELEASE_NOTES: ${{ inputs.release_notes }}
+        CHANGELOG_GENERATED: ${{ steps.changelog.outputs.generated }}
       run: |
         TAG="${{ steps.version.outputs.tag }}"
         VERSION="${{ steps.version.outputs.version }}"
@@ -199,6 +227,8 @@ jobs:
           fi
           if [ -n "$RELEASE_NOTES" ]; then
             EDIT_FLAGS+=(--notes "$RELEASE_NOTES")
+          elif [ "$CHANGELOG_GENERATED" = "true" ] && [ -s release-changelog.md ]; then
+            EDIT_FLAGS+=(--notes-file release-changelog.md)
           fi
           gh release edit "$TAG" "${EDIT_FLAGS[@]}"
         else
@@ -210,6 +240,8 @@ jobs:
           fi
           if [ -n "$RELEASE_NOTES" ]; then
             CREATE_FLAGS+=(--notes "$RELEASE_NOTES")
+          elif [ "$CHANGELOG_GENERATED" = "true" ] && [ -s release-changelog.md ]; then
+            CREATE_FLAGS+=(--notes-file release-changelog.md)
           else
             CREATE_FLAGS+=(--generate-notes)
           fi
