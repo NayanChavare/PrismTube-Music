@@ -53,6 +53,8 @@ object LibraryCache {
         val page: LibraryPage,
         val cachedAtMs: Long,
         val dirty: Boolean = false,
+        /** Full set of synced liked video IDs (including pages past page 1). */
+        val likedIds: Set<String> = emptySet(),
     )
 
     fun init(context: Context) {
@@ -105,17 +107,52 @@ object LibraryCache {
         page: LibraryPage,
         dirty: Boolean = false,
         nowMs: Long = System.currentTimeMillis(),
+        likedIds: Set<String>? = null,
     ) {
         if (scopeKey.isBlank() || page.isEmpty) return
         val storedPage = if (page.likedContinuation != null) page.copy(likedContinuation = null) else page
+        val existingIds = memory[scopeKey]?.likedIds.orEmpty()
+        val resolvedLikedIds = buildSet {
+            addAll(likedIds ?: existingIds)
+            storedPage.likedSongs.forEach { add(it.videoId) }
+        }
         val entry = CachedLibraryEntry(
             page = storedPage,
             cachedAtMs = nowMs,
             dirty = dirty,
+            likedIds = resolvedLikedIds,
         )
         val seq = opSeq.incrementAndGet()
         memory[scopeKey] = entry
         persistAsync(scopeKey, entry, seq)
+    }
+
+    /** Merges newly synced or newly liked video IDs into the cached entry and persists. */
+    fun addLikedIds(scopeKey: String, ids: Set<String>) {
+        if (scopeKey.isBlank() || ids.isEmpty()) return
+        val current = get(scopeKey) ?: return
+        val merged = current.likedIds + ids
+        if (merged.size == current.likedIds.size) return
+        val updated = current.copy(likedIds = merged)
+        val seq = opSeq.incrementAndGet()
+        memory[scopeKey] = updated
+        persistAsync(scopeKey, updated, seq)
+    }
+
+    /** Removes an unliked video ID from the cached liked set so cold starts don't restore it. */
+    fun removeLikedId(scopeKey: String, videoId: String) {
+        if (scopeKey.isBlank() || videoId.isBlank()) return
+        val current = get(scopeKey) ?: return
+        val nextIds = current.likedIds - videoId
+        val nextSongs = current.page.likedSongs.filterNot { it.videoId == videoId }
+        if (nextIds.size == current.likedIds.size && nextSongs.size == current.page.likedSongs.size) return
+        val updated = current.copy(
+            page = current.page.copy(likedSongs = nextSongs),
+            likedIds = nextIds,
+        )
+        val seq = opSeq.incrementAndGet()
+        memory[scopeKey] = updated
+        persistAsync(scopeKey, updated, seq)
     }
 
     fun markDirty(scopeKey: String) {
@@ -199,6 +236,7 @@ object LibraryCache {
         val likedSongs: List<DetailCache.CachedSongDto> = emptyList(),
         val librarySongs: List<DetailCache.CachedSongDto> = emptyList(),
         val shelves: List<DetailCache.CachedShelfDto> = emptyList(),
+        val likedIds: List<String> = emptyList(),
         val cachedAtMs: Long = 0L,
         val dirty: Boolean = false,
     ) {
@@ -211,6 +249,7 @@ object LibraryCache {
             ),
             cachedAtMs = cachedAtMs,
             dirty = dirty,
+            likedIds = likedIds.toSet(),
         )
 
         companion object {
@@ -218,6 +257,7 @@ object LibraryCache {
                 likedSongs = entry.page.likedSongs.map { DetailCache.CachedSongDto.from(it) },
                 librarySongs = entry.page.librarySongs.map { DetailCache.CachedSongDto.from(it) },
                 shelves = entry.page.shelves.map { DetailCache.CachedShelfDto.from(it) },
+                likedIds = entry.likedIds.toList(),
                 cachedAtMs = entry.cachedAtMs,
                 dirty = entry.dirty,
             )

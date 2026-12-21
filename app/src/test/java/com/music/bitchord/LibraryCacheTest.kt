@@ -108,4 +108,27 @@ class LibraryCacheTest {
         assertNull(LibraryCache.get("acct:p1"))
         assertNotNull(LibraryCache.get("acct-other:p1"))
     }
+
+    @Test
+    fun `likedIds persist across memory clear, survive shelf updates, and honor removeLikedId`() {
+        val scope = "acct1:prof1"
+        val page = sampleLibraryPage()
+        LibraryCache.put(scope, page, dirty = false)
+        LibraryCache.addLikedIds(scope, setOf("liked2", "liked3"))
+
+        // Updating shelves without passing likedIds preserves synced IDs.
+        LibraryCache.put(scope, page.copy(shelves = emptyList()), dirty = true)
+        assertEquals(setOf("liked1", "liked2", "liked3"), LibraryCache.get(scope)?.likedIds)
+
+        LibraryCache.removeLikedId(scope, "liked2")
+        LibraryCache.removeLikedId(scope, "liked1")
+        LibraryCache.flushForTesting()
+
+        val dir = tempFolder.root.listFiles()!!.first()
+        LibraryCache.initForTesting(dir)
+        val reloaded = LibraryCache.get(scope)
+        assertNotNull(reloaded)
+        assertEquals(setOf("liked3"), reloaded?.likedIds)
+        assertTrue(reloaded?.page?.likedSongs.orEmpty().isEmpty())
+    }
 }

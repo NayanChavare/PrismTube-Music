@@ -729,7 +729,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 onSuccess = {
                     // Liked Music is now out of date either way.
                     libraryStale = true
-                    if (status != LikeStatus.LIKE) dropFromLikedLists(videoId)
+                    if (status == LikeStatus.LIKE) {
+                        LibraryCache.addLikedIds(detailScopeKey(), setOf(videoId))
+                    } else {
+                        LibraryCache.removeLikedId(detailScopeKey(), videoId)
+                        dropFromLikedLists(videoId)
+                    }
                     // Clearing the heart means forgetting the song, not
                     // demoting it — see [forgetFromLibrary].
                     val unliked = previous == LikeStatus.LIKE &&
@@ -2468,7 +2473,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val cached = LibraryCache.get(scope) ?: return null
         if (_library.value !is UiState.Success) {
             _library.value = UiState.Success(cached.page)
-            LikeState.seedLiked(cached.page.likedSongs.mapTo(HashSet()) { it.videoId })
+            val seedIds = HashSet<String>(cached.page.likedSongs.size + cached.likedIds.size).apply {
+                cached.page.likedSongs.forEach { add(it.videoId) }
+                addAll(cached.likedIds)
+            }
+            LikeState.seedLiked(seedIds)
         }
         return cached
     }
@@ -2487,8 +2496,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun fetchLibrary(identity: String?) {
+        val scope = identity ?: detailScopeKey()
+        val previous = (_library.value as? UiState.Success)?.data
         val next = YtMusicRepository.library().fold(
-            onSuccess = { page ->
+            onSuccess = { fetched ->
+                // Guard against a transient LIKED_MUSIC failure inside library()
+                // wiping out previously known liked tracks while shelves succeeded.
+                val page = if (fetched.likedSongs.isEmpty() && previous != null && previous.likedSongs.isNotEmpty()) {
+                    fetched.copy(likedSongs = previous.likedSongs)
+                } else {
+                    fetched
+                }
                 // Liked Music is published with just its first page on the tab;
                 // the rest of the collection is synced into LikeState here, in
                 // this ViewModel's scope, so it is cancelled with the screen and
@@ -2498,7 +2516,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     UiState.Error(text(R.string.library_empty))
                 } else {
                     val clean = page.copy(likedContinuation = null)
-                    LibraryCache.put(identity ?: detailScopeKey(), clean)
+                    val preserveExistingIds = fetched.likedSongs.isEmpty() || fetched.likedContinuation != null
+                    LibraryCache.put(
+                        scope,
+                        clean,
+                        likedIds = if (preserveExistingIds) null else clean.likedSongs.mapTo(HashSet()) { it.videoId },
+                    )
                     UiState.Success(clean)
                 }
             },
@@ -2530,8 +2553,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun syncLikedMusic(identity: String?, token: String) {
         likedSyncJob?.cancel()
         likedSyncJob = viewModelScope.launch {
-            YtMusicRepository.syncLikedMusic(token) { next ->
-                if (identity != listenerKey()) null else YtMusicRepository.moreSongs(next).getOrNull()
+            val collected = HashSet<String>()
+            var completed = false
+            try {
+                YtMusicRepository.syncLikedMusic(token) { next ->
+                    if (identity != listenerKey()) null
+                    else YtMusicRepository.moreSongs(next).getOrNull()?.also { page ->
+                        page.songs.forEach { collected.add(it.videoId) }
+                        if (page.continuation == null) completed = true
+                    }
+                }
+            } finally {
+                if (identity == listenerKey() && collected.isNotEmpty()) {
+                    val scope = identity ?: detailScopeKey()
+                    val overrides = LikeState.overrides.value
+                    val unliked = overrides.filterValues { it != LikeStatus.LIKE }.keys
+                    if (completed) {
+                        val firstPage = (_library.value as? UiState.Success)?.data?.likedSongs.orEmpty()
+                        val fullIds = HashSet<String>(firstPage.size + collected.size).apply {
+                            firstPage.forEach { add(it.videoId) }
+                            addAll(collected)
+                            removeAll(unliked)
+                        }
+                        LibraryCache.get(scope)?.let { current ->
+                            LibraryCache.put(scope, current.page, dirty = current.dirty, likedIds = fullIds)
+                        }
+                    } else {
+                        val kept = collected - unliked
+                        if (kept.isNotEmpty()) LibraryCache.addLikedIds(scope, kept)
+                    }
+                }
             }
         }
     }
