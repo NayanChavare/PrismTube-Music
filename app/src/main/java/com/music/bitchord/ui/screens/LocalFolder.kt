@@ -349,6 +349,7 @@ internal fun LazyListScope.localFolderItems(
                     isPlaying = isCurrentRow(song) && isPlaying,
                     searchPlayingStyle = true,
                     activeTint = palette.accent,
+                    titleColor = palette.onBackground,
                     subtitleColor = palette.onBackgroundVariant,
                     rowBackground = Color.Transparent,
                     // Every row here is on the device already.

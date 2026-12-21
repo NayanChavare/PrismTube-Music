@@ -290,6 +290,8 @@ fun SongRow(
      * repeat the same cover — an album's own track listing.
      */
     trackNumber: Int? = null,
+    /** Primary title colour, supplied by artwork-tinted pages. */
+    titleColor: Color = MaterialTheme.colorScheme.onBackground,
     /**
      * The artist line, and the track number when there is one.
      *
@@ -342,6 +344,7 @@ fun SongRow(
             onMore = onMore ?: onLongPress,
             modifier = if (onSwipeToQueue != null) Modifier.background(rowBackground) else modifier,
             trackNumber = trackNumber,
+            titleColor = titleColor,
             subtitleColor = subtitleColor,
             downloadedTint = downloadedTint,
             isCurrent = isCurrent,
@@ -483,6 +486,7 @@ private fun SongRowContent(
     onMore: (() -> Unit)?,
     modifier: Modifier = Modifier,
     trackNumber: Int? = null,
+    titleColor: Color = MaterialTheme.colorScheme.onBackground,
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     downloadedTint: Color? = MaterialTheme.colorScheme.primary,
     isCurrent: Boolean = false,
@@ -493,7 +497,7 @@ private fun SongRowContent(
     showSourceQuality: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val titleColor = if (isCurrent && !searchPlayingStyle) activeTint else MaterialTheme.colorScheme.onBackground
+    val resolvedTitleColor = if (isCurrent && !searchPlayingStyle) activeTint else titleColor
     val activeBackground = if ((isCurrent && !searchPlayingStyle) || selected) activeTint.copy(alpha = 0.14f) else Color.Transparent
     Row(
         modifier = modifier
@@ -559,7 +563,7 @@ private fun SongRowContent(
             ExplicitSongTitle(
                 song = song,
                 style = MaterialTheme.typography.titleMedium,
-                color = titleColor,
+                color = resolvedTitleColor,
             )
             Spacer(Modifier.height(2.dp))
             val subtitle = listOfNotNull(

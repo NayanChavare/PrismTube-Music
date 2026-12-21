@@ -112,7 +112,7 @@ fun rememberArtworkPalette(
     // Whether the colours were there from the first frame. If they were, there
     // is nothing to crossfade *from* and animating would only put a delay in
     // front of a surface that could already be right.
-    val knownUpFront = remember(imageUrl) { decoded != null }
+    val knownUpFront = remember(imageUrl, keyColors) { seed != null }
 
     val target = seed?.toPalette(dark) ?: ArtworkPalette(
         background = scheme.background,
@@ -185,7 +185,7 @@ private const val SEED_CACHE_ENTRIES = 128
 private const val PALETTE_PX = 128
 
 /** Short: this is a surface settling into its colour, not an effect in itself. */
-private const val TINT_FADE_MS = 260
+private const val TINT_FADE_MS = 150
 
 /**
  * The raw artwork colours: what the page is mostly made of, its brightest

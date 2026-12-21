@@ -662,6 +662,7 @@ fun DetailScreen(
                         onToggleSubscription = onToggleSubscription,
                         bottomSpace = 22.dp,
                         playColor = appleBannerArt?.keyColor?.let { Color(it) },
+                        contentColor = palette.onBackground,
                     )
                 }
             }
@@ -840,6 +841,7 @@ fun DetailScreen(
                             // The track's place on the release, not its place in
                             // what the filter — or a sort — left standing.
                             trackNumber = originalTrackNumbers[song.videoId].takeIf { numbered },
+                            titleColor = palette.onBackground,
                             subtitleColor = palette.onBackgroundVariant,
                             downloadedTint = downloadedTint,
                             isCurrent = isCurrent,
@@ -1224,6 +1226,7 @@ private fun ReleaseHeader(
                         onClick = onPlay,
                         filled = true,
                         size = RELEASE_SIDE_BUTTON,
+                        contentColor = palette.onBackground,
                         modifier = Modifier.weight(1f),
                     )
                     ActionPill(
@@ -1232,6 +1235,7 @@ private fun ReleaseHeader(
                         onClick = onShuffle,
                         filled = false,
                         size = RELEASE_SIDE_BUTTON,
+                        contentColor = palette.onBackground,
                         modifier = Modifier.weight(1f),
                     )
                     // The song cache's copies, saved to Downloads in one go —
@@ -1242,6 +1246,7 @@ private fun ReleaseHeader(
                             contentDescription = stringResource(R.string.download_all),
                             onClick = it,
                             size = RELEASE_SIDE_BUTTON,
+                            contentColor = palette.onBackground,
                         )
                     }
                     return@Row
@@ -1252,6 +1257,7 @@ private fun ReleaseHeader(
                     onClick = onShuffle,
                     haptic = Haptic.Resume,
                     size = RELEASE_SIDE_BUTTON,
+                    contentColor = palette.onBackground,
                 )
                 ActionPill(
                     icon = BitChordIcons.Play,
@@ -1259,6 +1265,7 @@ private fun ReleaseHeader(
                     onClick = onPlay,
                     filled = true,
                     size = RELEASE_SIDE_BUTTON,
+                    contentColor = palette.onBackground,
                     modifier = Modifier.weight(1f),
                 )
                 if ((library?.saved == true || ownedPlaylist) && onDownloadRelease != null) {
@@ -1286,6 +1293,7 @@ private fun ReleaseHeader(
                         },
                         onClick = onDownloadRelease,
                         size = RELEASE_SIDE_BUTTON,
+                        contentColor = palette.onBackground,
                     )
                 } else if (library != null) {
                     CircleIconButton(
@@ -1294,6 +1302,7 @@ private fun ReleaseHeader(
                         onClick = { onToggleLibrary?.invoke() },
                         haptic = Haptic.ToggleOn,
                         size = RELEASE_SIDE_BUTTON,
+                        contentColor = palette.onBackground,
                     )
                 } else {
                     // Shown but greyed out for a guest, rather than leaving a
@@ -1303,6 +1312,7 @@ private fun ReleaseHeader(
                         contentDescription = stringResource(R.string.add_to_library),
                         onClick = {},
                         size = RELEASE_SIDE_BUTTON,
+                        contentColor = palette.onBackground,
                         enabled = false,
                     )
                 }
@@ -1741,6 +1751,7 @@ private fun ActionRow(
     onToggleSubscription: (() -> Unit)? = null,
     /** Apple's fill for the Play circle; null leaves it white. */
     playColor: Color? = null,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Row(
         modifier = Modifier
@@ -1755,6 +1766,7 @@ private fun ActionRow(
             onClick = onShuffle,
             haptic = Haptic.Resume,
             size = ARTIST_SIDE_BUTTON,
+            contentColor = contentColor,
         )
 
         PlayCircle(
@@ -1773,6 +1785,7 @@ private fun ActionRow(
                 onClick = { onToggleSubscription?.invoke() },
                 haptic = if (subscription.subscribed) Haptic.ToggleOff else Haptic.ToggleOn,
                 size = ARTIST_SIDE_BUTTON,
+                contentColor = contentColor,
             )
         } else {
             CircleIconButton(
@@ -1780,6 +1793,7 @@ private fun ActionRow(
                 contentDescription = stringResource(R.string.subscribe),
                 onClick = {},
                 size = ARTIST_SIDE_BUTTON,
+                contentColor = contentColor,
                 enabled = false,
             )
         }
@@ -1801,11 +1815,12 @@ private fun ActionPill(
     filled: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 50.dp,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     // Resume rather than a flat tap: both start a queue, and the rising pair
     // says so.
     val haptics = rememberHaptics()
-    val content = if (filled) Color.Black else MaterialTheme.colorScheme.onSurface
+    val content = if (filled) Color.Black else contentColor
     Row(
         modifier = modifier
             .height(size)
@@ -1914,6 +1929,7 @@ private fun CircleIconButton(
      * Dimmed rather than dropped, so the row keeps its shape.
      */
     enabled: Boolean = true,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val haptics = rememberHaptics()
     Box(
@@ -1935,7 +1951,7 @@ private fun CircleIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = contentColor,
             modifier = Modifier.size(size * 0.44f),
         )
     }
@@ -2445,7 +2461,7 @@ private fun TopReleaseCard(
                     contentDescription = stringResource(
                         if (saved) R.string.remove_from_library else R.string.add_to_library,
                     ),
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = palette.onBackground,
                     modifier = Modifier.size(17.dp),
                 )
             }
@@ -2562,6 +2578,7 @@ private fun ArtistTopSongsPage(
                 onLongPress = { onSongLongPress(song) },
                 onSwipeToQueue = { onSongSwipe(song) },
                 rowBackground = Color.Transparent,
+                titleColor = palette.onBackground,
                 subtitleColor = palette.onBackgroundVariant,
                 downloadedTint = downloadedTint,
                 isCurrent = isCurrent,
