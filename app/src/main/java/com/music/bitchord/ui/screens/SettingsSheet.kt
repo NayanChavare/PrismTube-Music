@@ -256,7 +256,7 @@ fun SettingsScreen(
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
-    val materialExpressive by AppSettings.materialExpressive.collectAsStateWithLifecycle()
+    val amoledMode by AppSettings.amoledMode.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
     val outputPcmMode by AppSettings.outputPcmMode.collectAsStateWithLifecycle()
@@ -905,6 +905,23 @@ fun SettingsScreen(
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                 )
             }
+            if (isMaterialExpressiveSupported()) {
+                val amoledModeTitle = stringResource(R.string.amoled_mode)
+                row(amoledModeTitle, "amoled", "black", "pure black", "monochrome", "oled", "material", "you", "expressive", "dynamic", "theme") {
+                    SettingsRow(
+                        icon = SfIcons.Gradient,
+                        title = amoledModeTitle,
+                        subtitle = stringResource(R.string.amoled_mode_subtitle),
+                        trailing = {
+                            IosSwitch(
+                                checked = amoledMode,
+                                onCheckedChange = AppSettings::setAmoledMode,
+                            )
+                        },
+                        onClick = { AppSettings.setAmoledMode(!amoledMode) },
+                    )
+                }
+            }
             val fontTitle = stringResource(R.string.font)
             row(fontTitle, "typeface", "sf pro", "legacy") {
                 SettingsRow(
@@ -1221,23 +1238,6 @@ fun SettingsScreen(
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
-            if (isMaterialExpressiveSupported()) {
-                val materialExpressiveTitle = stringResource(R.string.material_expressive)
-                row(materialExpressiveTitle, "material", "you", "expressive", "dynamic", "color", "colour", "blur", "theme", "original") {
-                    SettingsRow(
-                        icon = SfIcons.Gradient,
-                        title = materialExpressiveTitle,
-                        subtitle = stringResource(R.string.material_expressive_subtitle),
-                        trailing = {
-                            IosSwitch(
-                                checked = materialExpressive,
-                                onCheckedChange = AppSettings::setMaterialExpressive,
-                            )
-                        },
-                        onClick = { AppSettings.setMaterialExpressive(!materialExpressive) },
-                    )
-                }
-            }
             val playNextOnSwipeTitle = stringResource(R.string.play_next_on_swipe)
             row(playNextOnSwipeTitle, "swipe", "queue") {
                 SettingsRow(

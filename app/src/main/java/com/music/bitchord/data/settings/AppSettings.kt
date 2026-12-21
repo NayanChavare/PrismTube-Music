@@ -398,7 +398,7 @@ object AppSettings {
 
     val playbackSpeed = MutableStateFlow(1.0f)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
-    val materialExpressive = MutableStateFlow(isMaterialExpressiveSupported())
+    val amoledMode = MutableStateFlow(false)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
 
     /** Keep playing similar music once the queue runs out. */
@@ -861,7 +861,11 @@ object AppSettings {
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
         }.getOrDefault(ThemeMode.DARK)
-        materialExpressive.value = prefs.getBoolean(KEY_MATERIAL_EXPRESSIVE, isMaterialExpressiveSupported())
+        amoledMode.value = when {
+            prefs.contains(KEY_AMOLED_MODE) -> prefs.getBoolean(KEY_AMOLED_MODE, false)
+            prefs.contains(KEY_MATERIAL_EXPRESSIVE) -> !prefs.getBoolean(KEY_MATERIAL_EXPRESSIVE, true)
+            else -> false
+        }
         appFont.value = runCatching {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
@@ -1220,9 +1224,9 @@ object AppSettings {
         prefs.edit().putString(KEY_THEME, value.name).apply()
     }
 
-    fun setMaterialExpressive(value: Boolean) {
-        materialExpressive.value = value
-        prefs.edit().putBoolean(KEY_MATERIAL_EXPRESSIVE, value).apply()
+    fun setAmoledMode(value: Boolean) {
+        amoledMode.value = value
+        prefs.edit().putBoolean(KEY_AMOLED_MODE, value).apply()
     }
 
     fun setAppFont(value: AppFont) {
@@ -1914,6 +1918,7 @@ object AppSettings {
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_MATERIAL_EXPRESSIVE = "material_expressive"
+    private const val KEY_AMOLED_MODE = "amoled_mode"
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
