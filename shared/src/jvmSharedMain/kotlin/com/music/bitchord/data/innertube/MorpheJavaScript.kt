@@ -18,6 +18,11 @@ import java.util.concurrent.ConcurrentHashMap
 object MorpheJavaScript {
 
     private const val TAG = "MorpheJS"
+    private const val YOUTUBE_HOST = "://www.youtube.com/"
+    private val YOUTUBE_FALLBACK_HOSTS = listOf(
+        "://youtube.googleapis.com/",
+        "://m.youtube.com/",
+    )
     private const val IFRAME_API_URL = "https://www.youtube.com/iframe_api"
     private const val BASE_JS_URL_FORMAT =
         "https://www.youtube.com/s/player/%s/player_ias.vflset/en_US/base.js"
@@ -224,7 +229,7 @@ object MorpheJavaScript {
             }
         }
 
-        val iframeText = httpGetText(IFRAME_API_URL)
+        val iframeText = httpGetYouTubeText(IFRAME_API_URL)
         val liveHash = iframeText?.let { PLAYER_HASH_REGEX.find(it)?.groupValues?.get(1) }
 
         if (liveHash != null && dir != null) {
@@ -254,7 +259,7 @@ object MorpheJavaScript {
         }
 
         val playerUrl = BASE_JS_URL_FORMAT.format(targetHash)
-        val code = httpGetText(playerUrl) ?: return null
+        val code = httpGetYouTubeText(playerUrl) ?: return null
         val sts = STS_REGEX.find(code)?.groupValues?.get(1)?.toIntOrNull()
         if (dir != null) {
             runCatching {
@@ -291,6 +296,21 @@ object MorpheJavaScript {
         runCatching {
             File(dir, "player_sts.txt").writeText("$sts:${System.currentTimeMillis()}")
         }
+    }
+
+    /**
+     * Fetches a `www.youtube.com` resource, falling back to `youtube.googleapis.com`
+     * and `m.youtube.com` when networks block `www.youtube.com` (Morphe #6865).
+     */
+    private fun httpGetYouTubeText(url: String): String? {
+        httpGetText(url)?.takeIf { it.isNotBlank() }?.let { return it }
+        for (fallbackHost in YOUTUBE_FALLBACK_HOSTS) {
+            val altUrl = url.replace(YOUTUBE_HOST, fallbackHost)
+            if (altUrl != url) {
+                httpGetText(altUrl)?.takeIf { it.isNotBlank() }?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun httpGetText(url: String): String? = runCatching {

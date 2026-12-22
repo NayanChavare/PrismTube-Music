@@ -57,7 +57,7 @@ class MorpheSpoofResolverTest {
         assertEquals("TVHTML5", tv.clientName)
         assertEquals("https://www.youtube.com", tv.origin)
 
-        val mweb = PlayerClient.forStreamUrl("https://rr1---sn.googlevideo.com/videoplayback?c=MWEB&cver=2.20261110.07.00")
+        val mweb = PlayerClient.forStreamUrl("https://rr1---sn.googlevideo.com/videoplayback?c=MWEB&cver=2.20261221.00.00")
         assertEquals("MWEB", mweb.clientName)
         assertTrue(mweb.userAgent.contains("Mobile Safari"))
 
@@ -76,9 +76,10 @@ class MorpheSpoofResolverTest {
     }
 
     @Test
-    fun `morphe v260 clients and capabilities match patches release`() {
-        assertEquals("2.20261119.07.00", MorpheClientType.WEB.clientVersion)
-        assertTrue(MorpheClientType.WEB.userAgent.contains("Edg/142.0.0.0"))
+    fun `morphe v270 clients and capabilities match patches release`() {
+        assertEquals("2.20261221.00.00", MorpheClientType.WEB.clientVersion)
+        assertTrue(MorpheClientType.WEB.userAgent.contains("Edg/158.0.0.0"))
+        assertTrue(MorpheClientType.MWEB.userAgent.contains("Chrome/159.0.0.0"))
         assertTrue(MorpheClientType.ANDROID_CREATOR.canLogin)
         assertTrue(MorpheClientType.TV_SIMPLY.canLogin)
         assertEquals("1.73.21", MorpheClientType.ANDROID_VR_SABR.clientVersion)

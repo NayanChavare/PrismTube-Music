@@ -246,13 +246,13 @@ enum class MorpheClientType(
         id = 2,
         clientName = "MWEB",
         displayName = "Mobile Web (SABR)",
-        clientVersion = "2.20261110.07.00",
+        clientVersion = "2.20261221.00.00",
         deviceMake = "Google",
         deviceModel = "K",
         osName = "Android",
         osVersion = "10",
         clientPlatform = "MOBILE",
-        userAgent = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36",
+        userAgent = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36",
         canLogin = true,
         supportsMultiAudioTracks = true,
         requireJS = true,
@@ -263,13 +263,13 @@ enum class MorpheClientType(
         id = 1,
         clientName = "WEB",
         displayName = "Desktop Web (SABR)",
-        clientVersion = "2.20261119.07.00",
+        clientVersion = "2.20261221.00.00",
         deviceMake = "",
         deviceModel = "",
         osName = "X11",
         osVersion = "",
         clientPlatform = "DESKTOP",
-        userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0",
+        userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/158.0.0.0",
         canLogin = true,
         supportsMultiAudioTracks = true,
         requireJS = true,
@@ -308,7 +308,7 @@ enum class MorpheClientType(
 
     companion object {
         const val DESKTOP_USER_AGENT =
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0"
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/158.0.0.0"
 
         val SELECTABLE_CLIENTS: List<MorpheClientType> = entries.filter { it.userSelectable }
 
