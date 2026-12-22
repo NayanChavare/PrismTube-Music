@@ -73,7 +73,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
@@ -530,26 +531,33 @@ fun LocalPlaylistArtworkSheet(
 
 private suspend fun extractThemeFromImageUrl(context: Context, imageUrl: String): ArtworkColorTheme? =
     withContext(Dispatchers.IO) {
-        val bitmap = runCatching {
-            val loader = ImageLoader(context)
+        val coilBitmap = runCatching {
             val request = ImageRequest.Builder(context)
                 .data(imageUrl)
                 .size(128)
                 .allowHardware(false)
+                .memoryCachePolicy(CachePolicy.DISABLED)
                 .build()
-            loader.execute(request).image?.toBitmap()
-        }.getOrNull() ?: runCatching {
-            if (imageUrl.startsWith("file://")) {
-                BitmapFactory.decodeFile(Uri.parse(imageUrl).path)
-            } else {
-                null
-            }
-        }.getOrNull() ?: return@withContext null
+            SingletonImageLoader.get(context).execute(request).image?.toBitmap()
+        }.getOrNull()
+        val localBitmap = if (coilBitmap == null) {
+            runCatching {
+                if (imageUrl.startsWith("file://")) {
+                    BitmapFactory.decodeFile(Uri.parse(imageUrl).path)
+                } else {
+                    null
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+        val bitmap = coilBitmap ?: localBitmap ?: return@withContext null
 
         try {
             extractVibrantTheme(bitmap)
         } finally {
-            if (!bitmap.isRecycled) bitmap.recycle()
+            // Only recycle bitmaps we decoded directly; never recycle Coil-managed bitmaps.
+            if (localBitmap != null && !localBitmap.isRecycled) localBitmap.recycle()
         }
     }
 

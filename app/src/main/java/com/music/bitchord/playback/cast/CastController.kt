@@ -121,10 +121,14 @@ object CastController {
         try {
             // The task form, so the framework's start-up work is not on the
             // main thread of whichever screen happened to ask first.
-            CastContext.getSharedInstance(app, Executors.newSingleThreadExecutor())
+            val executor = Executors.newSingleThreadExecutor()
+            CastContext.getSharedInstance(app, executor)
                 .addOnSuccessListener { ctx -> onReady(app, ctx) }
                 .addOnFailureListener {
                     Log.w(TAG, "Cast framework unavailable", it)
+                }
+                .addOnCompleteListener {
+                    executor.shutdown()
                 }
         } catch (e: Exception) {
             Log.w(TAG, "Cast framework unavailable", e)

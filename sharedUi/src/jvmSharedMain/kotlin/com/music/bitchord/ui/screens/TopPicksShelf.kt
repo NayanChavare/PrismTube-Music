@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.compositionLocalOf
@@ -67,7 +68,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
 import com.music.bitchord.ui.components.libraryGrid
-import com.music.bitchord.ui.components.MOTION_FRAME_GAP_MS
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -170,6 +170,8 @@ internal fun TopPicksShelf(
         BoxWithConstraints {
             val cardWidth = topPickWidth(maxWidth)
             PausedWhileScrolling(rowState) {
+                val clockMs = rememberTopPicksClockMs()
+                CompositionLocalProvider(LocalTopPicksClockMs provides clockMs) {
                 ShelfRow(
                     contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -191,6 +193,7 @@ internal fun TopPicksShelf(
                             )
                         }
                     }
+                }
                 }
             }
         }
@@ -656,6 +659,38 @@ private const val STATION_PERIOD_MS = 9_000
 private const val STATION_FRAME_GAP_MS = 100L
 
 /**
+ * Shared monotonic elapsed clock (ms) for all animated cards in a [TopPicksShelf].
+ * Driving every station and mood card from one ticker aligns all repaints onto a
+ * single frame instead of waking the backdrop blur 20–30×/sec across interleaved loops.
+ */
+private val LocalTopPicksClockMs = compositionLocalOf<State<Long>?> { null }
+
+@Composable
+private fun rememberTopPicksClockMs(frameGapMs: Long = STATION_FRAME_GAP_MS): State<Long> {
+    val elapsedMs = remember { mutableLongStateOf(0L) }
+    val running = LocalArtworkMotion.current
+    val scrolling = LocalArtworkScrolling.current
+    LaunchedEffect(running, frameGapMs, scrolling) {
+        if (!running) return@LaunchedEffect
+        var lastNanos = Long.MIN_VALUE
+        while (true) {
+            if (scrolling()) {
+                snapshotFlow { scrolling() }.first { !it }
+                lastNanos = Long.MIN_VALUE
+            }
+            withFrameNanos { now ->
+                if (lastNanos != Long.MIN_VALUE) {
+                    elapsedMs.longValue += ((now - lastNanos) / 1_000_000L).coerceAtLeast(0L)
+                }
+                lastNanos = now
+            }
+            delay(frameGapMs)
+        }
+    }
+    return elapsedMs
+}
+
+/**
  * A 0→1 loop of [periodMs], held wherever it is while [LocalArtworkMotion] is
  * off or [LocalArtworkScrolling] says a scroll is on, and carried on from
  * there after: a loop that went back to its first frame at every scroll would
@@ -665,8 +700,18 @@ private const val STATION_FRAME_GAP_MS = 100L
 @Composable
 private fun loopPhase(
     periodMs: Int,
-    frameGapMs: Long = MOTION_FRAME_GAP_MS,
+    frameGapMs: Long = STATION_FRAME_GAP_MS,
 ): State<Float> {
+    val sharedClock = LocalTopPicksClockMs.current
+    if (sharedClock != null) {
+        val period = periodMs.toFloat().coerceAtLeast(1f)
+        return remember(sharedClock, period) {
+            object : State<Float> {
+                override val value: Float
+                    get() = (sharedClock.value % periodMs) / period
+            }
+        }
+    }
     val phase = remember { mutableFloatStateOf(0f) }
     val running = LocalArtworkMotion.current
     val scrolling = LocalArtworkScrolling.current
