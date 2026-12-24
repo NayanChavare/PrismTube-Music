@@ -67,11 +67,6 @@ enum class LyricsSource(
         detail = "Contributed by listeners, so it has what nobody licensed",
         wordSynced = true,
     ),
-    YOUTUBE_TRANSCRIPT(
-        label = "YouTube captions",
-        detail = "Timed captions matched to the exact playing video",
-        wordSynced = false,
-    ),
     YOUTUBE_MUSIC(
         label = "YouTube Music",
         detail = "Timed lyrics from the playing video's Lyrics tab",
@@ -96,6 +91,11 @@ enum class LyricsSource(
     GENIUS(
         label = "Genius",
         detail = "Plain text fallback, massive web catalogue",
+        wordSynced = false,
+    ),
+    YOUTUBE_TRANSCRIPT(
+        label = "YouTube captions",
+        detail = "Timed captions matched to the exact playing video",
         wordSynced = false,
     ),
     ;

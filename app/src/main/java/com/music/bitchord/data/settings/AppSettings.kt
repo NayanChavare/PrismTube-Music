@@ -1470,7 +1470,20 @@ object AppSettings {
             ?: return LyricsSource.offered
         val saved = stored.split(",")
             .mapNotNull { name -> LyricsSource.entries.firstOrNull { it.name == name } }
-        return LyricsSource.ordered(saved)
+        val ordered = LyricsSource.ordered(saved)
+        if (!prefs.getBoolean(KEY_CAPTIONS_MOVED_LAST, false)) {
+            val migrated = if (LyricsSource.YOUTUBE_TRANSCRIPT in ordered) {
+                ordered.filterNot { it == LyricsSource.YOUTUBE_TRANSCRIPT } + LyricsSource.YOUTUBE_TRANSCRIPT
+            } else {
+                ordered
+            }
+            prefs.edit()
+                .putString(KEY_LYRICS_SOURCE_ORDER, migrated.joinToString(",") { it.name })
+                .putBoolean(KEY_CAPTIONS_MOVED_LAST, true)
+                .apply()
+            return migrated
+        }
+        return ordered
     }
 
     fun setPrioritizeSyllableSync(value: Boolean) {
@@ -1970,6 +1983,7 @@ object AppSettings {
     private const val KEY_LYRICS_SOURCES = "lyrics_sources"
     private const val KEY_LYRICS_SOURCES_SEEN = "lyrics_sources_seen"
     private const val KEY_LYRICS_SOURCE_ORDER = "lyrics_source_order"
+    private const val KEY_CAPTIONS_MOVED_LAST = "lyrics_captions_moved_last"
     private const val KEY_PRIORITIZE_SYLLABLE_SYNC = "prioritize_syllable_sync"
     private const val KEY_REPLAY_GENRES = "replay_genres"
     private const val KEY_FILTER_NON_MUSIC_AUDIO = "filter_non_music_audio"
