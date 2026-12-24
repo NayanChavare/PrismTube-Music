@@ -200,7 +200,7 @@ internal fun PlaybackOriginCaption(
 }
 
 /** How far [PlayerScrubber] draws its times above the slot they are laid out in. */
-internal val SCRUBBER_LABEL_LIFT = 9.dp
+internal val SCRUBBER_LABEL_LIFT = 3.dp
 
 /**
  * The seek bar, with elapsed and remaining either side under it and
@@ -225,7 +225,7 @@ internal fun PlayerScrubber(
     val totalDuration = durationMs.takeIf { it > 0L }
     Column(Modifier.fillMaxWidth()) {
         val ink = sliderInk()
-        ThinSlider(
+        ExpressivePlayerSlider(
             value = shown,
             onValueChange = onScrub,
             onValueChangeFinished = onScrubFinished,
@@ -592,8 +592,8 @@ internal fun TransportRow(
     }
 }
 
-/** ThinSlider's fixed touch target at the volume bar's size: 10dp + 22dp. */
-internal val VOLUME_ROW_HEIGHT = 32.dp
+/** ExpressivePlayerSlider's fixed touch target at the volume bar's size. */
+internal val VOLUME_ROW_HEIGHT = 40.dp
 
 /** The volume bar between its two speaker glyphs. */
 @Composable
@@ -619,12 +619,10 @@ internal fun VolumeRow(
         )
         Spacer(Modifier.width(10.dp))
         val ink = sliderInk()
-        ThinSlider(
+        ExpressivePlayerSlider(
             value = value(),
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,
-            idleHeight = 6.dp,
-            activeHeight = 10.dp,
             modifier = Modifier.weight(1f),
             vibrant = ink != null,
             activeColor = ink?.active ?: Color.White.copy(alpha = 0.92f),

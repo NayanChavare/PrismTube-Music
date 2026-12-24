@@ -54,7 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.music.bitchord.ui.player.ThinSlider
+import com.music.bitchord.ui.player.ExpressivePlayerSlider
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -674,11 +674,9 @@ private fun CustomSleepTimerPage(
                 contentDescription = stringResource(R.string.less),
                 enabled = minutes > SleepTimer.STEP_MINUTES,
             ) { minutes -= SleepTimer.STEP_MINUTES }
-            ThinSlider(
+            ExpressivePlayerSlider(
                 value = SleepTimer.fractionOf(minutes),
                 onValueChange = { minutes = SleepTimer.minutesAt(it) },
-                idleHeight = 6.dp,
-                activeHeight = 10.dp,
                 activeColor = foreground.copy(alpha = 0.92f),
                 inactiveColor = foreground.copy(alpha = 0.26f),
                 modifier = Modifier.weight(1f),

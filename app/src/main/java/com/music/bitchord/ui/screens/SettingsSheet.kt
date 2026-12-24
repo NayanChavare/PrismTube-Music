@@ -171,6 +171,7 @@ import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.AudioCache
+import com.music.bitchord.ui.player.ExpressivePlayerSlider
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
 import com.music.bitchord.ui.theme.isMaterialExpressiveSupported
 import kotlinx.coroutines.launch
@@ -2297,7 +2298,6 @@ internal fun Chevron() {
 }
 
 /** A continuous setting: label and current value on one line, track beneath. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SliderRow(
     icon: ImageVector,
@@ -2309,11 +2309,6 @@ internal fun SliderRow(
     steps: Int,
     subtitle: String? = null,
 ) {
-    val colors = SliderDefaults.colors(
-        thumbColor = MaterialTheme.colorScheme.primary,
-        activeTrackColor = MaterialTheme.colorScheme.primary,
-        inactiveTrackColor = MaterialTheme.colorScheme.outline,
-    )
     Column(Modifier.padding(start = ROW_INSET, end = ROW_INSET, top = 12.dp, bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -2344,23 +2339,22 @@ internal fun SliderRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
-            value = sliderValue,
-            onValueChange = onSliderValue,
-            valueRange = valueRange,
-            steps = steps,
-            colors = colors,
-            // Bare track: the step ticks and the end-stop dot are noise when the
-            // value is already spelled out on the line above.
-            track = { state ->
-                SliderDefaults.Track(
-                    sliderState = state,
-                    colors = colors,
-                    drawStopIndicator = null,
-                    drawTick = { _, _ -> },
-                )
+        val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
+        val fraction = ((sliderValue - valueRange.start) / span).coerceIn(0f, 1f)
+        ExpressivePlayerSlider(
+            value = fraction,
+            onValueChange = { raw ->
+                val snapped = if (steps > 0) {
+                    val intervals = steps + 1
+                    (raw * intervals).roundToInt().toFloat() / intervals
+                } else {
+                    raw
+                }
+                onSliderValue((valueRange.start + snapped * span).coerceIn(valueRange.start, valueRange.endInclusive))
             },
-            modifier = Modifier.padding(start = ICON_SIZE + ICON_GAP),
+            activeColor = MaterialTheme.colorScheme.primary,
+            inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f),
+            modifier = Modifier.padding(start = ICON_SIZE + ICON_GAP, top = 4.dp, bottom = 4.dp),
         )
     }
 }

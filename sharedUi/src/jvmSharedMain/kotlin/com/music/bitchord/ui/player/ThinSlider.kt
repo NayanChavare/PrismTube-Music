@@ -36,9 +36,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -214,6 +218,216 @@ private const val MORPH_MS = 450
 
 /** Shortest time the sheen stays up, so even an instant switch still plays its morph. */
 private const val LOADING_MIN_MS = 600L
+
+/** Standard Material 3 Expressive (Android 17) media progress bar dimensions. */
+private val M3E_TRACK_HEIGHT = 16.dp
+private val M3E_INNER_CORNER = 2.dp
+private val M3E_HANDLE_WIDTH_IDLE = 4.dp
+private val M3E_HANDLE_WIDTH_DRAG = 2.dp
+private val M3E_HANDLE_HEIGHT_IDLE = 28.dp
+private val M3E_HANDLE_HEIGHT_DRAG = 32.dp
+private val M3E_HANDLE_GAP = 6.dp
+private val M3E_STOP_DOT_SIZE = 4.dp
+private val M3E_TOUCH_HEIGHT = 40.dp
+
+/**
+ * Standard Android 17 Material 3 Expressive progress bar for the music player:
+ * a 16dp rounded track split around a vertical pill handle with inner 2dp
+ * corners, 6dp gaps, and a 4dp end stop indicator dot.
+ */
+@Composable
+fun ExpressivePlayerSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    onValueChangeFinished: (() -> Unit)? = null,
+    mixing: Boolean = false,
+    loading: Boolean = false,
+    activeColor: Color = Color.White.copy(alpha = 0.92f),
+    inactiveColor: Color = Color.White.copy(alpha = 0.26f),
+    vibrant: Boolean = false,
+    trackHeight: Dp = M3E_TRACK_HEIGHT,
+    handleHeightIdle: Dp = M3E_HANDLE_HEIGHT_IDLE,
+    handleHeightDrag: Dp = M3E_HANDLE_HEIGHT_DRAG,
+    touchHeight: Dp = M3E_TOUCH_HEIGHT,
+    showStopIndicator: Boolean = true,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    val handleWidth by animateDpAsState(
+        targetValue = if (dragging) M3E_HANDLE_WIDTH_DRAG else M3E_HANDLE_WIDTH_IDLE,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "m3eHandleWidth",
+    )
+    val handleHeight by animateDpAsState(
+        targetValue = if (dragging) handleHeightDrag else handleHeightIdle,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "m3eHandleHeight",
+    )
+    var shownLoading by remember { mutableStateOf(loading) }
+    var sheenStart by remember { mutableStateOf(System.nanoTime()) }
+    LaunchedEffect(loading) {
+        if (loading) {
+            sheenStart = System.nanoTime()
+            shownLoading = true
+        } else {
+            val remaining = LOADING_MIN_MS - (System.nanoTime() - sheenStart) / 1_000_000L
+            if (remaining > 0) delay(remaining)
+            shownLoading = false
+        }
+    }
+    val sheenVisible = shownLoading || mixing
+    val fillFactor by animateFloatAsState(
+        targetValue = if (sheenVisible) 0f else 1f,
+        animationSpec = tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing),
+        label = "m3eFillFactor",
+    )
+    val trackPath = remember { Path() }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(touchHeight)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    dragging = true
+                    onValueChange((down.position.x / size.width).coerceIn(0f, 1f))
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!pointer.pressed) {
+                            pointer.consume()
+                            break
+                        }
+                        if (pointer.positionChanged()) {
+                            onValueChange((pointer.position.x / size.width).coerceIn(0f, 1f))
+                            pointer.consume()
+                        }
+                    }
+
+                    dragging = false
+                    onValueChangeFinished?.invoke()
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(touchHeight)
+                .vibrantChrome(vibrant),
+        ) {
+            val trackH = trackHeight.toPx()
+            val trackTop = (size.height - trackH) / 2f
+            val trackBottom = trackTop + trackH
+            val outerR = CornerRadius(trackH / 2f)
+            val innerR = CornerRadius(M3E_INNER_CORNER.toPx())
+            val hW = handleWidth.toPx()
+            val hH = handleHeight.toPx()
+            val gap = M3E_HANDLE_GAP.toPx()
+            val dotR = M3E_STOP_DOT_SIZE.toPx() / 2f
+            val dotCenterX = size.width - trackH / 2f
+            val centerY = size.height / 2f
+
+            val fraction = value.coerceIn(0f, 1f)
+            if (fillFactor < 0.01f) {
+                // Full capsule backdrop while the loading/mixing sheen sweeps.
+                drawRoundRect(
+                    color = inactiveColor,
+                    topLeft = Offset(0f, trackTop),
+                    size = Size(size.width, trackH),
+                    cornerRadius = outerR,
+                )
+                return@Canvas
+            }
+
+            // Handle center stays inset by half its width so it never clips outside the bar.
+            val handleCenterX = (hW / 2f + fraction * (size.width - hW)).coerceIn(hW / 2f, size.width - hW / 2f)
+            val handleLeft = handleCenterX - hW / 2f
+            val handleRight = handleCenterX + hW / 2f
+            val effGap = gap * fillFactor
+
+            // Active track segment (left of handle): full pill outer end, 2dp inner corners.
+            val activeRight = (handleLeft - effGap).coerceAtLeast(0f) * fillFactor
+            if (activeRight > 1f) {
+                val leftR = CornerRadius(minOf(outerR.x, activeRight / 2f))
+                val rightR = CornerRadius(minOf(innerR.x, activeRight / 2f))
+                trackPath.reset()
+                trackPath.addRoundRect(
+                    RoundRect(
+                        rect = Rect(0f, trackTop, activeRight, trackBottom),
+                        topLeft = leftR,
+                        bottomLeft = leftR,
+                        topRight = rightR,
+                        bottomRight = rightR,
+                    ),
+                )
+                drawPath(trackPath, color = activeColor)
+            }
+
+            // Inactive track segment (right of handle): 2dp inner corners, full pill outer end.
+            val inactiveLeft = (handleRight + effGap).coerceAtMost(size.width)
+            val inactiveWidth = size.width - inactiveLeft
+            if (inactiveWidth > 1f) {
+                val leftR = CornerRadius(minOf(innerR.x, inactiveWidth / 2f))
+                val rightR = CornerRadius(minOf(outerR.x, inactiveWidth / 2f))
+                trackPath.reset()
+                trackPath.addRoundRect(
+                    RoundRect(
+                        rect = Rect(inactiveLeft, trackTop, size.width, trackBottom),
+                        topLeft = leftR,
+                        bottomLeft = leftR,
+                        topRight = rightR,
+                        bottomRight = rightR,
+                    ),
+                )
+                drawPath(trackPath, color = inactiveColor)
+            }
+
+            // Stop indicator dot inside the far-right rounded cap when uncovered.
+            if (showStopIndicator) {
+                val dotVisibility = ((dotCenterX - dotR - inactiveLeft) / (trackH * 0.5f)).coerceIn(0f, 1f) * fillFactor
+                if (dotVisibility > 0.01f) {
+                    drawCircle(
+                        color = activeColor.copy(alpha = activeColor.alpha * dotVisibility),
+                        radius = dotR,
+                        center = Offset(dotCenterX, centerY),
+                    )
+                }
+            }
+
+            // Vertical pill handle (thumb).
+            val drawnHandleH = hH * fillFactor
+            if (drawnHandleH > 0f) {
+                drawRoundRect(
+                    color = activeColor,
+                    topLeft = Offset(handleLeft, centerY - drawnHandleH / 2f),
+                    size = Size(hW, drawnHandleH),
+                    cornerRadius = CornerRadius(hW / 2f),
+                )
+            }
+        }
+        AnimatedVisibility(
+            visible = sheenVisible,
+            enter = fadeIn(tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing)) +
+                scaleIn(
+                    animationSpec = tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing),
+                    initialScale = 0f,
+                    transformOrigin = TransformOrigin(0f, 0.5f),
+                ),
+            exit = fadeOut(tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing)),
+        ) {
+            MixSheen(height = trackHeight, color = if (vibrant) Color.White.copy(alpha = 0.92f) else activeColor)
+        }
+    }
+}
 
 /**
  * A highlight sweeping the bar's full thickness — played *and* unplayed
