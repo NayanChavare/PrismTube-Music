@@ -106,7 +106,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -2163,11 +2163,12 @@ internal fun LyricsPanel(
         state = listState,
         modifier = modifier
             .bleedHorizontally(PLAYER_GUTTER)
-            .onGloballyPositioned { coords ->
+            .onPlaced { coords ->
+                fadeWindow.coordinates = coords
+                fadeWindow.bottomInsetPx = 0f
                 val top = coords.positionInWindow().y
-                fadeWindow.topPx = top
-                fadeWindow.bottomPx = top + coords.size.height
-                fadeWindow.valid = coords.size.height > 0
+                fadeWindow.windowTop = top
+                fadeWindow.windowBottom = top + coords.size.height
             }
             .nestedScroll(controlsOnScroll)
             .nestedScroll(keepScroll)

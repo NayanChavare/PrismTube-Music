@@ -60,6 +60,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -88,7 +89,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -168,9 +170,10 @@ private val QUEUE_ROW_MOTION = tween<IntOffset>(durationMillis = 200, easing = F
  */
 @Stable
 internal class ScrollFadeWindow {
-    var topPx: Float = 0f
-    var bottomPx: Float = 0f
-    var valid: Boolean = false
+    var coordinates: LayoutCoordinates? = null
+    var bottomInsetPx: Float = 0f
+    var windowTop by mutableFloatStateOf(Float.NaN)
+    var windowBottom by mutableFloatStateOf(Float.NaN)
 }
 
 internal val LocalScrollFadeWindow = compositionLocalOf<ScrollFadeWindow?> { null }
@@ -186,31 +189,78 @@ internal fun Modifier.fadingEdges(
 }
 
 private class ScrollNodeBounds {
-    var topInWindow: Float = 0f
+    var coordinates: LayoutCoordinates? = null
+    var itemTop by mutableFloatStateOf(Float.NaN)
+    var itemBottom by mutableFloatStateOf(Float.NaN)
 }
 
 /**
  * Softens a single item (or chrome leaf) inside the top/bottom [fadeDp] bands
  * of [LocalScrollFadeWindow]. Must sit *inside* `.vibrantChrome(chrome)` so the
  * per-item `saveLayer` feathers before dodging onto the backdrop.
+ *
+ * Only rows overlapping the top/bottom [fadeDp] bands subscribe to position
+ * changes inside [drawWithContent], so middle rows never allocate a `saveLayer`
+ * or re-record their cached `GraphicsLayer` while gliding across the screen.
  */
 @Composable
 internal fun Modifier.scrollEdgeFade(fadeDp: Dp = 28.dp): Modifier {
     val window = LocalScrollFadeWindow.current ?: return this
     val node = remember { ScrollNodeBounds() }
     val savePaint = remember { Paint() }
+    val fadePx = with(LocalDensity.current) { fadeDp.toPx() }
+    val inEdgeBand by remember(window, node, fadePx) {
+        derivedStateOf {
+            val wTop = window.windowTop
+            val wBottom = window.windowBottom
+            val iTop = node.itemTop
+            val iBottom = node.itemBottom
+            if (wTop.isNaN() || wBottom.isNaN() || iTop.isNaN() || iBottom.isNaN()) {
+                false
+            } else {
+                // Small slack accounts for unfocused row scale (e.g. 0.98f).
+                val slack = 6f
+                iTop < wTop + fadePx + slack || iBottom > wBottom - fadePx - slack
+            }
+        }
+    }
     return this
-        .onGloballyPositioned { node.topInWindow = it.positionInWindow().y }
+        .onPlaced { coords ->
+            node.coordinates = coords
+            val top = coords.positionInWindow().y
+            node.itemTop = top
+            node.itemBottom = top + coords.size.height
+        }
         .drawWithContent {
-            if (!window.valid || size.height <= 0f || size.width <= 0f) {
+            if (!inEdgeBand) {
                 drawContent()
                 return@drawWithContent
             }
+            // Subscribe edge rows to live bounds so they never retain a stale mask.
+            @Suppress("UNUSED_EXPRESSION")
+            window.windowTop
+            @Suppress("UNUSED_EXPRESSION")
+            window.windowBottom
+            @Suppress("UNUSED_EXPRESSION")
+            node.itemTop
+            @Suppress("UNUSED_EXPRESSION")
+            node.itemBottom
+            val windowCoords = window.coordinates?.takeIf { it.isAttached }
+            val itemCoords = node.coordinates?.takeIf { it.isAttached }
+            if (windowCoords == null || itemCoords == null || size.height <= 0f || size.width <= 0f || windowCoords.size.height <= 0) {
+                drawContent()
+                return@drawWithContent
+            }
+            val vpTop = runCatching {
+                itemCoords.localPositionOf(windowCoords, Offset.Zero).y
+            }.getOrElse {
+                drawContent()
+                return@drawWithContent
+            }
+            val vpBottom = vpTop + windowCoords.size.height - window.bottomInsetPx
             val fade = fadeDp.toPx()
-            val vpTop = window.topPx - node.topInWindow
-            val vpBottom = window.bottomPx - node.topInWindow
-            val needTop = vpTop + fade > 0f && vpTop < size.height
-            val needBottom = vpBottom - fade < size.height && vpBottom > 0f
+            val needTop = vpTop + fade > 0f && vpTop < size.height + fade
+            val needBottom = vpBottom - fade < size.height && vpBottom > -fade
             if (!needTop && !needBottom) {
                 drawContent()
                 return@drawWithContent
@@ -220,33 +270,62 @@ internal fun Modifier.scrollEdgeFade(fadeDp: Dp = 28.dp): Modifier {
             try {
                 drawContent()
                 if (needTop) {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black),
-                            startY = vpTop,
-                            endY = vpTop + fade,
-                        ),
-                        topLeft = Offset(0f, vpTop.coerceAtLeast(0f)),
-                        size = Size(
-                            size.width,
-                            ((vpTop + fade).coerceAtMost(size.height) - vpTop.coerceAtLeast(0f)).coerceAtLeast(0f),
-                        ),
-                        blendMode = BlendMode.DstIn,
-                    )
-                }
-                if (needBottom) {
-                    val bandTop = (vpBottom - fade).coerceAtLeast(0f)
-                    val bandBottom = vpBottom.coerceAtMost(size.height)
-                    if (bandBottom > bandTop) {
+                    val clearBottom = vpTop.coerceIn(0f, size.height)
+                    if (clearBottom > 0f) {
+                        // Erase content scrolled above the viewport top with no hard cliff.
+                        drawRect(
+                            color = Color.Transparent,
+                            topLeft = Offset.Zero,
+                            size = Size(size.width, clearBottom),
+                            blendMode = BlendMode.Clear,
+                        )
+                    }
+                    val gradTop = vpTop.coerceIn(0f, size.height)
+                    val gradBottom = (vpTop + fade).coerceIn(0f, size.height)
+                    if (gradBottom > gradTop) {
+                        val t0 = ((gradTop - vpTop) / fade).coerceIn(0f, 1f)
+                        val t1 = ((gradBottom - vpTop) / fade).coerceIn(0f, 1f)
                         drawRect(
                             brush = Brush.verticalGradient(
-                                colors = listOf(Color.Black, Color.Transparent),
-                                startY = vpBottom - fade,
-                                endY = vpBottom,
+                                colors = listOf(
+                                    Color.Black.copy(alpha = t0),
+                                    Color.Black.copy(alpha = t1),
+                                ),
+                                startY = gradTop,
+                                endY = gradBottom,
                             ),
-                            topLeft = Offset(0f, bandTop),
-                            size = Size(size.width, bandBottom - bandTop),
+                            topLeft = Offset(0f, gradTop),
+                            size = Size(size.width, gradBottom - gradTop),
                             blendMode = BlendMode.DstIn,
+                        )
+                    }
+                }
+                if (needBottom) {
+                    val gradTop = (vpBottom - fade).coerceIn(0f, size.height)
+                    val gradBottom = vpBottom.coerceIn(0f, size.height)
+                    if (gradBottom > gradTop) {
+                        val t0 = (1f - (gradTop - (vpBottom - fade)) / fade).coerceIn(0f, 1f)
+                        val t1 = (1f - (gradBottom - (vpBottom - fade)) / fade).coerceIn(0f, 1f)
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = t0),
+                                    Color.Black.copy(alpha = t1),
+                                ),
+                                startY = gradTop,
+                                endY = gradBottom,
+                            ),
+                            topLeft = Offset(0f, gradTop),
+                            size = Size(size.width, gradBottom - gradTop),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+                    if (gradBottom < size.height) {
+                        drawRect(
+                            color = Color.Transparent,
+                            topLeft = Offset(0f, gradBottom),
+                            size = Size(size.width, size.height - gradBottom),
+                            blendMode = BlendMode.Clear,
                         )
                     }
                 }
@@ -642,11 +721,12 @@ internal fun InlineQueue(
                     // Keep queue content at its scroll bounds without a separate elastic translation.
                     overscrollEffect = null,
                     modifier = (if (collapsePlayerOnScroll) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
-                        .onGloballyPositioned { coords ->
+                        .onPlaced { coords ->
+                            fadeWindow.coordinates = coords
+                            fadeWindow.bottomInsetPx = insetPx
                             val top = coords.positionInWindow().y
-                            fadeWindow.topPx = top
-                            fadeWindow.bottomPx = top + coords.size.height - insetPx
-                            fadeWindow.valid = coords.size.height > 0
+                            fadeWindow.windowTop = top
+                            fadeWindow.windowBottom = top + coords.size.height - insetPx
                         }
                         .fadingEdges(bottomInset = playerDeckInset)
                         .then(
