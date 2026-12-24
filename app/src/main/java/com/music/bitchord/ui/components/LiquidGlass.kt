@@ -96,15 +96,15 @@ fun rememberSeamlessGlassTint(
     }
     val baseEdge = when {
         expressive -> lerp(
-            scheme.onPrimaryContainer.copy(alpha = 0.16f),
-            scheme.primary.copy(alpha = 0.30f),
-            0.5f,
+            scheme.onPrimaryContainer.copy(alpha = 0.10f),
+            scheme.primary.copy(alpha = 0.20f),
+            0.45f,
         )
         else -> GLASS_EDGE_COLOR
     }
     val baseMenuFill = when {
-        expressive && isLight -> lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.50f)
-        expressive -> lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.38f)
+        expressive && isLight -> lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
+        expressive -> lerp(scheme.surfaceContainer, scheme.primaryContainer, 0.28f)
         isLight -> Color(0xFFF6F6F7)
         else -> Color(0xFF1C1C1E)
     }
@@ -207,14 +207,16 @@ fun isGlassSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean = sdkInt >= B
 
 /** Apple-matched defaults (Echo's GlassEffectConfig()), fixed rather than user sliders. */
 private const val VIBRANCY = 1f
-private const val EXPRESSIVE_VIBRANCY = 1.38f
-private const val BLUR_RADIUS_DP = 24f
+private const val EXPRESSIVE_VIBRANCY = 1.25f
+private const val BLUR_RADIUS_DP = 34f
 private const val LENS_HEIGHT = 0.5f
 private const val LENS_AMOUNT = 0.5f
+private const val EXPRESSIVE_LENS_HEIGHT = 0.22f
+private const val EXPRESSIVE_LENS_AMOUNT = 0.22f
 private const val LENS_MAX_DP = 48f
 private const val SURFACE_OPACITY = 0.42f
-private const val EXPRESSIVE_SURFACE_OPACITY_DARK = 0.62f
-private const val EXPRESSIVE_SURFACE_OPACITY_LIGHT = 0.68f
+private const val EXPRESSIVE_SURFACE_OPACITY_DARK = 0.56f
+private const val EXPRESSIVE_SURFACE_OPACITY_LIGHT = 0.72f
 
 /**
  * Resolution fraction the glass surface records and processes its backdrop at.
@@ -235,7 +237,7 @@ private const val GLASS_RESOLUTION_SCALE = 0.33f
  * is twice the radius — and that wider blur hides a smaller recording, which
  * takes the surface from about 11% of its pixels to about 6%.
  */
-private const val FROST_BLUR_RADIUS_DP = 22f
+private const val FROST_BLUR_RADIUS_DP = 34f
 private const val FROST_RESOLUTION_SCALE = 0.25f
 
 /**
@@ -274,9 +276,9 @@ internal fun expressiveGlassTint(): Color {
     val scheme = MaterialTheme.colorScheme
     val isLight = scheme.surface.luminance() > 0.5f
     return if (isLight) {
-        lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.58f)
+        lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
     } else {
-        lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.46f)
+        lerp(scheme.surfaceContainer, scheme.primaryContainer, 0.28f)
     }
 }
 
@@ -332,9 +334,9 @@ fun Modifier.lightweightLiquidGlass(
     val edgeColor = when {
         override != null -> override.edge
         expressive -> lerp(
-            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f),
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
-            0.5f,
+            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.10f),
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+            0.45f,
         )
         else -> GLASS_EDGE_COLOR
     }
@@ -347,7 +349,7 @@ fun Modifier.lightweightLiquidGlass(
             shape = shape,
         )
         .then(
-            if (useGlass) {
+            if (useGlass && !expressive) {
                 HighlightElement(
                     shapeProvider = shapeProvider,
                     highlight = { Highlight.Default },
@@ -427,8 +429,10 @@ fun Modifier.liquidGlass(
     val resolutionScale = if (glassPerformance) FROST_RESOLUTION_SCALE else GLASS_RESOLUTION_SCALE
     val blurRadiusDp = if (glassPerformance) FROST_BLUR_RADIUS_DP else BLUR_RADIUS_DP
     val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale
-    val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * resolutionScale
-    val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } * resolutionScale
+    val lensHeightFraction = if (expressive) EXPRESSIVE_LENS_HEIGHT else LENS_HEIGHT
+    val lensAmountFraction = if (expressive) EXPRESSIVE_LENS_AMOUNT else LENS_AMOUNT
+    val lensHeightPx = with(density) { (lensHeightFraction * LENS_MAX_DP).dp.toPx() } * resolutionScale
+    val lensAmountPx = with(density) { (lensAmountFraction * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val vibrancy = if (expressive) EXPRESSIVE_VIBRANCY else VIBRANCY
     val themeTint = when {
         override != null -> override.tint
@@ -439,8 +443,17 @@ fun Modifier.liquidGlass(
     val surfaceTintColor = surfaceTint ?: themeTint.copy(
         alpha = if (expressive || override != null) expressiveGlassOpacity(isLight) else SURFACE_OPACITY,
     )
+    val expressiveEdge = if (override != null) {
+        override.edge
+    } else {
+        lerp(
+            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.10f),
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+            0.45f,
+        )
+    }
     val shapeProvider: () -> Shape = remember(shape) { { shape } }
-    val effectsBlock: BackdropEffectScope.() -> Unit = remember(blurPx, lensHeightPx, lensAmountPx, glassPerformance, vibrancy) {
+    val effectsBlock: BackdropEffectScope.() -> Unit = remember(blurPx, lensHeightPx, lensAmountPx, glassPerformance, vibrancy, expressive) {
         {
             colorControls(saturation = 1f + 0.5f * vibrancy)
             blur(blurPx)
@@ -448,8 +461,8 @@ fun Modifier.liquidGlass(
                 lens(
                     refractionHeight = lensHeightPx,
                     refractionAmount = lensAmountPx,
-                    depthEffect = true,
-                    chromaticAberration = true,
+                    depthEffect = !expressive,
+                    chromaticAberration = !expressive,
                 )
             }
         }
@@ -464,13 +477,16 @@ fun Modifier.liquidGlass(
         backdrop = backdrop,
         shape = shapeProvider,
         effects = effectsBlock,
-        highlight = DefaultGlassHighlight,
+        highlight = if (expressive) NoGlassHighlight else DefaultGlassHighlight,
         shadow = DefaultGlassShadow,
         onDrawSurface = drawSurfaceBlock,
         exportedBackdrop = exportedBackdrop,
         backdropScale = resolutionScale,
+    ).then(
+        if (expressive) Modifier.border(GLASS_EDGE_WIDTH, expressiveEdge, shape) else Modifier,
     )
 }
 
 private val DefaultGlassHighlight: () -> Highlight? = { Highlight.Default }
+private val NoGlassHighlight: () -> Highlight? = { null }
 private val DefaultGlassShadow: () -> Shadow? = { Shadow.Default }

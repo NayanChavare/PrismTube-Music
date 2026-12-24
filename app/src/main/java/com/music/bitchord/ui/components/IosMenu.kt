@@ -151,17 +151,17 @@ fun iosMenuColors(): IosMenuColors {
     }
     if (LocalMaterialExpressive.current) {
         val fill = if (isLight) {
-            lerpColor(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.50f)
+            lerpColor(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
         } else {
-            lerpColor(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.38f)
+            lerpColor(scheme.surfaceContainer, scheme.primaryContainer, 0.28f)
         }
         return IosMenuColors(
             dark = !isLight,
             fill = fill,
-            rim = lerpColor(scheme.onPrimaryContainer.copy(alpha = 0.16f), scheme.primary.copy(alpha = 0.30f), 0.5f),
-            label = if (!isLight && !plain) scheme.onSurface.copy(alpha = 0.88f) else scheme.onSurface,
+            rim = lerpColor(scheme.onPrimaryContainer.copy(alpha = 0.10f), scheme.primary.copy(alpha = 0.20f), 0.45f),
+            label = if (!isLight && !plain) scheme.onSurface.copy(alpha = 0.90f) else scheme.onSurface,
             secondaryLabel = scheme.onSurfaceVariant,
-            separator = scheme.outlineVariant.copy(alpha = if (isLight) 0.65f else 0.45f),
+            separator = scheme.outlineVariant.copy(alpha = if (isLight) 0.55f else 0.35f),
             pressed = scheme.primary.copy(alpha = if (isLight) 0.14f else 0.18f),
         )
     }
@@ -251,7 +251,7 @@ fun Modifier.menuBackdropFrost(backdrop: Backdrop, shape: Shape, fill: Color): M
     effects = {
         // iOS menus carry the page's hue through more strongly than the page
         // has it.
-        colorControls(saturation = 1.8f)
+        colorControls(saturation = 1.35f)
         blur(MENU_BLUR.toPx() * MENU_BACKDROP_SCALE)
     },
     highlight = null,
@@ -262,7 +262,7 @@ fun Modifier.menuBackdropFrost(backdrop: Backdrop, shape: Shape, fill: Color): M
     backdropScale = MENU_BACKDROP_SCALE,
 )
 
-private val MENU_BLUR = 24.dp
+private val MENU_BLUR = 34.dp
 private const val MENU_BACKDROP_SCALE = 0.25f
 
 /** The longest a menu waits for its frost's still before growing without it. */

@@ -81,15 +81,15 @@ fun AccountProfileSelector(
     val material = HazeMaterials.thin(surface)
     val style = remember(material, dark, expressive) {
         val wash = when {
-            expressive && dark -> surface.copy(alpha = 0.46f)
-            expressive -> Color.White.copy(alpha = 0.28f)
-            dark -> Color.Black.copy(alpha = 0.38f)
-            else -> Color.White.copy(alpha = 0.40f)
+            expressive && dark -> surface.copy(alpha = 0.56f)
+            expressive -> Color.White.copy(alpha = 0.36f)
+            dark -> Color.Black.copy(alpha = 0.46f)
+            else -> Color.White.copy(alpha = 0.46f)
         }
         HazeStyle(
             backgroundColor = material.backgroundColor,
             tints = material.tints + HazeTint(wash),
-            blurRadius = 26.dp,
+            blurRadius = 34.dp,
             noiseFactor = material.noiseFactor,
             fallbackTint = material.fallbackTint,
         )

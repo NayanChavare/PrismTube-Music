@@ -46,7 +46,7 @@ fun Modifier.optimizedHazeEffect(
 fun menuFrost(fill: Color, alpha: Float = MENU_FROST_ALPHA): HazeStyle = HazeStyle(
     backgroundColor = fill,
     tints = listOf(HazeTint(fill.copy(alpha = alpha))),
-    blurRadius = 24.dp,
+    blurRadius = 34.dp,
     noiseFactor = 0f,
     fallbackTint = HazeTint(fill),
 )

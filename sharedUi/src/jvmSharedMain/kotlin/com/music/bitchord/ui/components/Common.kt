@@ -686,7 +686,7 @@ fun Modifier.hangIntoGutter(outset: Dp): Modifier = layout { measurable, constra
  * redrawing the screen without pause until it ran hot and throttled. Nothing
  * that only decorates needs more than thirty.
  */
-const val MOTION_FRAME_GAP_MS = 50L
+const val MOTION_FRAME_GAP_MS = 100L
 
 /**
  * Whether the playing bars may move. Off while the row they sit in isn't

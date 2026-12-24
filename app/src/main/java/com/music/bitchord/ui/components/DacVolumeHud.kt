@@ -64,6 +64,8 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.ui.haptics.HapticsSettings
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 import com.music.bitchord.playback.cast.CastController
@@ -235,15 +237,29 @@ fun DacVolumeHud(hazeState: HazeState) {
     // Lays out nothing but the capsule, so the page under the rest of the
     // screen keeps every touch.
     Box(Modifier.fillMaxSize()) {
-        val hudSurface = if (LocalMaterialExpressive.current) {
-            lerp(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.primaryContainer, 0.34f)
+        val expressive = LocalMaterialExpressive.current
+        val hudSurface = if (expressive) {
+            lerp(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.primaryContainer, 0.28f)
         } else {
             Color(0xFF1C1C1E)
         }
-        val hudBorder = if (LocalMaterialExpressive.current) {
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.26f)
+        val hudBorder = if (expressive) {
+            lerp(
+                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.10f),
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+                0.45f,
+            )
         } else {
             Color.White.copy(alpha = 0.12f)
+        }
+        val hudStyle = remember(hudSurface, expressive) {
+            HazeStyle(
+                backgroundColor = hudSurface,
+                tints = listOf(HazeTint(hudSurface.copy(alpha = if (expressive) 0.56f else 0.62f))),
+                blurRadius = 34.dp,
+                noiseFactor = 0f,
+                fallbackTint = HazeTint(hudSurface),
+            )
         }
         Box(
             modifier = Modifier
@@ -276,7 +292,7 @@ fun DacVolumeHud(hazeState: HazeState) {
                             // through, blurred and only slightly darkened.
                             Modifier.optimizedHazeEffect(
                                 state = hazeState,
-                                style = HazeMaterials.ultraThin(hudSurface),
+                                style = hudStyle,
                             )
                         },
                     )
