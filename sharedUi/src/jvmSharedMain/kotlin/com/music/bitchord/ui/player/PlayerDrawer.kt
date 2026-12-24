@@ -237,12 +237,13 @@ fun PlayerDrawer(
         ) {
             // The grab handle every sheet here has, and the thing that says the
             // drawer can be pulled away before anybody tries it.
+            val palette = LocalPlayerOverlayPalette.current
             Box(
                 Modifier
                     .padding(bottom = 12.dp)
                     .size(width = 36.dp, height = 4.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.25f)),
+                    .background(palette?.onBackgroundVariant?.copy(alpha = 0.35f) ?: Color.White.copy(alpha = 0.25f)),
             )
             Text(
                 text = title,
@@ -250,7 +251,7 @@ fun PlayerDrawer(
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                 ),
-                color = Color.White,
+                color = palette?.onBackground ?: Color.White,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 4.dp, bottom = titleGap),

@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.components.MENU_FROST_ALPHA
 import com.music.bitchord.ui.components.MenuFrostDark
 import com.music.bitchord.ui.components.liveMenuFrost
+import com.music.bitchord.ui.theme.ArtworkPalette
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -65,6 +66,13 @@ interface PlayerFrost {
 val LocalPlayerFrost = staticCompositionLocalOf<PlayerFrost?> { null }
 
 /**
+ * Artwork-derived palette for player overlays (such as [AudioOutputSheet] and
+ * [PlayerDrawer]) so sheets opened inside the player harmonize with the rest of
+ * its UI instead of falling back to neutral charcoal and white.
+ */
+val LocalPlayerOverlayPalette = staticCompositionLocalOf<ArtworkPalette?> { null }
+
+/**
  * The player's outermost frame: the player itself, the source of [frost]'s
  * still, and [overlays] — its drawers and popups — drawn beside it rather than
  * inside it, so the still is of the player alone. Taken when [overlayOpen]
@@ -84,6 +92,8 @@ internal fun FrostedPlayerFrame(
     softened: Boolean = false,
     frost: PlayerFrost?,
     live: Boolean,
+    /** Palette handed to [overlays] so drawers match the player's artwork colours. */
+    overlayPalette: ArtworkPalette? = null,
     /** Read off composition, so a panel opening recomposes nothing here. */
     overlayOpen: () -> Boolean,
     overlays: @Composable () -> Unit,
@@ -112,7 +122,10 @@ internal fun FrostedPlayerFrame(
                 content = content,
             )
         }
-        CompositionLocalProvider(LocalPlayerFrost provides frost?.takeIf { !live }) {
+        CompositionLocalProvider(
+            LocalPlayerFrost provides frost?.takeIf { !live },
+            LocalPlayerOverlayPalette provides overlayPalette,
+        ) {
             overlays()
         }
     }
@@ -137,11 +150,14 @@ fun Modifier.playerMenuSurface(
 ): Modifier {
     val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val frost = LocalPlayerFrost.current
+    val overlayPalette = LocalPlayerOverlayPalette.current
+    val fill = overlayPalette?.background ?: MenuFrostDark
+    val effectiveAlpha = if (overlayPalette != null) slabAlpha.coerceAtMost(0.64f) else slabAlpha
     return clip(shape).then(
         when {
-            reduceDynamicBlur || (frost == null && hazeState == null) -> Modifier.background(MenuFrostDark)
-            frost != null -> with(frost) { Modifier.frostPanel(shape, MenuFrostDark.copy(alpha = slabAlpha)) }
-            else -> Modifier.liveMenuFrost(hazeState!!, MenuFrostDark, slabAlpha)
+            reduceDynamicBlur || (frost == null && hazeState == null) -> Modifier.background(fill)
+            frost != null -> with(frost) { Modifier.frostPanel(shape, fill.copy(alpha = effectiveAlpha)) }
+            else -> Modifier.liveMenuFrost(hazeState!!, fill, effectiveAlpha)
         },
     )
 }

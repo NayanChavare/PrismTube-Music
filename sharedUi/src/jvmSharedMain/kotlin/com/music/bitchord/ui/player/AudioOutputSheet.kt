@@ -130,12 +130,28 @@ internal fun AudioOutputSheet(
 @Composable
 private fun CastRow(cast: CastUi, onClick: () -> Unit) {
     val haptics = rememberHaptics()
+    val palette = LocalPlayerOverlayPalette.current
     val casting = cast.connectedName != null
+    val rowBg = when {
+        casting -> palette?.accent?.copy(alpha = 0.16f) ?: Color.White.copy(alpha = 0.10f)
+        else -> palette?.elevated?.copy(alpha = 0.50f) ?: Color.White.copy(alpha = 0.05f)
+    }
+    val badgeBg = when {
+        casting -> palette?.accent?.copy(alpha = 0.24f) ?: Color.White.copy(alpha = 0.16f)
+        else -> palette?.onBackgroundVariant?.copy(alpha = 0.12f) ?: Color.White.copy(alpha = 0.08f)
+    }
+    val iconTint = when {
+        casting -> palette?.accent ?: Color.White
+        else -> palette?.onBackgroundVariant?.copy(alpha = 0.85f) ?: Color.White.copy(alpha = 0.7f)
+    }
+    val titleColor = (palette?.onBackground ?: Color.White).copy(alpha = if (casting) 1f else 0.88f)
+    val subtitleColor = palette?.onBackgroundVariant?.copy(alpha = 0.78f) ?: Color.White.copy(alpha = 0.55f)
+    val chevronTint = palette?.onBackgroundVariant?.copy(alpha = 0.50f) ?: Color.White.copy(alpha = 0.35f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(ROW_SHAPE)
-            .background(Color.White.copy(alpha = if (casting) 0.10f else 0.05f))
+            .background(rowBg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -150,13 +166,13 @@ private fun CastRow(cast: CastUi, onClick: () -> Unit) {
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (casting) 0.16f else 0.08f)),
+                .background(badgeBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = if (casting) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = if (casting) 1f else 0.7f),
+                tint = iconTint,
                 modifier = Modifier.size(21.dp),
             )
         }
@@ -167,7 +183,7 @@ private fun CastRow(cast: CastUi, onClick: () -> Unit) {
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontWeight = if (casting) FontWeight.SemiBold else FontWeight.Normal,
                 ),
-                color = Color.White.copy(alpha = if (casting) 1f else 0.85f),
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -181,7 +197,7 @@ private fun CastRow(cast: CastUi, onClick: () -> Unit) {
                     },
                 ),
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.55f),
+                color = subtitleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -189,7 +205,7 @@ private fun CastRow(cast: CastUi, onClick: () -> Unit) {
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.35f),
+            tint = chevronTint,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -206,12 +222,27 @@ private fun OutputRow(
     onSelect: () -> Unit,
 ) {
     val haptics = rememberHaptics()
+    val palette = LocalPlayerOverlayPalette.current
     val active = device.isActive
+    val rowBg = when {
+        active -> palette?.accent?.copy(alpha = 0.16f) ?: Color.White.copy(alpha = 0.10f)
+        else -> palette?.elevated?.copy(alpha = 0.50f) ?: Color.White.copy(alpha = 0.05f)
+    }
+    val badgeBg = when {
+        active -> palette?.accent?.copy(alpha = 0.24f) ?: Color.White.copy(alpha = 0.16f)
+        else -> palette?.onBackgroundVariant?.copy(alpha = 0.12f) ?: Color.White.copy(alpha = 0.08f)
+    }
+    val iconTint = when {
+        active -> palette?.accent ?: Color.White
+        else -> palette?.onBackgroundVariant?.copy(alpha = 0.85f) ?: Color.White.copy(alpha = 0.7f)
+    }
+    val titleColor = (palette?.onBackground ?: Color.White).copy(alpha = if (active) 1f else 0.88f)
+    val subtitleColor = palette?.onBackgroundVariant?.copy(alpha = 0.78f) ?: Color.White.copy(alpha = 0.55f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(ROW_SHAPE)
-            .background(Color.White.copy(alpha = if (active) 0.10f else 0.05f))
+            .background(rowBg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -227,13 +258,13 @@ private fun OutputRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (active) 0.16f else 0.08f)),
+                .background(badgeBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = iconFor(device),
                 contentDescription = null,
-                tint = Color.White.copy(alpha = if (active) 1f else 0.7f),
+                tint = iconTint,
                 modifier = Modifier.size(21.dp),
             )
         }
@@ -244,7 +275,7 @@ private fun OutputRow(
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                 ),
-                color = Color.White.copy(alpha = if (active) 1f else 0.85f),
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -253,7 +284,7 @@ private fun OutputRow(
                 Text(
                     text = stringResource(Res.string.audio_output_playing),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.55f),
+                    color = subtitleColor,
                 )
             }
         }
@@ -261,7 +292,7 @@ private fun OutputRow(
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
-                tint = Color.White,
+                tint = palette?.accent ?: Color.White,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -303,22 +334,23 @@ private fun VolumeRow(routeKey: Any) {
         }
     }
 
+    val palette = LocalPlayerOverlayPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(ROW_SHAPE)
-            .background(Color.White.copy(alpha = 0.05f))
+            .background(palette?.elevated?.copy(alpha = 0.50f) ?: Color.White.copy(alpha = 0.05f))
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = if (level > 0f) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.6f),
+            tint = palette?.onBackgroundVariant?.copy(alpha = 0.85f) ?: Color.White.copy(alpha = 0.6f),
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(12.dp))
-        ThinSlider(
+        ExpressivePlayerSlider(
             value = level,
             onValueChange = {
                 dragging = true
@@ -326,8 +358,8 @@ private fun VolumeRow(routeKey: Any) {
                 system.set(it)
             },
             onValueChangeFinished = { dragging = false },
-            idleHeight = 6.dp,
-            activeHeight = 10.dp,
+            activeColor = palette?.accent ?: Color.White.copy(alpha = 0.92f),
+            inactiveColor = palette?.onBackgroundVariant?.copy(alpha = 0.24f) ?: Color.White.copy(alpha = 0.26f),
             modifier = Modifier.weight(1f),
         )
     }

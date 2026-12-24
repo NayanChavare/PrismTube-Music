@@ -1924,12 +1924,21 @@ fun NowPlayingScreen(
     DisposableEffect(Unit) { onDispose { reportLiveCanvas(false) } }
     val frostOff by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val frost = if (frostOff) null else PlayerPlatform.host.rememberPlayerFrost()
+    val overlayPalette = if (disableBlendEffects) {
+        null
+    } else {
+        com.music.bitchord.ui.theme.rememberArtworkPalette(
+            imageUrl = song.thumbnailUrl,
+            dark = true,
+        )
+    }
     FrostedPlayerFrame(
         modifier = modifier,
         chrome = !disableBlendEffects && !videoFullscreen,
         softened = (playerTheme == PlayerTheme.DEFAULT || playerTheme == PlayerTheme.LEGACY),
         frost = frost,
         live = false,
+        overlayPalette = overlayPalette,
         // Not the host's ⋯ menu: that takes its own still, of everything.
         overlayOpen = { overlayOpen.value && !currentMenuOpen() },
         overlays = playerOverlays,
