@@ -172,7 +172,6 @@ import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
-import com.music.bitchord.ui.theme.LocalMaterialExpressive
 import com.music.bitchord.ui.theme.isMaterialExpressiveSupported
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -1840,10 +1839,28 @@ private fun bitPerfectSubtitle(mode: BitPerfectMode, status: BitPerfectOutput.St
 // ---- Building blocks --------------------------------------------------------
 
 internal val GroupShape = RoundedCornerShape(14.dp)
-private val ExpressiveGroupShape = RoundedCornerShape(22.dp)
+private val ExpressiveGroupShape = RoundedCornerShape(24.dp)
+private val ExpressiveItemInnerRadius = 4.dp
+private val ExpressiveItemOuterRadius = 24.dp
+private val ExpressiveItemGap = 2.5.dp
 
 @Composable
-private fun settingsGroupShape() = if (LocalMaterialExpressive.current) ExpressiveGroupShape else GroupShape
+private fun settingsGroupShape() = ExpressiveGroupShape
+
+private fun settingsSegmentShape(index: Int, count: Int): RoundedCornerShape {
+    if (count <= 1) return ExpressiveGroupShape
+    val top = if (index == 0) ExpressiveItemOuterRadius else ExpressiveItemInnerRadius
+    val bottom = if (index == count - 1) ExpressiveItemOuterRadius else ExpressiveItemInnerRadius
+    return RoundedCornerShape(
+        topStart = top,
+        topEnd = top,
+        bottomStart = bottom,
+        bottomEnd = bottom,
+    )
+}
+
+@Composable
+private fun settingsCardColor(): Color = MaterialTheme.colorScheme.surfaceVariant
 internal val GROUP_INSET = 16.dp
 internal val ROW_INSET = 16.dp
 internal val ICON_SIZE = 22.dp
@@ -1940,24 +1957,42 @@ private inline fun SearchableSettingsGroup(
     // first card would only say the same word again. The card takes the
     // header's place, straight under the heading, as on Account's page.
     val inPageHeader = header != null && search.inPage
-    SettingsGroup(
-        header = header.takeUnless { inPageHeader },
-        footer = footer,
-        topSpacing = if (inPageHeader) 0.dp else topSpacing,
+    val resolvedHeader = header.takeUnless { inPageHeader }
+    val resolvedTopSpacing = if (inPageHeader) 0.dp else topSpacing
+    // Group each row with its trailing `divided = false` sub-rows into one
+    // rounded segment card, separated by Android 17's tight background gap.
+    val cards = mutableListOf<MutableList<SettingsGroupScope.Entry>>()
+    scope.entries.forEach { entry ->
+        if (cards.isEmpty() || entry.divided) {
+            cards += mutableListOf(entry)
+        } else {
+            cards.last() += entry
+        }
+    }
+    SettingsSectionHeader(resolvedHeader, resolvedTopSpacing)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = GROUP_INSET),
+        verticalArrangement = Arrangement.spacedBy(ExpressiveItemGap),
     ) {
-        scope.entries.forEachIndexed { index, entry ->
-            when {
-                index > 0 && entry.divided -> RowDivider()
-                // An undivided row is drawn tight to the top because something
-                // it belongs to is usually above it. Filtered down to itself it
-                // has nothing to sit under, so it is given that room back.
-                index == 0 && !entry.divided -> Spacer(Modifier.height(10.dp))
-            }
-            CompositionLocalProvider(LocalSubRowStandalone provides entry.divided) {
-                entry.content()
+        cards.forEachIndexed { cardIndex, cardEntries ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(settingsSegmentShape(cardIndex, cards.size))
+                    .background(settingsCardColor()),
+            ) {
+                cardEntries.forEachIndexed { entryIndex, entry ->
+                    if (entryIndex == 0 && !entry.divided) Spacer(Modifier.height(10.dp))
+                    CompositionLocalProvider(LocalSubRowStandalone provides entry.divided) {
+                        entry.content()
+                    }
+                }
             }
         }
     }
+    SettingsSectionFooter(footer)
 }
 
 /**
@@ -1979,45 +2014,34 @@ internal fun SettingsPageTitle(text: String) {
  * plain-language [footer] below. Rows are separated by [RowDivider].
  */
 @Composable
-internal fun SettingsGroup(
-    header: String? = null,
-    footer: String? = null,
-    /** Room above the card, where there is no [header] to provide it. */
-    topSpacing: Dp = 26.dp,
-    content: @Composable () -> Unit,
-) {
+private fun SettingsSectionHeader(header: String?, topSpacing: Dp) {
     if (header != null) {
         Text(
-            text = header.uppercase(Locale.ROOT),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = header,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(
-                start = GROUP_INSET + 4.dp,
+                start = GROUP_INSET + 8.dp,
                 end = GROUP_INSET,
-                top = 26.dp,
-                bottom = 8.dp,
+                top = 24.dp,
+                bottom = 10.dp,
             ),
         )
     } else {
         Spacer(Modifier.height(topSpacing))
     }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = GROUP_INSET)
-            .clip(settingsGroupShape())
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        content()
-    }
+}
+
+@Composable
+private fun SettingsSectionFooter(footer: String?) {
     if (footer != null) {
         Text(
             text = footer,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(
-                start = GROUP_INSET + 4.dp,
-                end = GROUP_INSET + 4.dp,
+                start = GROUP_INSET + 8.dp,
+                end = GROUP_INSET + 8.dp,
                 top = 8.dp,
             ),
         )
@@ -2025,11 +2049,33 @@ internal fun SettingsGroup(
 }
 
 @Composable
+internal fun SettingsGroup(
+    header: String? = null,
+    footer: String? = null,
+    /** Room above the card, where there is no [header] to provide it. */
+    topSpacing: Dp = 26.dp,
+    content: @Composable () -> Unit,
+) {
+    SettingsSectionHeader(header, topSpacing)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = GROUP_INSET)
+            .clip(settingsGroupShape())
+            .background(settingsCardColor()),
+    ) {
+        content()
+    }
+    SettingsSectionFooter(footer)
+}
+
+@Composable
 internal fun RowDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = TEXT_INSET),
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outline,
+    Spacer(
+        Modifier
+            .fillMaxWidth()
+            .height(ExpressiveItemGap)
+            .background(MaterialTheme.colorScheme.background),
     )
 }
 
@@ -2402,14 +2448,27 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
 /** The main page's list of categories: a glyph and a name each, and a chevron into it. */
 @Composable
 private fun SettingsCategoryList(onOpen: (SettingsCategory) -> Unit) {
-    SettingsGroup {
-        SettingsCategory.entries.forEachIndexed { index, category ->
-            if (index > 0) RowDivider()
-            SettingsRow(
-                icon = category.icon,
-                title = stringResource(category.title),
-                onClick = { onOpen(category) },
-            )
+    Spacer(Modifier.height(24.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = GROUP_INSET),
+        verticalArrangement = Arrangement.spacedBy(ExpressiveItemGap),
+    ) {
+        val entries = SettingsCategory.entries
+        entries.forEachIndexed { index, category ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(settingsSegmentShape(index, entries.size))
+                    .background(settingsCardColor()),
+            ) {
+                SettingsRow(
+                    icon = category.icon,
+                    title = stringResource(category.title),
+                    onClick = { onOpen(category) },
+                )
+            }
         }
     }
 }
@@ -2569,19 +2628,20 @@ internal fun <T> ChoiceGroup(
     val haptics = LocalHapticFeedback.current
     // Every page it is the body of leads with its large heading — see
     // [SettingsPageTitle], whose own bottom padding is all the room it needs.
-    SettingsGroup(header = header, footer = footer, topSpacing = 0.dp) {
+    SettingsSectionHeader(header, topSpacing = 0.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = GROUP_INSET),
+        verticalArrangement = Arrangement.spacedBy(ExpressiveItemGap),
+    ) {
         options.forEachIndexed { index, option ->
-            if (index > 0) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = ROW_INSET),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outline,
-                )
-            }
             val available = enabled(option)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(settingsSegmentShape(index, options.size))
+                    .background(settingsCardColor())
                     .clickable(enabled = available) {
                         if (HapticsSettings.enabled) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2619,6 +2679,7 @@ internal fun <T> ChoiceGroup(
             }
         }
     }
+    SettingsSectionFooter(footer)
 }
 
 @Composable
