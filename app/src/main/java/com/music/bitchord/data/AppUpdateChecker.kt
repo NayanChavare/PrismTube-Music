@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -65,14 +66,20 @@ object AppUpdateChecker {
         val size: Long?,
     )
 
+    internal data class ReleaseEntry(
+        val version: String,
+        val notes: String?,
+        val release: JsonObject,
+    )
+
     private const val CACHE_SUBDIR = "updates"
     private const val ACTION_INSTALL_STATUS = "com.music.bitchord.action.UPDATE_INSTALL_STATUS"
     private const val INSTALL_REQUEST_CODE = 0x5054
     private val HOTFIX_TOKEN_REGEX = Regex("^(?:hotfix|hf|patch)(\\d*)$", RegexOption.IGNORE_CASE)
     private val TRAILING_DIGITS_REGEX = Regex("(\\d+)$")
 
-    private const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/NayanChavare/PrismTube-Music/releases/latest"
+    private const val RELEASES_URL =
+        "https://api.github.com/repos/NayanChavare/PrismTube-Music/releases?per_page=50"
 
     private val json = Json { ignoreUnknownKeys = true }
     internal val installerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -109,25 +116,74 @@ object AppUpdateChecker {
 
     suspend fun check() = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder().url(LATEST_RELEASE_URL).build()
+            val request = Request.Builder().url(RELEASES_URL).build()
             val body = Http.client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) null else response.body?.string()
             } ?: return@runCatching
-            val release = json.parseToJsonElement(body) as? JsonObject ?: return@runCatching
-            val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
-            val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
-            val asset = selectUpdateApk(release, Build.SUPPORTED_ABIS.toList(), BuildConfig.UPDATE_APK_PREFIX)
-            val notes = release["body"]?.jsonPrimitive?.contentOrNull
-            val latest = tag.removePrefix("v")
-            if (isNewer(latest, BuildConfig.VERSION_NAME)) {
-                _available.value = UpdateInfo(
-                    version = latest,
-                    releaseUrl = url,
-                    apkUrl = asset?.url,
-                    apkSha256 = asset?.sha256,
-                    apkSize = asset?.size,
-                    notes = notes,
-                )
+            val entries = json.parseToJsonElement(body).jsonArray
+                .mapNotNull { it as? JsonObject }
+                .filter { obj ->
+                    obj["draft"]?.jsonPrimitive?.booleanOrNull != true &&
+                        obj["prerelease"]?.jsonPrimitive?.booleanOrNull != true
+                }
+                .mapNotNull { obj ->
+                    val tag = obj["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    ReleaseEntry(
+                        version = tag.removePrefix("v"),
+                        notes = obj["body"]?.jsonPrimitive?.contentOrNull,
+                        release = obj,
+                    )
+                }
+            val latestEntry = entries.maxWithOrNull { a, b -> compareVersions(a.version, b.version) }
+                ?: return@runCatching
+            val latest = latestEntry.version
+            if (!isNewer(latest, BuildConfig.VERSION_NAME)) return@runCatching
+            val url = latestEntry.release["html_url"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
+            val asset = selectUpdateApk(
+                latestEntry.release,
+                Build.SUPPORTED_ABIS.toList(),
+                BuildConfig.UPDATE_APK_PREFIX,
+            )
+            val combinedNotes = combineReleaseNotes(
+                releases = entries,
+                installedVersion = BuildConfig.VERSION_NAME,
+                latestVersion = latest,
+            )
+            _available.value = UpdateInfo(
+                version = latest,
+                releaseUrl = url,
+                apkUrl = asset?.url,
+                apkSha256 = asset?.sha256,
+                apkSize = asset?.size,
+                notes = combinedNotes,
+            )
+        }
+    }
+
+    /**
+     * Combines release bodies for every published release strictly newer than
+     * [installedVersion] up to and including [latestVersion], newest first.
+     * A single release returns its body verbatim; multiple releases get a
+     * version heading and horizontal rule between them.
+     */
+    internal fun combineReleaseNotes(
+        releases: List<ReleaseEntry>,
+        installedVersion: String,
+        latestVersion: String,
+    ): String? {
+        val inRange = releases
+            .filter { entry ->
+                isNewer(entry.version, installedVersion) &&
+                    !isNewer(entry.version, latestVersion) &&
+                    !entry.notes.isNullOrBlank()
+            }
+            .distinctBy { parseVersion(it.version) }
+            .sortedWith { a, b -> compareVersions(b.version, a.version) }
+        return when (inRange.size) {
+            0 -> null
+            1 -> inRange.first().notes?.trim()
+            else -> inRange.joinToString("\n\n---\n\n") { entry ->
+                "### v${entry.version.removePrefix("v")}\n\n${entry.notes?.trim().orEmpty()}"
             }
         }
     }
@@ -599,22 +655,25 @@ object AppUpdateChecker {
         return ParsedVersion(parts = parts, stageRank = stageRank, stageNum = stageNum)
     }
 
+    private fun compareVersions(a: String, b: String): Int {
+        val pa = parseVersion(a)
+        val pb = parseVersion(b)
+        for (i in 0 until maxOf(pa.parts.size, pb.parts.size)) {
+            val x = pa.parts.getOrElse(i) { 0 }
+            val y = pb.parts.getOrElse(i) { 0 }
+            if (x != y) return x.compareTo(y)
+        }
+        if (pa.stageRank != pb.stageRank) return pa.stageRank.compareTo(pb.stageRank)
+        return pa.stageNum.compareTo(pb.stageNum)
+    }
+
     /**
      * Numeric, dot-separated comparison — "1.10" outranks "1.9", hotfixes
      * ("3.5.2.1" or "3.5.2-hotfix1") outrank "3.5.2", and prereleases order as
      * alpha < beta < rc < final ("3.5.2-beta10" > "3.5.2-beta9").
      */
-    internal fun isNewer(latest: String, current: String): Boolean {
-        val l = parseVersion(latest)
-        val c = parseVersion(current)
-        for (i in 0 until maxOf(l.parts.size, c.parts.size)) {
-            val a = l.parts.getOrElse(i) { 0 }
-            val b = c.parts.getOrElse(i) { 0 }
-            if (a != b) return a > b
-        }
-        if (l.stageRank != c.stageRank) return l.stageRank > c.stageRank
-        return l.stageNum > c.stageNum
-    }
+    internal fun isNewer(latest: String, current: String): Boolean =
+        compareVersions(latest, current) > 0
 
     private const val STAGE_ALPHA = 0
     private const val STAGE_BETA = 1

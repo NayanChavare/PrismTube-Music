@@ -63,7 +63,7 @@ internal val SCRIM_COLOR = Color.Black.copy(alpha = 0.28f)
 private val DOWNLOAD_ROW_HEIGHT = 4.dp
 
 /** How much of the card's height the release notes are allowed to fill before scrolling. */
-private val NOTES_MAX_HEIGHT = 220.dp
+private val NOTES_MAX_HEIGHT = 300.dp
 
 /**
  * Once-per-launch nudge that a newer build is on GitHub Releases — the top

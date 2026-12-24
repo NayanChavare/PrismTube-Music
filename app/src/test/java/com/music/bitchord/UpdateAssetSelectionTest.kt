@@ -90,4 +90,28 @@ class UpdateAssetSelectionTest {
         assertFalse(AppUpdateChecker.haveMatchingSigners(emptySet(), trusted))
         assertFalse(AppUpdateChecker.haveMatchingSigners(trusted, emptySet()))
     }
+
+    @Test
+    fun `combineReleaseNotes merges every release between installed and latest newest first`() {
+        val emptyObj = Json.parseToJsonElement("{}").jsonObject
+        val releases = listOf(
+            AppUpdateChecker.ReleaseEntry("4.0.0", "Old notes", emptyObj),
+            AppUpdateChecker.ReleaseEntry("4.0.1", "Installed notes", emptyObj),
+            AppUpdateChecker.ReleaseEntry("4.0.2", "- Hotfix A", emptyObj),
+            AppUpdateChecker.ReleaseEntry("4.0.3", "   ", emptyObj),
+            AppUpdateChecker.ReleaseEntry("4.1.0", "- Feature B", emptyObj),
+            AppUpdateChecker.ReleaseEntry("4.2.0", "Future notes", emptyObj),
+        )
+        assertEquals(
+            "### v4.1.0\n\n- Feature B\n\n---\n\n### v4.0.2\n\n- Hotfix A",
+            AppUpdateChecker.combineReleaseNotes(releases, installedVersion = "4.0.1", latestVersion = "4.1.0"),
+        )
+        assertEquals(
+            "- Feature B",
+            AppUpdateChecker.combineReleaseNotes(releases, installedVersion = "4.0.3", latestVersion = "4.1.0"),
+        )
+        assertNull(
+            AppUpdateChecker.combineReleaseNotes(releases, installedVersion = "4.1.0", latestVersion = "4.1.0"),
+        )
+    }
 }
