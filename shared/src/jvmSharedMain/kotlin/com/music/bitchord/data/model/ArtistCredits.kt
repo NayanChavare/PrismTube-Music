@@ -208,11 +208,12 @@ object ArtistNameIndex {
                 // More than one word is a phrase, not a joiner: `and Mata`
                 // has a name in it and must never be learned as punctuation.
                 if (key.any { it.isWhitespace() } || key.any { it.isDigit() }) continue
+                if (joinerSightings.size >= 512) joinerSightings.clear()
                 val seen = joinerSightings.merge(key, 1, Int::plus) ?: 1
                 if (seen < JOINER_WORD_SIGHTINGS) continue
             }
-            joiners.add(key)
-            joinerTexts.add(segment.text.trim())
+            if (joiners.size < 256) joiners.add(key)
+            if (joinerTexts.size < 256) joinerTexts.add(segment.text.trim())
         }
     }
 

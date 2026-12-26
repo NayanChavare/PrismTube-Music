@@ -201,6 +201,8 @@ object MorpheJavaScript {
             if (activeSolver != null) {
                 val solved = activeSolver.solve(bundle.code, bundle.hash, missingN, missingS)
                 if (solved != null) {
+                    if (nCache.size >= 512) nCache.clear()
+                    if (sCache.size >= 512) sCache.clear()
                     nCache.putAll(solved.nSolutions)
                     sCache.putAll(solved.sSolutions)
                 }

@@ -144,15 +144,18 @@ fun SongActionsMenu(
     resolvingLinks: Boolean = false,
     /** Queue rows already belong to the queue, so hide its insertion actions. */
     fromQueue: Boolean = false,
+    /** Optional accent override (e.g. the player's artwork accent when opened there). */
+    accentColor: Color? = null,
+    /** Dislike is shown on library/feed menus, hidden inside the player. */
+    showDislike: Boolean = true,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
     // A menu has no pages to swap, so Song Info opens as a dialog.
     if (showingSongInfo) SongInfoDialog(song) { showingSongInfo = false }
-    // Neutral rather than the sleeve's colours: the panel floats over the page
-    // or the player, and an accent pitched against the artwork's tint is not
-    // guaranteed to read against the panel.
-    val palette = neutralMenuPalette()
+    // Neutral by default so feed/library menus match the panel; the player
+    // passes its artwork accent so active glyphs harmonize with the sleeve.
+    val palette = neutralMenuPalette(accentColor)
     val liked = likeStatus == LikeStatus.LIKE
     val disliked = likeStatus == LikeStatus.DISLIKE
     // This is about the rating identity, not whether local bytes exist.
@@ -180,9 +183,8 @@ fun SongActionsMenu(
                         onClick = onToggleLike,
                     )
                 }
-                // No dislike for a device file: there is no recommendation
-                // feed on the device for one to steer.
-                if (signedIn && !isOffline) {
+                // No dislike for a device file or inside the player menu.
+                if (showDislike && signedIn && !isOffline) {
                     IosMenuQuickAction(
                         icon = if (disliked) BrokenHeart.Fill else BrokenHeart.Outline,
                         label = stringResource(R.string.dislike),
@@ -349,8 +351,13 @@ internal val LocalActionRowStyle = staticCompositionLocalOf { ActionRowStyle.She
  * row below takes it exactly as it takes a sleeve's.
  */
 @Composable
-private fun neutralMenuPalette(): ArtworkPalette {
-    val accent = MaterialTheme.colorScheme.primary
+private fun neutralMenuPalette(accentOverride: Color? = null): ArtworkPalette {
+    val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
+    val accent = if (!plain && accentOverride != null) {
+        accentOverride
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
     val colors = iosMenuColors()
     return remember(accent, colors) {
         ArtworkPalette(
@@ -842,10 +849,9 @@ internal fun ActionRow(
 @Composable
 private fun LoadingActionRow(icon: ImageVector, label: String, palette: ArtworkPalette) {
     IosMenuRow(label = label, icon = icon, onClick = null, enabled = false) {
-        CircularProgressIndicator(
+        ExpressiveLoadingIndicator(
             color = palette.onBackgroundVariant,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(16.dp),
+            size = 18.dp,
         )
     }
 }

@@ -57,7 +57,11 @@ object YtMusicRepository {
 
     private fun seedTrackLinks(songs: List<Song>) {
         if (songs.isEmpty()) return
-        if (trackLinksCache.size >= 256) trackLinksCache.clear()
+        if (trackLinksCache.size >= 1024) {
+            // Trim a quarter rather than wiping the whole cache at once.
+            val keys = trackLinksCache.keys().asSequence().take(256).toList()
+            for (k in keys) trackLinksCache.remove(k)
+        }
         for (song in songs) {
             if (song.videoId.isNotBlank() && (song.albumId != null || song.artistId != null)) {
                 trackLinksCache.putIfAbsent(song.videoId, song)
@@ -351,7 +355,12 @@ object YtMusicRepository {
         moodGenreShelfCache[key]?.let { return Result.success(it) }
         return call("mood-genre:$browseId") {
             InnertubeParser.parseHome(Innertube.browse(browseId, params))
-        }.also { result -> result.getOrNull()?.let { moodGenreShelfCache.putIfAbsent(key, it) } }
+        }.also { result ->
+            result.getOrNull()?.let {
+                if (moodGenreShelfCache.size >= 64) moodGenreShelfCache.clear()
+                moodGenreShelfCache.putIfAbsent(key, it)
+            }
+        }
     }
 
     /** A category card borrows the first real cover from the playlists it opens. */
@@ -478,6 +487,7 @@ object YtMusicRepository {
     suspend fun resolveAudio(song: Song): Song {
         if (!song.isVideo) return song
         audioVersionCache[song.videoId]?.let { return it }
+        if (audioVersionCache.size >= 256) audioVersionCache.clear()
         officialVersion(song, wantAudio = true)?.let { audio ->
             audioVersionCache[song.videoId] = audio
             return audio
@@ -536,6 +546,7 @@ object YtMusicRepository {
             return null
         }
         pair.timeMap?.let { map ->
+            if (versionTimeMaps.size >= 128) versionTimeMaps.clear()
             versionTimeMaps[song.videoId to pair.song.videoId] = map
             versionTimeMaps[pair.song.videoId to song.videoId] = map.inverted()
         }
@@ -865,16 +876,22 @@ object YtMusicRepository {
         // parsePlaylistShelf. Anything else (album, library, history,
         // podcast) has no such shelf, and falls back to the layout-agnostic walk.
         InnertubeParser.parsePlaylistShelf(response)?.let { shelf ->
+            seedTrackLinks(shelf.songs)
             return SongPage(shelf.songs, shelf.continuation, shelf.suggested, library, header = header)
         }
         val podcast = InnertubeParser.podcastShow(response) ?: show
         val continuation = InnertubeParser.continuationToken(response)
-        if (podcast != null && continuation != null) showByToken[continuation] = podcast
+        if (podcast != null && continuation != null) {
+            if (showByToken.size >= 128) showByToken.clear()
+            showByToken[continuation] = podcast
+        }
+        val songs = InnertubeParser.collectSongsDeep(response, podcast).distinctBy { it.videoId }
+        seedTrackLinks(songs)
         return SongPage(
             // One response can name the same track twice — an album page that
             // also carries a "you might also like" shelf, say. Collecting into a
             // map used to take care of that; paging by hand means saying so.
-            songs = InnertubeParser.collectSongsDeep(response, podcast).distinctBy { it.videoId },
+            songs = songs,
             continuation = continuation,
             library = library,
             header = header,

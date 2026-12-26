@@ -241,7 +241,14 @@ import com.music.bitchord.ui.components.ReorderPlaylistPage
 import com.music.bitchord.ui.components.LongPressOrigin
 import com.music.bitchord.ui.components.MenuAnchor
 import com.music.bitchord.ui.components.menuAnchor
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.music.bitchord.ui.components.IosMenuPopover
+import com.music.bitchord.ui.components.IosMenuRow
+import com.music.bitchord.ui.components.IosMenuSeparator
+import com.music.bitchord.ui.components.iosMenuColors
+import com.music.bitchord.ui.components.iosMenuPanel
+import com.music.bitchord.ui.components.ExpressiveMotion
 import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.HeldItem
@@ -308,6 +315,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.lerp as lerpRect
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.draw.drawBehind
@@ -895,6 +903,7 @@ private fun BitChordApp(
     val detailSongSorts by AppSettings.detailSongSorts.collectAsStateWithLifecycle()
     val songSort = topDetail?.browseId?.let { detailSongSorts[it] } ?: SongSort.DEFAULT
     var songSortMenuOpen by remember { mutableStateOf(false) }
+    var sortMenuAnchor by remember { mutableStateOf<Rect?>(null) }
     val detailRefreshing by viewModel.detailRefreshing.collectAsStateWithLifecycle()
     val playlistSyncing by viewModel.playlistSyncing.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
@@ -3872,8 +3881,13 @@ private fun BitChordApp(
                                 // with the app's other frosted overlays further
                                 // down — in the main hierarchy, where the haze
                                 // can see the content it blurs.
+                                var sortBtnBounds by remember { mutableStateOf<Rect?>(null) }
                                 IconButton(
-                                    onClick = { if (isLocalDetail) folderMenuOpen = true else songSortMenuOpen = true },
+                                    onClick = {
+                                        sortMenuAnchor = sortBtnBounds
+                                        if (isLocalDetail) folderMenuOpen = true else songSortMenuOpen = true
+                                    },
+                                    modifier = Modifier.onGloballyPositioned { sortBtnBounds = it.boundsInWindow() },
                                 ) {
                                     Icon(
                                         Icons.Rounded.Sort,
@@ -4120,7 +4134,9 @@ private fun BitChordApp(
         Isolated {
             val pageMenuUp =
                 (songActions != null && songMenuOrigin == null && !(menuFromPlayer && playerRaised)) ||
-                    (browseActions != null && browseMenuOrigin == null && !browseRenameInSheet)
+                    (browseActions != null && browseMenuOrigin == null && !browseRenameInSheet) ||
+                    songSortMenuOpen ||
+                    folderMenuOpen
             LaunchedEffect(pageMenuUp, reduceDynamicBlur) {
                 if (pageMenuUp && !reduceDynamicBlur && isGlassSupported()) {
                     pageBackdrop.capture()
@@ -4359,6 +4375,8 @@ private fun BitChordApp(
                 // drops it for a local file via `isOffline`, this catches
                 // the rest.
                 onShare = share.takeIf { song.videoId.isNotBlank() },
+                accentColor = if (fromPlayer) rememberArtworkPalette(song.thumbnailUrl).accent else null,
+                showDislike = false,
             )
         }
         // ---- Now Playing ----
@@ -4507,6 +4525,11 @@ private fun BitChordApp(
                         .graphicsLayer {
                             if (!reducePlayerMotion) {
                                 val open = playerDock.openFraction()
+                                val unclamped = playerDock.openFractionUnclamped()
+                                val over = (unclamped - 1f).coerceAtLeast(0f)
+                                val popScale = 1f + over * 0.38f
+                                scaleX = popScale
+                                scaleY = popScale
                                 if (open < 1f) {
                                     val miniOnScreen = if (useContainerMorph) playerDock.miniBarOnScreen() else null
                                     if (miniOnScreen != null) {
@@ -5355,82 +5378,84 @@ private fun BitChordApp(
             )
         }
 
-        if (songSortMenuOpen) {
-            BackHandler { songSortMenuOpen = false }
-            val currentDetail = detail
-            val editable = currentDetail?.browseId?.let(viewModel::editablePlaylist)
-            FrostedSortMenu(
-                hazeState = hazeState,
-                selected = songSort,
-                // Only a page whose files carry track tags — a local album —
-                // has anything to sort by track number.
-                offerTrackNumber = (currentDetail?.songs as? UiState.Success)?.data
-                    .orEmpty()
-                    .any { it.trackNumber != null },
-                onSelect = { option ->
-                    currentDetail?.browseId?.let { AppSettings.setDetailSongSort(it, option) }
-                    songSortMenuOpen = false
-                },
-                // Flipping the date direction deliberately leaves the menu up:
-                // closing it here would cut the arrow's rotation animation off
-                // before it played, and the open menu lets the direction flip
-                // read against the list reordering behind the frost.
-                onFlipDateDirection = {
-                    currentDetail?.browseId?.let { browseId ->
-                        val next = when (songSort) {
-                            SongSort.DATE_ADDED_DESC -> SongSort.DATE_ADDED_ASC
-                            SongSort.DATE_ADDED_ASC -> SongSort.DATE_ADDED_DESC
-                            else -> SongSort.DATE_ADDED_DESC
-                        }
-                        AppSettings.setDetailSongSort(browseId, next)
-                    }
-                },
-                onSaveOrderToYouTube = editable
-                    ?.takeIf { songSort != SongSort.DEFAULT }
-                    ?.let { ownedPlaylist ->
-                        {
-                            viewModel.pushPlaylistSortToYouTube(ownedPlaylist, songSort) { saved ->
-                                if (saved) songSortMenuOpen = false
-                            }
-                        }
-                    },
-                savingOrderToYouTube = playlistSyncing,
-                onRefresh = currentDetail
-                    ?.browseId
-                    ?.takeIf { DetailCache.isCacheableBrowseId(it) }
-                    ?.let { id ->
-                        {
-                            viewModel.refreshDetail(id)
-                            songSortMenuOpen = false
-                        }
-                    },
-                refreshing = currentDetail?.browseId in detailRefreshing,
+        val sortMenuGlassTint = rememberSeamlessGlassTint(
+            palette = if (detail != null &&
+                (detail.type == BrowseType.ALBUM ||
+                    detail.type == BrowseType.PLAYLIST ||
+                    detail.type == BrowseType.ARTIST) &&
+                !isLocalDetail
+            ) detailPalette else null,
+            reduceMotion = reducePlayerMotion,
+        )
+        CompositionLocalProvider(LocalGlassTintOverride provides sortMenuGlassTint) {
+            IosMenuPopover(
+                item = if (songSortMenuOpen) Unit else null,
+                anchor = sortMenuAnchor,
                 onDismiss = { songSortMenuOpen = false },
-            )
-        }
-
-        val menuFolder = detail?.browseId?.takeIf { it.isDeviceFolder() }
-        if (folderMenuOpen && menuFolder != null) {
-            BackHandler { folderMenuOpen = false }
-            val downloadsFolder = menuFolder == "local:downloads"
-            val viewType = folderViewTypeOf(menuFolder)
-            FrostedFolderMenu(
+                backdrop = pageBackdrop,
                 hazeState = hazeState,
-                sort = folderSortOf(menuFolder),
-                viewType = viewType,
-                onSort = { option ->
-                    if (downloadsFolder) AppSettings.setDownloadedMusicSort(option)
-                    else AppSettings.setLocalMusicSort(option)
-                    folderMenuOpen = false
-                },
-                onToggleViewType = {
-                    val next = if (viewType == LibraryViewType.GRID) LibraryViewType.LIST else LibraryViewType.GRID
-                    if (downloadsFolder) AppSettings.setDownloadedMusicViewType(next)
-                    else AppSettings.setLocalMusicViewType(next)
-                    folderMenuOpen = false
-                },
+            ) {
+                val currentDetail = detail
+                val editable = currentDetail?.browseId?.let(viewModel::editablePlaylist)
+                SortMenuContent(
+                    selected = songSort,
+                    // Only a page whose files carry track tags — a local album —
+                    // has anything to sort by track number.
+                    offerTrackNumber = (currentDetail?.songs as? UiState.Success)?.data
+                        .orEmpty()
+                        .any { it.trackNumber != null },
+                    onSelect = { option ->
+                        currentDetail?.browseId?.let { AppSettings.setDetailSongSort(it, option) }
+                        songSortMenuOpen = false
+                    },
+                    onFlipDateDirection = {
+                        currentDetail?.browseId?.let { browseId ->
+                            val next = when (songSort) {
+                                SongSort.DATE_ADDED_DESC -> SongSort.DATE_ADDED_ASC
+                                SongSort.DATE_ADDED_ASC -> SongSort.DATE_ADDED_DESC
+                                else -> SongSort.DATE_ADDED_DESC
+                            }
+                            AppSettings.setDetailSongSort(browseId, next)
+                        }
+                    },
+                    onSaveOrderToYouTube = editable
+                        ?.takeIf { songSort != SongSort.DEFAULT }
+                        ?.let { ownedPlaylist ->
+                            {
+                                viewModel.pushPlaylistSortToYouTube(ownedPlaylist, songSort) { saved ->
+                                    if (saved) songSortMenuOpen = false
+                                }
+                            }
+                        },
+                    savingOrderToYouTube = playlistSyncing,
+                )
+            }
+            val menuFolder = detail?.browseId?.takeIf { it.isDeviceFolder() }
+            IosMenuPopover(
+                item = if (folderMenuOpen && menuFolder != null) menuFolder else null,
+                anchor = sortMenuAnchor,
                 onDismiss = { folderMenuOpen = false },
-            )
+                backdrop = pageBackdrop,
+                hazeState = hazeState,
+            ) { folderId ->
+                val downloadsFolder = folderId == "local:downloads"
+                val viewType = folderViewTypeOf(folderId)
+                FolderMenuContent(
+                    sort = folderSortOf(folderId),
+                    viewType = viewType,
+                    onSort = { option ->
+                        if (downloadsFolder) AppSettings.setDownloadedMusicSort(option)
+                        else AppSettings.setLocalMusicSort(option)
+                        folderMenuOpen = false
+                    },
+                    onToggleViewType = {
+                        val next = if (viewType == LibraryViewType.GRID) LibraryViewType.LIST else LibraryViewType.GRID
+                        if (downloadsFolder) AppSettings.setDownloadedMusicViewType(next)
+                        else AppSettings.setLocalMusicViewType(next)
+                        folderMenuOpen = false
+                    },
+                )
+            }
         }
 
         if (showAccountSelector) {
@@ -5664,90 +5689,57 @@ private fun LibrarySort.localizedLabel(): String = when (this) {
  * is blurring.
  */
 @Composable
-private fun FrostedSortMenu(
-    hazeState: HazeState,
+private fun SortMenuContent(
     selected: SongSort,
     offerTrackNumber: Boolean,
     onSelect: (SongSort) -> Unit,
     onFlipDateDirection: () -> Unit,
     onSaveOrderToYouTube: (() -> Unit)? = null,
     savingOrderToYouTube: Boolean = false,
-    onRefresh: (() -> Unit)? = null,
-    refreshing: Boolean = false,
-    onDismiss: () -> Unit,
 ) {
-    FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss) {
-        // Date added is one row, Spotify-style: the arrow on it shows
-        // the direction — up for newest first, down for oldest — and
-        // tapping flips it, the rotation animating the flip. Up is
-        // also where a fresh activation lands, newest first being the
-        // point of the feature.
-        val dateActive = selected == SongSort.DATE_ADDED_ASC ||
-            selected == SongSort.DATE_ADDED_DESC
-        val arrowRotation by animateFloatAsState(
-            targetValue = if (selected == SongSort.DATE_ADDED_ASC) 180f else 0f,
-            animationSpec = tween(durationMillis = 200),
-            label = "dateAddedArrow",
-        )
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable(role = Role.Button) { onFlipDateDirection() }
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(R.string.sort_date_added_toggle),
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f),
-            )
-            if (dateActive) {
+    val dateActive = selected == SongSort.DATE_ADDED_ASC ||
+        selected == SongSort.DATE_ADDED_DESC
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (selected == SongSort.DATE_ADDED_ASC) 180f else 0f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "dateAddedArrow",
+    )
+    val menuColors = iosMenuColors()
+    IosMenuRow(
+        label = stringResource(R.string.sort_date_added_toggle),
+        icon = null,
+        onClick = onFlipDateDirection,
+        trailing = if (dateActive) {
+            {
                 Icon(
                     Icons.Rounded.ArrowUpward,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.rotate(arrowRotation),
+                    tint = menuColors.label,
+                    modifier = Modifier.size(18.dp).rotate(arrowRotation),
                 )
             }
-        }
-        SongSort.entries
-            .filter { it != SongSort.DATE_ADDED_ASC && it != SongSort.DATE_ADDED_DESC }
-            .filter { offerTrackNumber || it != SongSort.TRACK_NUMBER }
-            .forEach { option ->
-                FrostedMenuRow(
-                    label = option.localizedLabel(),
-                    checked = option == selected,
-                    onClick = { onSelect(option) },
-                )
-            }
-        if (onSaveOrderToYouTube != null || onRefresh != null) {
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 4.dp),
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            )
-        }
-        if (onSaveOrderToYouTube != null) {
+        } else null,
+    )
+    SongSort.entries
+        .filter { it != SongSort.DATE_ADDED_ASC && it != SongSort.DATE_ADDED_DESC }
+        .filter { offerTrackNumber || it != SongSort.TRACK_NUMBER }
+        .forEach { option ->
             FrostedMenuRow(
-                label = stringResource(
-                    if (savingOrderToYouTube) R.string.saving_order_to_ytm else R.string.save_order_to_ytm,
-                ),
-                checked = false,
-                onClick = { if (!savingOrderToYouTube) onSaveOrderToYouTube() },
-                icon = Icons.Rounded.CloudUpload,
+                label = option.localizedLabel(),
+                checked = option == selected,
+                onClick = { onSelect(option) },
             )
         }
-        if (onRefresh != null) {
-            FrostedMenuRow(
-                label = stringResource(
-                    if (refreshing) R.string.refreshing_playlist else R.string.refresh_playlist,
-                ),
-                checked = false,
-                onClick = { if (!refreshing) onRefresh() },
-                icon = Icons.Rounded.Refresh,
-            )
-        }
+    if (onSaveOrderToYouTube != null) {
+        IosMenuSeparator(menuColors)
+        FrostedMenuRow(
+            label = stringResource(
+                if (savingOrderToYouTube) R.string.saving_order_to_ytm else R.string.save_order_to_ytm,
+            ),
+            checked = false,
+            onClick = { if (!savingOrderToYouTube) onSaveOrderToYouTube() },
+            icon = Icons.Rounded.CloudUpload,
+        )
     }
 }
 
@@ -5756,80 +5748,30 @@ private fun FrostedSortMenu(
  * its sort orders — the Files app's arrangement, view first and order under it.
  */
 @Composable
-private fun FrostedFolderMenu(
-    hazeState: HazeState,
+private fun FolderMenuContent(
     sort: LocalMusicSort,
     viewType: LibraryViewType,
     onSort: (LocalMusicSort) -> Unit,
     onToggleViewType: () -> Unit,
-    onDismiss: () -> Unit,
 ) {
-    FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss) {
-        val grid = viewType == LibraryViewType.GRID
+    val grid = viewType == LibraryViewType.GRID
+    FrostedMenuRow(
+        label = stringResource(if (grid) R.string.switch_to_list_view else R.string.switch_to_grid_view),
+        checked = false,
+        onClick = onToggleViewType,
+        icon = if (grid) BitChordIcons.ListView else BitChordIcons.GridView,
+    )
+    IosMenuSeparator(iosMenuColors())
+    LocalMusicSort.entries.forEach { option ->
         FrostedMenuRow(
-            label = stringResource(if (grid) R.string.switch_to_list_view else R.string.switch_to_grid_view),
-            checked = false,
-            onClick = onToggleViewType,
-            icon = if (grid) BitChordIcons.ListView else BitChordIcons.GridView,
+            label = option.localizedLabel(),
+            checked = option == sort,
+            onClick = { onSort(option) },
         )
-        HorizontalDivider(
-            modifier = Modifier.padding(vertical = 4.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-        )
-        LocalMusicSort.entries.forEach { option ->
-            FrostedMenuRow(
-                label = option.localizedLabel(),
-                checked = option == sort,
-                onClick = { onSort(option) },
-            )
-        }
     }
 }
 
-/** The scrim and frosted panel both top-bar menus are drawn on. */
-@OptIn(ExperimentalHazeMaterialsApi::class)
-@Composable
-private fun FrostedMenuPanel(
-    hazeState: HazeState,
-    onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val shape = MaterialTheme.shapes.extraLarge
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = .48f))
-            .clickable(onClick = onDismiss),
-        contentAlignment = Alignment.TopEnd,
-    ) {
-        Surface(
-            color = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = shape,
-            modifier = Modifier
-                .padding(top = 56.dp, end = 20.dp)
-                .width(IntrinsicSize.Max)
-                .clip(shape)
-                .then(
-                    if (reduceDynamicBlur) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
-                    } else {
-                        Modifier.optimizedHazeEffect(
-                            state = hazeState,
-                            style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
-                        )
-                    },
-                )
-                .clickable(onClick = {}),
-        ) {
-            Column(Modifier.padding(vertical = 8.dp), content = content)
-        }
-    }
-}
-
-/** One option on a frosted menu: its label, and a tick or [icon] at the end. */
+/** One option on a sort/folder menu, matching the 3-dots [IosMenuRow] style. */
 @Composable
 private fun FrostedMenuRow(
     label: String,
@@ -5837,35 +5779,13 @@ private fun FrostedMenuRow(
     onClick: () -> Unit,
     icon: ImageVector? = null,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        if (checked) {
-            Icon(
-                Icons.Rounded.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        } else if (icon != null) {
-            Spacer(Modifier.width(16.dp))
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
+    val menuColors = iosMenuColors()
+    IosMenuRow(
+        label = label,
+        icon = if (checked) Icons.Rounded.Check else icon,
+        onClick = onClick,
+        iconTint = if (checked) menuColors.label else null,
+    )
 }
 
 @Composable
