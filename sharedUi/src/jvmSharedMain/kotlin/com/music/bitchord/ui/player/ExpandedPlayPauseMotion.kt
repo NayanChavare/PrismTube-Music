@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import com.music.bitchord.ui.components.ExpressiveMotion
 import com.music.bitchord.ui.rememberIsForeground
 import kotlin.math.abs
 
@@ -36,13 +37,13 @@ import kotlin.math.abs
  * Keep the older shared morph unchanged for mini-player/navigation-bar callers.
  */
 private object ExpandedPlayPauseSpec {
-    const val Damping = 0.68f
-    const val Stiffness = 170f
+    const val Damping = 0.58f
+    const val Stiffness = 220f
     const val Threshold = 0.0001f
     const val MinimumScale = 0.35f
     const val MaximumScale = 1.08f
     const val BlurFraction = 0.16f
-    const val PressScale = 0.90f
+    const val PressScale = 0.86f
     const val PressMs = 100
     const val CircleHoldMs = 85
     const val CircleRemaining = 0.20f
@@ -140,7 +141,7 @@ internal fun ExpandedPlayPauseGlyph(
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale = animateFloatAsState(
         targetValue = if (pressed && motion.animates()) ExpandedPlayPauseSpec.PressScale else 1f,
-        animationSpec = tween(ExpandedPlayPauseSpec.PressMs, easing = LinearOutSlowInEasing),
+        animationSpec = ExpressiveMotion.fastSpatial(),
         label = "expandedPlayPausePress",
     )
     Box(

@@ -134,10 +134,9 @@ fun ReorderPlaylistPage(
                 ),
             ) {
                 if (saving) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
+                    ExpressiveLoadingIndicator(
                         color = palette.onBackground,
-                        modifier = Modifier.size(16.dp),
+                        size = 18.dp,
                     )
                 } else {
                     Text(stringResource(R.string.save_order))
@@ -153,10 +152,11 @@ fun ReorderPlaylistPage(
                     .height(200.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(
-                    strokeWidth = 2.5.dp,
+                ExpressiveLoadingIndicator(
                     color = palette.onBackground,
-                    modifier = Modifier.size(26.dp),
+                    size = 38.dp,
+                    contained = true,
+                    containerColor = palette.elevated,
                 )
             }
 

@@ -20,10 +20,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -302,11 +309,66 @@ fun LocalPlaylistArtworkSheet(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            FilterChip(
-                selected = showTitle,
-                onClick = { showTitle = !showTitle },
-                label = { Text(stringResource(R.string.artwork_show_title)) },
+            val chipInteraction = remember { MutableInteractionSource() }
+            val chipPressed by chipInteraction.collectIsPressedAsState()
+            val chipCorner by animateDpAsState(
+                targetValue = when {
+                    chipPressed -> 8.dp
+                    showTitle -> 10.dp
+                    else -> 20.dp
+                },
+                animationSpec = ExpressiveMotion.fastSpatial(),
+                label = "artworkChipCorner",
             )
+            val chipScale by animateFloatAsState(
+                targetValue = if (chipPressed) 0.92f else 1f,
+                animationSpec = ExpressiveMotion.fastSpatial(),
+                label = "artworkChipScale",
+            )
+            val chipBg by animateColorAsState(
+                targetValue = if (showTitle) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    androidx.compose.ui.graphics.Color.Transparent
+                },
+                animationSpec = ExpressiveMotion.fastEffects(),
+                label = "artworkChipBg",
+            )
+            val chipFg by animateColorAsState(
+                targetValue = if (showTitle) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                animationSpec = ExpressiveMotion.fastEffects(),
+                label = "artworkChipFg",
+            )
+            val chipShape = RoundedCornerShape(chipCorner)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = chipScale
+                        scaleY = chipScale
+                    }
+                    .clip(chipShape)
+                    .background(chipBg)
+                    .then(
+                        if (showTitle) Modifier
+                        else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, chipShape),
+                    )
+                    .clickable(
+                        interactionSource = chipInteraction,
+                        indication = LocalIndication.current,
+                    ) { showTitle = !showTitle }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.artwork_show_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = chipFg,
+                )
+            }
         }
 
         Spacer(Modifier.height(8.dp))

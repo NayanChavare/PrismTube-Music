@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -144,7 +145,7 @@ internal fun tabLabelStyle(): TextStyle =
  * Stiffness 320 puts the whole movement at roughly a third of a second, quick
  * enough that the tap and the arrival feel like one event.
  */
-internal val GlassSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 320f)
+internal val GlassSpring = spring<Float>(dampingRatio = 0.58f, stiffness = 360f)
 
 /**
  * How far the indicator elongates along its travel, at full stride.
@@ -373,11 +374,17 @@ private fun BottomBarItem(
     selectedTint: Color? = null,
     unselectedTint: Color? = null,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
     // The same spring the indicator rides, so the glyph arriving and the glass
     // arriving are one movement rather than two that nearly agree.
     val scale by animateFloatAsState(
-        targetValue = if (selected) 1.08f else 1f,
-        animationSpec = glassSpec,
+        targetValue = when {
+            pressed -> 0.90f
+            selected -> 1.08f
+            else -> 1f
+        },
+        animationSpec = if (pressed) ExpressiveMotion.fastSpatial() else glassSpec,
         label = "tabScale",
     )
     val haptics = rememberHaptics()
@@ -387,7 +394,7 @@ private fun BottomBarItem(
         } else {
             unselectedTint ?: MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = tween(200),
+        animationSpec = ExpressiveMotion.fastEffects(),
         label = "tabTint",
     )
 
@@ -396,7 +403,7 @@ private fun BottomBarItem(
         modifier = modifier
             .clip(RoundedCornerShape(percent = 50))
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
             ) {
                 if (selected) {

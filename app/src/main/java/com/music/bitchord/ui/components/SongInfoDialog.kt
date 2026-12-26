@@ -196,10 +196,9 @@ private fun SongInfoRow(label: String, value: String?) {
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             if (value == null) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
+                ExpressiveLoadingIndicator(
+                    size = 16.dp,
                     color = onSurface.copy(alpha = 0.5f),
-                    strokeWidth = 1.75.dp,
                 )
             } else {
                 Text(

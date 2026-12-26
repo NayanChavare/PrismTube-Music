@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.ui.components.ExpressiveMotion
 import com.music.bitchord.ui.utils.containSheetGestures
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.roundToInt
@@ -117,7 +118,7 @@ fun PlayerDrawer(
     var height by remember { mutableIntStateOf(0) }
     val offset by animateFloatAsState(
         targetValue = drag,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = ExpressiveMotion.defaultSpatial(),
         label = "playerDrawerOffset",
     )
     // Fades with the drawer rather than staying at full strength under a sheet
@@ -193,8 +194,8 @@ fun PlayerDrawer(
     ) {
         AnimatedVisibility(
             visible = shown,
-            enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it },
-            exit = slideOutVertically(tween(180)) { it },
+            enter = slideInVertically(ExpressiveMotion.defaultSpatial()) { it },
+            exit = slideOutVertically(ExpressiveMotion.fastEffects()) { it },
         ) {
         Column(
             modifier = Modifier

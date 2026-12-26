@@ -49,6 +49,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.ui.components.ExpressiveMotion
 import com.music.bitchord.ui.rememberIsForeground
 import kotlinx.coroutines.delay
 
@@ -255,18 +256,12 @@ fun ExpressivePlayerSlider(
     var dragging by remember { mutableStateOf(false) }
     val handleWidth by animateDpAsState(
         targetValue = if (dragging) M3E_HANDLE_WIDTH_DRAG else M3E_HANDLE_WIDTH_IDLE,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
+        animationSpec = ExpressiveMotion.fastSpatial(),
         label = "m3eHandleWidth",
     )
     val handleHeight by animateDpAsState(
         targetValue = if (dragging) handleHeightDrag else handleHeightIdle,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
+        animationSpec = ExpressiveMotion.fastSpatial(),
         label = "m3eHandleHeight",
     )
     var shownLoading by remember { mutableStateOf(loading) }

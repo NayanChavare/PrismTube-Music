@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import com.music.bitchord.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -899,9 +900,8 @@ private fun RowDownloadButton(song: Song, palette: ArtworkPalette, onDownload: (
         contentAlignment = Alignment.Center,
     ) {
         when (state) {
-            is DownloadState.Queued -> CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
+            is DownloadState.Queued -> ExpressiveLoadingIndicator(
+                size = 20.dp,
                 color = palette.accent,
             )
             is DownloadState.Running -> if (state.fraction > 0f) {
@@ -912,9 +912,8 @@ private fun RowDownloadButton(song: Song, palette: ArtworkPalette, onDownload: (
                     color = palette.accent,
                 )
             } else {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
+                ExpressiveLoadingIndicator(
+                    size = 20.dp,
                     color = palette.accent,
                 )
             }

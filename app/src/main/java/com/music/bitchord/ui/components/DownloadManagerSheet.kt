@@ -264,17 +264,16 @@ fun DownloadManagerPage(
                 // that answers "how much longer", which is what someone opening
                 // this page mid-album wants.
                 if (session.busy) {
-                    LinearProgressIndicator(
+                    ExpressiveWavyLinearProgress(
                         progress = { session.fraction },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .height(3.dp),
+                            .padding(horizontal = 20.dp),
                         color = MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                        strokeCap = StrokeCap.Round,
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
+                        strokeWidth = 3.dp,
+                        amplitude = 2.dp,
+                        wavelength = 32.dp,
                     )
                     Spacer(Modifier.height(8.dp))
                 }
@@ -371,18 +370,14 @@ private fun DownloadManagerRow(
             when (progress) {
                 is DownloadProgress.Queued -> RowStatus(stringResource(R.string.queued))
                 is DownloadProgress.Running -> {
-                    LinearProgressIndicator(
-                        // Indeterminate until the first response names a
-                        // length — a bar frozen at nothing reads as broken.
-                        progress = { progress.fraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp),
+                    ExpressiveWavyLinearProgress(
+                        progress = if (progress.fraction > 0f) ({ progress.fraction }) else null,
+                        modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                        strokeCap = StrokeCap.Round,
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
+                        strokeWidth = 3.dp,
+                        amplitude = 2.dp,
+                        wavelength = 28.dp,
                     )
                     Spacer(Modifier.height(3.dp))
                     RowStatus(

@@ -6,14 +6,22 @@ import com.music.bitchord.R
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import com.music.bitchord.ui.components.ExpressiveMotion
 import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.continuous
 import com.music.bitchord.ui.components.FadingText
@@ -77,8 +85,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -102,6 +112,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -1212,14 +1223,14 @@ private fun ReleaseHeader(
                     .widthIn(max = RELEASE_ACTIONS_MAX_WIDTH)
                     .fillMaxWidth()
                     .padding(horizontal = HEADER_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(RELEASE_ACTION_GAP),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (page.browseId.startsWith("local:")) {
                     // Already on this device — a folder, a download, a local
                     // playlist — so there is no library to add it to, and a
-                    // greyed-out plus would only promise one. Apple Music's
-                    // own pair for that case: Play and Shuffle, side by side.
+                    // greyed-out plus would only promise one. Connected M3E
+                    // button group: Play, Shuffle, and optional Download all.
                     ActionPill(
                         icon = BitChordIcons.Play,
                         label = stringResource(R.string.play),
@@ -1227,6 +1238,8 @@ private fun ReleaseHeader(
                         filled = true,
                         size = RELEASE_SIDE_BUTTON,
                         contentColor = palette.onBackground,
+                        startCorner = RELEASE_SIDE_BUTTON / 2,
+                        endCorner = 8.dp,
                         modifier = Modifier.weight(1f),
                     )
                     ActionPill(
@@ -1236,6 +1249,8 @@ private fun ReleaseHeader(
                         filled = false,
                         size = RELEASE_SIDE_BUTTON,
                         contentColor = palette.onBackground,
+                        startCorner = 8.dp,
+                        endCorner = if (onDownloadAll != null) 8.dp else RELEASE_SIDE_BUTTON / 2,
                         modifier = Modifier.weight(1f),
                     )
                     // The song cache's copies, saved to Downloads in one go —
@@ -1246,6 +1261,9 @@ private fun ReleaseHeader(
                             contentDescription = stringResource(R.string.download_all),
                             onClick = it,
                             size = RELEASE_SIDE_BUTTON,
+                            width = 60.dp,
+                            startCorner = 8.dp,
+                            endCorner = RELEASE_SIDE_BUTTON / 2,
                             contentColor = palette.onBackground,
                         )
                     }
@@ -1257,6 +1275,9 @@ private fun ReleaseHeader(
                     onClick = onShuffle,
                     haptic = Haptic.Resume,
                     size = RELEASE_SIDE_BUTTON,
+                    width = 60.dp,
+                    startCorner = RELEASE_SIDE_BUTTON / 2,
+                    endCorner = 8.dp,
                     contentColor = palette.onBackground,
                 )
                 ActionPill(
@@ -1265,6 +1286,8 @@ private fun ReleaseHeader(
                     onClick = onPlay,
                     filled = true,
                     size = RELEASE_SIDE_BUTTON,
+                    startCorner = 8.dp,
+                    endCorner = 8.dp,
                     contentColor = palette.onBackground,
                     modifier = Modifier.weight(1f),
                 )
@@ -1293,6 +1316,9 @@ private fun ReleaseHeader(
                         },
                         onClick = onDownloadRelease,
                         size = RELEASE_SIDE_BUTTON,
+                        width = 60.dp,
+                        startCorner = 8.dp,
+                        endCorner = RELEASE_SIDE_BUTTON / 2,
                         contentColor = palette.onBackground,
                     )
                 } else if (library != null) {
@@ -1302,6 +1328,9 @@ private fun ReleaseHeader(
                         onClick = { onToggleLibrary?.invoke() },
                         haptic = Haptic.ToggleOn,
                         size = RELEASE_SIDE_BUTTON,
+                        width = 60.dp,
+                        startCorner = 8.dp,
+                        endCorner = RELEASE_SIDE_BUTTON / 2,
                         contentColor = palette.onBackground,
                     )
                 } else {
@@ -1312,6 +1341,9 @@ private fun ReleaseHeader(
                         contentDescription = stringResource(R.string.add_to_library),
                         onClick = {},
                         size = RELEASE_SIDE_BUTTON,
+                        width = 60.dp,
+                        startCorner = 8.dp,
+                        endCorner = RELEASE_SIDE_BUTTON / 2,
                         contentColor = palette.onBackground,
                         enabled = false,
                     )
@@ -1749,56 +1781,100 @@ private fun ActionRow(
     /** The artist header's subscribe state, or null where it isn't offered. */
     subscription: SubscriptionState? = null,
     onToggleSubscription: (() -> Unit)? = null,
-    /** Apple's fill for the Play circle; null leaves it white. */
+    /** Apple's fill for the Play button; null leaves it white. */
     playColor: Color? = null,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    Row(
+    // Connected M3E button group matching album and playlist headers:
+    // Shuffle | Play | Star with 4dp gap, outer pill corners, and 8dp inner edges.
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = HEADER_GUTTER),
-        horizontalArrangement = Arrangement.spacedBy(ARTIST_ACTION_GAP, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.Center,
     ) {
-        CircleIconButton(
-            icon = BitChordIcons.Shuffle,
-            contentDescription = stringResource(R.string.shuffle),
-            onClick = onShuffle,
-            haptic = Haptic.Resume,
-            size = ARTIST_SIDE_BUTTON,
-            contentColor = contentColor,
-        )
-
-        PlayCircle(
-            onClick = onPlay,
-            size = ARTIST_PLAY_BUTTON,
-            iconScale = ARTIST_PLAY_ICON_SCALE,
-            containerColor = playColor ?: Color.White,
-        )
-
-        if (subscription != null) {
+        Row(
+            modifier = Modifier
+                .widthIn(max = RELEASE_ACTIONS_MAX_WIDTH)
+                .fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             CircleIconButton(
-                icon = if (subscription.subscribed) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                contentDescription = stringResource(
-                    if (subscription.subscribed) R.string.unsubscribe else R.string.subscribe,
-                ),
-                onClick = { onToggleSubscription?.invoke() },
-                haptic = if (subscription.subscribed) Haptic.ToggleOff else Haptic.ToggleOn,
-                size = ARTIST_SIDE_BUTTON,
+                icon = BitChordIcons.Shuffle,
+                contentDescription = stringResource(R.string.shuffle),
+                onClick = onShuffle,
+                haptic = Haptic.Resume,
+                size = RELEASE_SIDE_BUTTON,
+                width = 60.dp,
+                startCorner = RELEASE_SIDE_BUTTON / 2,
+                endCorner = 8.dp,
                 contentColor = contentColor,
             )
-        } else {
-            CircleIconButton(
-                icon = Icons.Rounded.StarBorder,
-                contentDescription = stringResource(R.string.subscribe),
-                onClick = {},
-                size = ARTIST_SIDE_BUTTON,
+
+            ActionPill(
+                icon = BitChordIcons.Play,
+                label = stringResource(R.string.play),
+                onClick = onPlay,
+                filled = true,
+                size = RELEASE_SIDE_BUTTON,
+                startCorner = 8.dp,
+                endCorner = 8.dp,
+                containerColor = playColor ?: Color.White,
                 contentColor = contentColor,
-                enabled = false,
+                modifier = Modifier.weight(1f),
             )
+
+            if (subscription != null) {
+                CircleIconButton(
+                    icon = if (subscription.subscribed) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    contentDescription = stringResource(
+                        if (subscription.subscribed) R.string.unsubscribe else R.string.subscribe,
+                    ),
+                    onClick = { onToggleSubscription?.invoke() },
+                    haptic = if (subscription.subscribed) Haptic.ToggleOff else Haptic.ToggleOn,
+                    size = RELEASE_SIDE_BUTTON,
+                    width = 60.dp,
+                    startCorner = 8.dp,
+                    endCorner = RELEASE_SIDE_BUTTON / 2,
+                    contentColor = contentColor,
+                )
+            } else {
+                CircleIconButton(
+                    icon = Icons.Rounded.StarBorder,
+                    contentDescription = stringResource(R.string.subscribe),
+                    onClick = {},
+                    size = RELEASE_SIDE_BUTTON,
+                    width = 60.dp,
+                    startCorner = 8.dp,
+                    endCorner = RELEASE_SIDE_BUTTON / 2,
+                    contentColor = contentColor,
+                    enabled = false,
+                )
+            }
         }
     }
     Spacer(Modifier.height(bottomSpace))
+}
+
+/**
+ * Tap-impulse spring so even a quick 40–60ms tap visibly squishes, morphs
+ * corners, and bounces back past rest with true M3E expressiveness.
+ */
+@Composable
+private fun rememberTapSpring(): Pair<Animatable<Float, *>, () -> Unit> {
+    val scope = rememberCoroutineScope()
+    val anim = remember { Animatable(0f) }
+    val fire: () -> Unit = {
+        scope.launch {
+            anim.snapTo(1f)
+            anim.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.42f, stiffness = 320f),
+            )
+        }
+    }
+    return anim to fire
 }
 
 /**
@@ -1816,26 +1892,63 @@ private fun ActionPill(
     modifier: Modifier = Modifier,
     size: Dp = 50.dp,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    containerColor: Color = Color.White,
+    startCorner: Dp = size / 2,
+    endCorner: Dp = size / 2,
 ) {
     // Resume rather than a flat tap: both start a queue, and the rising pair
     // says so.
     val haptics = rememberHaptics()
-    val content = if (filled) Color.Black else contentColor
+    val content = if (filled) {
+        if (containerColor.luminance() < 0.5f) Color.White else Color.Black
+    } else {
+        contentColor
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val (impulse, fireImpulse) = rememberTapSpring()
+    val pressAmt = if (pressed) 1f else 0f
+    val active = maxOf(pressAmt, impulse.value.coerceIn(0f, 1f))
+    val activeStart by animateDpAsState(
+        targetValue = startCorner + (minOf(startCorner, 10.dp) - startCorner) * active,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "actionPillStartCorner",
+    )
+    val activeEnd by animateDpAsState(
+        targetValue = endCorner + (minOf(endCorner, 10.dp) - endCorner) * active,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "actionPillEndCorner",
+    )
+    val pressScale = 1f - 0.08f * maxOf(pressAmt, impulse.value)
+    val pillShape = RoundedCornerShape(
+        topStart = activeStart.coerceAtLeast(0.dp),
+        bottomStart = activeStart.coerceAtLeast(0.dp),
+        topEnd = activeEnd.coerceAtLeast(0.dp),
+        bottomEnd = activeEnd.coerceAtLeast(0.dp),
+    )
     Row(
         modifier = modifier
             .height(size)
-            .clip(CircleShape)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(pillShape)
             .then(
                 if (filled) {
-                    Modifier.background(Color.White)
+                    Modifier.background(containerColor)
                 } else {
                     Modifier
-                        .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), CircleShape)
-                        .liquidGlassRim(CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
+                        .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), pillShape)
+                        .liquidGlassRim(pillShape)
+                        .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), pillShape)
                 },
             )
-            .clickable {
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+            ) {
+                fireImpulse()
                 haptics.play(Haptic.Resume)
                 onClick()
             }
@@ -1872,11 +1985,31 @@ private fun PlayCircle(
 ) {
     val haptics = rememberHaptics()
     val description = stringResource(R.string.play)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (pressed) 20.dp else size / 2,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "playCircleCorner",
+    )
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "playCircleScale",
+    )
+    val playShape = RoundedCornerShape(corner)
     Box(
         modifier = Modifier
             .size(size)
-            .clip(CircleShape)
-            .clickable {
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(playShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+            ) {
                 haptics.play(Haptic.Resume)
                 onClick()
             }
@@ -1884,7 +2017,7 @@ private fun PlayCircle(
             // not whatever the page has behind.
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
-                drawCircle(containerColor)
+                drawRect(containerColor)
                 val box = this.size.minDimension * iconScale
                 val unit = box / 24f
                 val origin = Offset((this.size.width - box) / 2f, (this.size.height - box) / 2f)
@@ -1923,6 +2056,9 @@ private fun CircleIconButton(
     onClick: () -> Unit,
     haptic: Haptic = Haptic.Tap,
     size: Dp = 50.dp,
+    width: Dp = size,
+    startCorner: Dp = size / 2,
+    endCorner: Dp = size / 2,
     /**
      * False greys the button out and stops it taking taps, for an action the
      * page offers but this user can't take — a guest's Add or Subscribe.
@@ -1932,17 +2068,48 @@ private fun CircleIconButton(
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val haptics = rememberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val (impulse, fireImpulse) = rememberTapSpring()
+    val pressAmt = if (pressed && enabled) 1f else 0f
+    val active = maxOf(pressAmt, impulse.value.coerceIn(0f, 1f))
+    val activeStart by animateDpAsState(
+        targetValue = startCorner + (minOf(startCorner, 10.dp) - startCorner) * active,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "circleIconStartCorner",
+    )
+    val activeEnd by animateDpAsState(
+        targetValue = endCorner + (minOf(endCorner, 10.dp) - endCorner) * active,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "circleIconEndCorner",
+    )
+    val pressScale = if (enabled) 1f - 0.14f * maxOf(pressAmt, impulse.value) else 1f
+    val buttonShape = RoundedCornerShape(
+        topStart = activeStart.coerceAtLeast(0.dp),
+        bottomStart = activeStart.coerceAtLeast(0.dp),
+        topEnd = activeEnd.coerceAtLeast(0.dp),
+        bottomEnd = activeEnd.coerceAtLeast(0.dp),
+    )
     Box(
         modifier = Modifier
-            .size(size)
+            .size(width = width, height = size)
             .alpha(if (enabled) 1f else DISABLED_ACTION_ALPHA)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), CircleShape)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(buttonShape)
+            .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), buttonShape)
             // The glass rim the floating bars wear, with Liquid Glass on. Rim
             // only: over the page's flat tint a blurred fill would look the same.
-            .liquidGlassRim(CircleShape)
-            .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
-            .clickable(enabled = enabled) {
+            .liquidGlassRim(buttonShape)
+            .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), buttonShape)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+            ) {
+                fireImpulse()
                 haptics.play(haptic)
                 onClick()
             },

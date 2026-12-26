@@ -164,10 +164,9 @@ private fun CastDeviceRow(
             }
         }
         when {
-            connecting -> CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                color = Color.White.copy(alpha = 0.8f),
-                strokeWidth = 1.75.dp,
+            connecting -> ExpressiveLoadingIndicator(
+                size = 18.dp,
+                color = Color.White.copy(alpha = 0.85f),
             )
             connected -> Icon(
                 imageVector = Icons.Rounded.Check,
@@ -188,10 +187,11 @@ private fun SearchingRow() {
             .padding(horizontal = 24.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(20.dp),
-            color = Color.White.copy(alpha = 0.7f),
-            strokeWidth = 2.dp,
+        ExpressiveLoadingIndicator(
+            size = 36.dp,
+            color = Color.White.copy(alpha = 0.85f),
+            contained = true,
+            containerColor = Color.White.copy(alpha = 0.10f),
         )
         Spacer(Modifier.height(12.dp))
         Text(

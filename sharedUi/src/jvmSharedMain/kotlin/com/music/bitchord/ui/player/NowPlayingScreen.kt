@@ -10,6 +10,7 @@ import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.sharedui.resources.*
+import com.music.bitchord.ui.components.ExpressiveMotion
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.animation.Crossfade
@@ -675,18 +676,12 @@ private const val PLAYER_DECK_ANIMATION_MS = 420
 private const val PLAYER_DECK_FADE_IN_MS = 700
 
 private fun playerDeckSlideIn() = slideInVertically(
-    animationSpec = tween(
-        PLAYER_DECK_ANIMATION_MS,
-        easing = FastOutSlowInEasing,
-    ),
+    animationSpec = ExpressiveMotion.defaultSpatial(),
     initialOffsetY = { it },
 )
 
 private fun playerDeckSlideOut() = slideOutVertically(
-    animationSpec = tween(
-        PLAYER_DECK_ANIMATION_MS,
-        easing = FastOutSlowInEasing,
-    ),
+    animationSpec = ExpressiveMotion.fastEffects(),
     targetOffsetY = { it },
 )
 
@@ -1345,10 +1340,7 @@ fun NowPlayingScreen(
         animate(
             initialValue = from,
             targetValue = target,
-            animationSpec = tween(
-                durationMillis = (QUEUE_TRAVEL_MS * abs(target - from)).roundToInt(),
-                easing = FastOutSlowInEasing,
-            ),
+            animationSpec = ExpressiveMotion.defaultSpatial(),
         ) { value, _ -> queueSlide.floatValue = value }
     }
 
@@ -1411,7 +1403,7 @@ fun NowPlayingScreen(
     // ease for the queue and the lyrics both.
     val animatedCollapse = animateFloatAsState(
         targetValue = if (lyricsOpen || queueOpen) 1f else 0f,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        animationSpec = ExpressiveMotion.defaultSpatial(),
         label = "sleeveCollapse",
     )
     // A queue tap/drag already owns a 420ms progress value. Reusing it avoids

@@ -119,6 +119,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import com.music.bitchord.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -1575,10 +1576,10 @@ internal fun TranslationToggleButton(
                 ),
         )
         if (state is LyricsTranslationUiState.Loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
+            ExpressiveLoadingIndicator(
+                modifier = Modifier,
+                size = 18.dp,
                 color = tint,
-                strokeWidth = 1.7.dp,
             )
         } else {
             Icon(
@@ -1647,10 +1648,10 @@ internal fun RomanizationToggleButton(
                 ),
         )
         if (state is LyricsTranslationUiState.Loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
+            ExpressiveLoadingIndicator(
+                modifier = Modifier,
+                size = 18.dp,
                 color = tint,
-                strokeWidth = 1.7.dp,
             )
         } else {
             Icon(

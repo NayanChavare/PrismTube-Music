@@ -8,10 +8,13 @@ import com.music.bitchord.ui.components.backdrop.Backdrop
 import com.music.bitchord.ui.components.backdrop.drawBackdrop
 import com.music.bitchord.ui.components.backdrop.effects.blur
 import com.music.bitchord.ui.components.backdrop.effects.colorControls
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -172,11 +175,11 @@ fun iosMenuColors(): IosMenuColors {
     }
 }
 
-/** The panel's silhouette: a large, continuously curved corner. */
-val IosMenuShape: Shape = RoundedCornerShape(30.dp).continuous()
+/** The panel's silhouette: M3E rounded vertical menu corners. */
+val IosMenuShape: Shape = RoundedCornerShape(24.dp).continuous()
 
 /** [IosMenuShape]'s plain rounded-rect twin, for a shadow drawn while it scales. */
-private val IosMenuShadowShape: Shape = RoundedCornerShape(30.dp)
+private val IosMenuShadowShape: Shape = RoundedCornerShape(24.dp)
 
 /** Wide enough for "Remove from listening history" on one line or two. */
 val IosMenuWidth = 256.dp
@@ -268,21 +271,21 @@ private const val MENU_BACKDROP_SCALE = 0.25f
 /** The longest a menu waits for its frost's still before growing without it. */
 private const val STILL_WAIT_MS = 60L
 
-/** The break between groups: a hairline inset from the panel's edges, with air either side. */
+/** The break between menu groups: M3E compact gap + subtle hairline. */
 @Composable
 fun IosMenuSeparator(colors: IosMenuColors = iosMenuColors()) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(17.dp)
-            .padding(horizontal = 18.dp),
+            .height(10.dp)
+            .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(1.dp)
-                .background(colors.separator),
+                .height(0.5.dp)
+                .background(colors.separator.copy(alpha = colors.separator.alpha * 0.7f)),
         )
     }
 }
@@ -312,13 +315,32 @@ fun RowScope.IosMenuQuickAction(
     val colors = iosMenuColors()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.90f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "quickActionScale",
+    )
+    val corner by animateDpAsState(
+        targetValue = if (pressed && enabled) 12.dp else 16.dp,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "quickActionCorner",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (pressed) colors.pressed else Color.Transparent,
+        animationSpec = ExpressiveMotion.fastEffects(),
+        label = "quickActionBg",
+    )
     val color = if (enabled) colors.label else colors.secondaryLabel
     Column(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(corner))
+            .background(bg)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -368,14 +390,28 @@ fun IosMenuRow(
     val colors = iosMenuColors()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled && onClick != null) 0.96f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "menuRowScale",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (pressed) colors.pressed else Color.Transparent,
+        animationSpec = ExpressiveMotion.fastEffects(),
+        label = "menuRowBg",
+    )
     val alpha = if (enabled) 1f else 0.4f
     val foreground = labelColor ?: colors.label
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -510,11 +546,18 @@ fun <T : Any> IosMenuPopover(
                 if (reduceMotion) {
                     tween(durationMillis = 110, easing = LinearEasing)
                 } else {
-                    spring(dampingRatio = 0.86f, stiffness = 460f)
+                    ExpressiveMotion.defaultSpatial()
                 },
             )
         } else {
-            progress.animateTo(0f, tween(durationMillis = if (reduceMotion) 90 else 150, easing = FastOutSlowInEasing))
+            progress.animateTo(
+                0f,
+                if (reduceMotion) {
+                    tween(durationMillis = 90, easing = FastOutSlowInEasing)
+                } else {
+                    ExpressiveMotion.fastEffects()
+                },
+            )
             last = null
         }
     }

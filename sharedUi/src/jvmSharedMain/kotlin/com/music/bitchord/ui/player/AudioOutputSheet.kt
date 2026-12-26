@@ -1,8 +1,10 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +48,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.music.bitchord.ui.components.ExpressiveMotion
+import com.music.bitchord.ui.components.expressiveSegmentShape
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,21 +106,33 @@ internal fun AudioOutputSheet(
         // chevron. There are two outputs on a phone most of the time; one
         // of them is the answer and the other is the only alternative, so a
         // disclosure control costs a tap to reveal a single row.
+        val totalRows = outputs.size + if (cast.supported) 1 else 0
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            outputs.forEach { device ->
+            outputs.forEachIndexed { index, device ->
                 OutputRow(
                     device = device,
                     accountName = accountName,
+                    shape = expressiveSegmentShape(index, totalRows, selected = device.isActive),
                     onSelect = { PlayerPlatform.host.selectAudioOutput(device.id) },
                 )
             }
             // One more place to send the music, listed with the others. The
             // receivers behind it are chosen in a popup of their own — there
             // can be any number of them, and they come and go while it is open.
-            if (cast.supported) CastRow(cast = cast, onClick = onOpenCast)
+            if (cast.supported) {
+                CastRow(
+                    cast = cast,
+                    shape = expressiveSegmentShape(
+                        index = outputs.size,
+                        count = totalRows,
+                        selected = cast.connectedName != null,
+                    ),
+                    onClick = onOpenCast,
+                )
+            }
         }
 
         Spacer(Modifier.height(10.dp))
@@ -128,7 +146,7 @@ internal fun AudioOutputSheet(
  * point it *is* the output, and the rows above it are the way back.
  */
 @Composable
-private fun CastRow(cast: CastUi, onClick: () -> Unit) {
+private fun CastRow(cast: CastUi, shape: Shape = ROW_SHAPE, onClick: () -> Unit) {
     val haptics = rememberHaptics()
     val palette = LocalPlayerOverlayPalette.current
     val casting = cast.connectedName != null
@@ -147,13 +165,24 @@ private fun CastRow(cast: CastUi, onClick: () -> Unit) {
     val titleColor = (palette?.onBackground ?: Color.White).copy(alpha = if (casting) 1f else 0.88f)
     val subtitleColor = palette?.onBackgroundVariant?.copy(alpha = 0.78f) ?: Color.White.copy(alpha = 0.55f)
     val chevronTint = palette?.onBackgroundVariant?.copy(alpha = 0.50f) ?: Color.White.copy(alpha = 0.35f)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "castRowScale",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(ROW_SHAPE)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
             .background(rowBg)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
             ) {
                 haptics.play(Haptic.Select)
@@ -219,6 +248,7 @@ private fun CastRow(cast: CastUi, onClick: () -> Unit) {
 private fun OutputRow(
     device: AudioOutputDevice,
     accountName: String?,
+    shape: Shape = ROW_SHAPE,
     onSelect: () -> Unit,
 ) {
     val haptics = rememberHaptics()
@@ -238,13 +268,24 @@ private fun OutputRow(
     }
     val titleColor = (palette?.onBackground ?: Color.White).copy(alpha = if (active) 1f else 0.88f)
     val subtitleColor = palette?.onBackgroundVariant?.copy(alpha = 0.78f) ?: Color.White.copy(alpha = 0.55f)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !active) 0.96f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "outputRowScale",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(ROW_SHAPE)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
             .background(rowBg)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 enabled = !active,
             ) {

@@ -114,7 +114,7 @@ fun PillSegmentedControl(
         val starts = widths.runningFold(inset) { start, width -> start + width }
         val contentWidth = if (scrolls) needed + inset * 2f else viewport
 
-        val motion: AnimationSpec<Float> = if (reduceAnimation) snap() else spring(PILL_DAMPING, Spring.StiffnessMediumLow)
+        val motion: AnimationSpec<Float> = if (reduceAnimation) snap() else ExpressiveMotion.fastSpatial()
         val pillStart by animateFloatAsState(selected?.let(starts::get) ?: 0f, motion, label = "segmentStart")
         val pillWidth by animateFloatAsState(selected?.let(widths::get) ?: 0f, motion, label = "segmentWidth")
 
@@ -180,7 +180,7 @@ fun PillSegmentedControl(
                     }
                     val labelColor by animateColorAsState(
                         targetValue = targetLabelColor,
-                        animationSpec = if (reduceAnimation) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+                        animationSpec = if (reduceAnimation) snap() else ExpressiveMotion.fastEffects(),
                         label = "segmentLabelColor",
                     )
                     Box(

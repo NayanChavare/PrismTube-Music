@@ -70,6 +70,9 @@ import com.music.bitchord.ui.player.AndroidMusicVideo
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
@@ -495,20 +498,32 @@ fun MiniPlayer(
             }
             if (isLoading) {
                 Box(Modifier.size(GLYPH_SLOT), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
+                    ExpressiveLoadingIndicator(
                         color = MaterialTheme.colorScheme.onBackground,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(SPINNER_SIZE),
+                        size = SPINNER_SIZE + 4.dp,
                     )
                 }
             } else {
+                val playInteraction = remember { MutableInteractionSource() }
+                val playPressed by playInteraction.collectIsPressedAsState()
+                val playScale by animateFloatAsState(
+                    targetValue = if (playPressed) 0.84f else 1f,
+                    animationSpec = ExpressiveMotion.fastSpatial(),
+                    label = "miniPlayScale",
+                )
                 IconButton(
                     onClick = {
                         haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
                         playPauseMotion.onTap()
                         onPlayPause()
                     },
-                    modifier = Modifier.size(GLYPH_SLOT),
+                    interactionSource = playInteraction,
+                    modifier = Modifier
+                        .size(GLYPH_SLOT)
+                        .graphicsLayer {
+                            scaleX = playScale
+                            scaleY = playScale
+                        },
                 ) {
                     PlayerPlayPauseGlyph(
                         motion = playPauseMotion,
@@ -525,6 +540,13 @@ fun MiniPlayer(
             Spacer(Modifier.width(TRANSPORT_GAP))
             // Faded and inert rather than removed while the host holds the
             // controls, so the bar keeps its shape — see [controlsLocked].
+            val nextInteraction = remember { MutableInteractionSource() }
+            val nextPressed by nextInteraction.collectIsPressedAsState()
+            val nextScale by animateFloatAsState(
+                targetValue = if (nextPressed && !controlsLocked) 0.84f else 1f,
+                animationSpec = ExpressiveMotion.fastSpatial(),
+                label = "miniNextScale",
+            )
             IconButton(
                 onClick = {
                     haptics.play(Haptic.SkipNext)
@@ -532,7 +554,13 @@ fun MiniPlayer(
                     onNext()
                 },
                 enabled = !controlsLocked,
-                modifier = Modifier.size(GLYPH_SLOT),
+                interactionSource = nextInteraction,
+                modifier = Modifier
+                    .size(GLYPH_SLOT)
+                    .graphicsLayer {
+                        scaleX = nextScale
+                        scaleY = nextScale
+                    },
             ) {
                 MiniPlayerNextGlyph(
                     motion = nextMotion,

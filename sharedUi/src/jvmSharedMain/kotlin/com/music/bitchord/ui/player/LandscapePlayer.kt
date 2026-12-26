@@ -2,6 +2,7 @@ package com.music.bitchord.ui.player
 
 import dev.chrisbanes.haze.HazeState
 import com.music.bitchord.sharedui.resources.*
+import com.music.bitchord.ui.components.ExpressiveMotion
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedContent
@@ -205,10 +206,10 @@ internal fun LandscapePlayerLayout(
                     transitionSpec = {
                         val forward = targetState.ordinal > initialState.ordinal
                         slideInHorizontally(
-                            tween(LANDSCAPE_PANE_SLIDE_MS, easing = FastOutSlowInEasing),
+                            animationSpec = ExpressiveMotion.defaultSpatial(),
                         ) { fullWidth -> if (forward) fullWidth else -fullWidth } togetherWith
                             slideOutHorizontally(
-                                tween(LANDSCAPE_PANE_SLIDE_MS, easing = FastOutSlowInEasing),
+                                animationSpec = ExpressiveMotion.fastEffects(),
                             ) { fullWidth -> if (forward) -fullWidth else fullWidth }
                     },
                     contentAlignment = Alignment.Center,

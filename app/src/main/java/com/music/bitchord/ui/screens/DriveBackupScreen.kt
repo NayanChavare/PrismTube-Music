@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import com.music.bitchord.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,6 +49,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.backup.BackupFrequency
 import com.music.bitchord.data.backup.DriveAuth
 import com.music.bitchord.data.backup.DriveBackup
+import com.music.bitchord.ui.components.ExpressiveWavyLinearProgress
 import com.music.bitchord.data.backup.RemoteDevice
 import com.music.bitchord.data.backup.ReplaySync
 import com.music.bitchord.ui.components.IosSwitch
@@ -337,7 +339,7 @@ fun DriveBackupScreen(
                     DriveBackup.Devices.Unknown, DriveBackup.Devices.Checking -> SettingsRow(
                         icon = SfIcons.Cloud,
                         title = stringResource(R.string.drive_devices_checking),
-                        trailing = { CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) },
+                        trailing = { ExpressiveLoadingIndicator(size = 22.dp) },
                     )
                     is DriveBackup.Devices.Failed -> SettingsRow(
                         icon = SfIcons.ErrorOutline,
@@ -416,30 +418,15 @@ private fun ProgressBlock(progress: DriveBackup.Progress) {
 /** Drawn as Downloads draws its batch bar: thin, round-capped, no gap. */
 @Composable
 internal fun DriveProgressBar(fraction: Float?) {
-    val modifier = Modifier
-        .fillMaxWidth()
-        .height(4.dp)
-    val color = MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-    if (fraction != null) {
-        LinearProgressIndicator(
-            progress = { fraction },
-            modifier = modifier,
-            color = color,
-            trackColor = track,
-            strokeCap = StrokeCap.Round,
-            gapSize = 0.dp,
-            drawStopIndicator = {},
-        )
-    } else {
-        LinearProgressIndicator(
-            modifier = modifier,
-            color = color,
-            trackColor = track,
-            strokeCap = StrokeCap.Round,
-            gapSize = 0.dp,
-        )
-    }
+    ExpressiveWavyLinearProgress(
+        progress = fraction?.let { { it } },
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+        strokeWidth = 4.dp,
+        amplitude = 2.5.dp,
+        wavelength = 36.dp,
+    )
 }
 
 private fun Int.fractionOf(total: Int): Float? =

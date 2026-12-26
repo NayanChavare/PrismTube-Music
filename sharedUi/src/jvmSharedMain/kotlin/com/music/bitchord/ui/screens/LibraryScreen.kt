@@ -6,6 +6,8 @@ import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.LocalIndication
+import com.music.bitchord.ui.components.ExpressiveMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -328,8 +330,8 @@ private fun LibraryQuickTile(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = spring(stiffness = 900f),
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
         label = "libraryTileScale",
     )
     Column(
@@ -387,8 +389,8 @@ private fun LibraryWideCard(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.98f else 1f,
-        animationSpec = spring(stiffness = 900f),
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
         label = "libraryWideCardScale",
     )
     Row(
@@ -436,12 +438,27 @@ private fun LibraryWideCard(
 
 @Composable
 private fun LibraryGroupedRow(link: LibraryLink, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "libraryGroupedRowScale",
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
-            .clickable(onClick = onClick)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         LibraryLinkBadge(link = link)

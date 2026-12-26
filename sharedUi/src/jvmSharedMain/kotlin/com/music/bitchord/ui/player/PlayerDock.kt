@@ -137,6 +137,14 @@ class PlayerDock {
         return (1f - raw / travel).coerceIn(0f, 1f)
     }
 
+    /** Raw open progress without clamping at 1f so springy opens can pop past rest. */
+    fun openFractionUnclamped(): Float {
+        val travel = sheetTravel
+        val raw = sheetOffset?.invoke()?.takeUnless { it.isNaN() } ?: return 0f
+        if (travel <= 0f) return 0f
+        return (1f - raw / travel).coerceAtLeast(0f)
+    }
+
     /**
      * Whether the mini player's own cover should stand aside, because the
      * player's is on its way to or from it. Not before the sheet has moved at

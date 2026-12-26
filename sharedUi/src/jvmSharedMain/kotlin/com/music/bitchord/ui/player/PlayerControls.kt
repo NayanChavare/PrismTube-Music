@@ -20,6 +20,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
 import dev.chrisbanes.haze.HazeState
 import com.music.bitchord.ui.components.liveMenuFrost
+import com.music.bitchord.ui.components.ExpressiveLoadingIndicator
 import com.music.bitchord.ui.components.MenuFrostDark
 import com.music.bitchord.playback.PlaybackPosition
 import androidx.compose.ui.semantics.Role
@@ -32,6 +33,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.ui.util.lerp
+import com.music.bitchord.ui.components.ExpressiveMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -561,10 +563,9 @@ internal fun TransportRow(
                 Modifier.size(playTouch).vibrantChrome(chrome),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(
+                ExpressiveLoadingIndicator(
                     color = if (chrome) sliderChromeInk() else Color.White,
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(if (compact) 30.dp else 38.dp),
+                    size = if (compact) 36.dp else 48.dp,
                 )
             }
         } else {
@@ -672,7 +673,7 @@ internal fun PlayerActionRow(
         val closeIn = compactInset - edgeInset
         val queueProgress by animateFloatAsState(
             targetValue = if (queueOpen) 1f else 0f,
-            animationSpec = tween(220, easing = FastOutSlowInEasing),
+            animationSpec = ExpressiveMotion.defaultSpatial(),
             label = "actionRowModes",
         )
         // Hold Space between Queue modes and Output glyph with direct ink/rim
@@ -854,17 +855,29 @@ internal fun CircleGlyph(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.84f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "glyphPressScale",
+    )
     val discAlpha by animateFloatAsState(
         targetValue = if (active) 0.34f else CIRCLE_DISC_ALPHA,
+        animationSpec = ExpressiveMotion.fastEffects(),
         label = "glyphDisc",
     )
     val chrome = LocalPlayerChrome.current
     Box(
         modifier = modifier
             .size(34.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(CircleShape)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
             ) {
                 haptics.play(haptic)
@@ -995,6 +1008,12 @@ private fun TransportGlyph(
 ) {
     val haptics = rememberHaptics()
     val interactionSource = remember { MutableInteractionSource() }
+    val skipPressed by interactionSource.collectIsPressedAsState()
+    val skipPressScale by animateFloatAsState(
+        targetValue = if (skipMotion != null && skipPressed && enabled) 0.86f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "skipPressScale",
+    )
     // Faded rather than hidden: the row keeps its shape at the ends of a queue.
     val alpha by animateFloatAsState(
         targetValue = if (enabled) 1f else 0.3f,
@@ -1005,6 +1024,12 @@ private fun TransportGlyph(
     Box(
         modifier = Modifier
             .size(touchSize)
+            .then(
+                if (skipMotion != null) Modifier.graphicsLayer {
+                    scaleX = skipPressScale
+                    scaleY = skipPressScale
+                } else Modifier,
+            )
             .vibrantChrome(chrome)
             .then(
                 if (skipMotion != null) Modifier.playerSkipPressCircle(
@@ -1208,13 +1233,13 @@ private fun QueueModeButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.91f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
         label = "modeButtonPress",
     )
     val activeProgress by animateFloatAsState(
         targetValue = if (highlighted) 1f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = ExpressiveMotion.fastEffects(),
         label = "modeButtonActive",
     )
     val chrome = LocalPlayerChrome.current
@@ -1389,6 +1414,13 @@ private fun BottomGlyph(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.84f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "bottomGlyphPress",
+    )
     // Read only from the click handler, never during composition, so writing it
     // costs no recomposition. Starts a full window in the past so the first tap
     // is never the one that gets swallowed.
@@ -1402,6 +1434,10 @@ private fun BottomGlyph(
     Box(
         modifier = modifier
             .size(BOTTOM_ACTION_SIZE)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             // Lit, Apple's way: a rounded tile with the glyph cut out of it, the
             // artwork showing through. The glyph is drawn first and the tile over
             // it with SrcOut, which keeps the tile only where the glyph is not.
@@ -1436,7 +1472,7 @@ private fun BottomGlyph(
             )
             .clickable(
                 enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
             ) {
                 val now = uptimeMillis()

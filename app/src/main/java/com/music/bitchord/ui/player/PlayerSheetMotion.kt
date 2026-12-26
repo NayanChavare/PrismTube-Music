@@ -348,21 +348,29 @@ class PlayerSheetMotion(
 
     private suspend fun slide(from: Float, to: Float, velocity: Float = 0f) {
         val travel = travel()
+        val opening = to <= 0f
         animate(
             initialValue = from,
             targetValue = to,
             initialVelocity = velocity,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = SLIDE_STIFFNESS,
-                visibilityThreshold = SLIDE_SETTLED_PX,
-            ),
+            animationSpec = if (opening) {
+                spring(
+                    dampingRatio = 0.62f,
+                    stiffness = 280f,
+                    visibilityThreshold = SLIDE_SETTLED_PX,
+                )
+            } else {
+                spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 340f,
+                    visibilityThreshold = SLIDE_SETTLED_PX,
+                )
+            },
         ) { value, velocityNow ->
             lastVelocity = velocityNow
-            // Critically damped never bounces from rest, but thrown hard
-            // enough at its target it can pass it once: never past open or
-            // past the bar.
-            held = value.coerceIn(0f, travel)
+            // Allow a small negative overshoot while opening so M3E spring
+            // settle feels alive; [PlayerDock.openFraction] stays clamped to 0..1.
+            held = value.coerceIn(-travel * 0.08f, travel)
         }
         lastVelocity = 0f
     }
