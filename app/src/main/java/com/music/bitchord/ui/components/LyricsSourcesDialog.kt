@@ -105,6 +105,7 @@ fun LyricsSourcesDialog(
             modifier = Modifier
                 .widthIn(min = ALERT_WIDTH, max = 320.dp)
                 .fillMaxWidth(0.88f)
+                .expressiveDialogPopIn()
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur) {
@@ -209,6 +210,7 @@ private fun SyllableSyncToggle(checked: Boolean, onToggle: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ACTION_HEIGHT)
+            .expressivePressScale(interactionSource, targetScale = 0.97f)
             .background(
                 if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent,
             )
@@ -441,14 +443,16 @@ private fun ReorderableSourceList(
                         },
                 ) {
                     AlertRule()
+                    val rowInteraction = remember { MutableInteractionSource() }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = ACTION_HEIGHT)
+                            .expressivePressScale(rowInteraction, enabled = toggleable, targetScale = 0.97f)
                             .clickable(
                                 enabled = toggleable,
                                 indication = null,
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = rowInteraction,
                                 onClick = { onToggle(source) },
                             )
                             .padding(start = 4.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),

@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.Icon
 import com.music.bitchord.ui.components.ExpressiveLoadingIndicator
+import com.music.bitchord.ui.components.ExpressiveMotion
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import com.music.bitchord.sharedui.resources.Res
@@ -120,8 +121,8 @@ internal fun FullscreenVideoPlayer(
 
         AnimatedVisibility(
             visible = controlsShown,
-            enter = fadeIn(tween(200)),
-            exit = fadeOut(tween(300)),
+            enter = fadeIn(ExpressiveMotion.fastEffects()),
+            exit = fadeOut(ExpressiveMotion.fastEffects()),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(
@@ -271,7 +272,7 @@ private fun VideoQualityBox(onClick: () -> Unit) {
     ) {
         AnimatedContent(
             targetState = label,
-            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(220)) },
+            transitionSpec = { fadeIn(ExpressiveMotion.fastEffects()) togetherWith fadeOut(ExpressiveMotion.fastEffects()) },
             label = "videoQualityLabel",
         ) { text ->
             Text(

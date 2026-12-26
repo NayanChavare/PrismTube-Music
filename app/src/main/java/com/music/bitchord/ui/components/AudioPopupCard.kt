@@ -94,6 +94,7 @@ internal fun AudioPopupCard(
                         else -> Modifier.liveMenuFrost(hazeState, MenuFrostDark)
                     }
                 )
+                .expressiveDialogPopIn()
                 // Swallows the tap before it reaches the scrim behind, so
                 // touching the card itself never dismisses it.
                 .clickable(

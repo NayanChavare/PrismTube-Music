@@ -3,7 +3,13 @@ package com.music.bitchord.ui.components
 import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,6 +77,19 @@ fun SearchField(
         onSubmit()
         focusManager.clearFocus()
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (focused) 14.dp else 23.dp,
+        animationSpec = ExpressiveMotion.defaultSpatial(),
+        label = "searchFieldCorner",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.0f),
+        animationSpec = ExpressiveMotion.fastEffects(),
+        label = "searchFieldBorder",
+    )
+    val fieldShape = RoundedCornerShape(corner)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -81,7 +100,9 @@ fun SearchField(
                     // Fixed height prevents the row from growing when text is entered
                     Modifier
                         .height(46.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
+                        .clip(fieldShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, fieldShape)
+                        .border(1.dp, borderColor, fieldShape)
                 },
             )
             // Asymmetric: the magnifier is a button now and wants a real touch
@@ -121,6 +142,7 @@ fun SearchField(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
+                interactionSource = interactionSource,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = MaterialTheme.colorScheme.onBackground,
                 ),

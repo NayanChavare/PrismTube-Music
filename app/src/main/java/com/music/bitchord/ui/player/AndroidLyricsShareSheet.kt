@@ -25,8 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import com.music.bitchord.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -236,10 +236,11 @@ internal fun AndroidLyricsShareSheet(
                         .background(Color.White.copy(alpha = 0.06f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(26.dp),
-                        strokeWidth = 2.5.dp,
-                        color = Color.White.copy(alpha = 0.75f),
+                    ExpressiveLoadingIndicator(
+                        size = 36.dp,
+                        color = Color.White.copy(alpha = 0.85f),
+                        contained = true,
+                        containerColor = Color.White.copy(alpha = 0.12f),
                     )
                 }
             } else if (clip != null) {
@@ -417,10 +418,9 @@ private fun ExportSpinner() {
             .background(Color.Black.copy(alpha = 0.35f)),
         contentAlignment = Alignment.Center,
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(26.dp),
-            strokeWidth = 2.5.dp,
-            color = Color.White.copy(alpha = 0.85f),
+        ExpressiveLoadingIndicator(
+            size = 36.dp,
+            color = Color.White.copy(alpha = 0.90f),
         )
     }
 }

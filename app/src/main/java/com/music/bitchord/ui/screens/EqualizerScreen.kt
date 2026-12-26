@@ -7,6 +7,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.music.bitchord.ui.components.expressivePressScale
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +63,7 @@ import com.music.bitchord.data.settings.EqualizerMode
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
+import com.music.bitchord.ui.components.ExpressiveMotion
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import java.util.Locale
@@ -144,7 +147,7 @@ fun EqualizerScreen(
         // Initial pass to force it took the page's own scrolling down too.
         val settingsAlpha by animateFloatAsState(
             targetValue = if (enabled) 1f else 0.38f,
-            animationSpec = tween(220),
+            animationSpec = ExpressiveMotion.fastEffects(),
             label = "equalizerEnabled",
         )
         Column(modifier = Modifier.graphicsLayer { alpha = settingsAlpha }) {
@@ -463,10 +466,16 @@ private fun ChoiceRow(
     onClick: () -> Unit,
 ) {
     val haptics = rememberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled) {
+            .expressivePressScale(interactionSource, enabled = enabled, targetScale = 0.97f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                enabled = enabled,
+            ) {
                 if (!selected) {
                     haptics.play(Haptic.Select)
                     onClick()

@@ -1,6 +1,8 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
+import com.music.bitchord.ui.components.ExpressiveMotion
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -127,10 +129,10 @@ internal fun QueueSwipeRow(
                 if (commit) {
                     height.snapTo(1f)
                     arrival.snapTo(1f)
-                    motion.animateTo(destination, tween(if (currentReducedMotion) 0 else 180, easing = FastOutSlowInEasing)) {
+                    motion.animateTo(destination, if (currentReducedMotion) snap() else ExpressiveMotion.fastEffects()) {
                         offset = value
                     }
-                    height.animateTo(0f, tween(if (currentReducedMotion) 0 else 180, easing = FastOutSlowInEasing))
+                    height.animateTo(0f, if (currentReducedMotion) snap() else ExpressiveMotion.defaultSpatial())
                     // Lock/visibility/identity/target may all have changed mid-flight.
                     // Do not suspend between final validation and entering the callback.
                     arrival.snapTo(0f)
@@ -151,7 +153,7 @@ internal fun QueueSwipeRow(
                         height.snapTo(1f)
                         motion.snapTo(0f)
                         offset = 0f
-                        arrival.animateTo(1f, tween(if (currentReducedMotion) 0 else 160))
+                        arrival.animateTo(1f, if (currentReducedMotion) snap() else ExpressiveMotion.fastEffects())
                         return@launch
                     }
                     if (accepted) {
@@ -161,9 +163,9 @@ internal fun QueueSwipeRow(
                         delay(2_000)
                     }
                     arrival.snapTo(1f)
-                    height.animateTo(1f, tween(if (currentReducedMotion) 0 else 180))
+                    height.animateTo(1f, if (currentReducedMotion) snap() else ExpressiveMotion.defaultSpatial())
                 }
-                motion.animateTo(0f, tween(if (currentReducedMotion) 0 else 220, easing = FastOutSlowInEasing)) {
+                motion.animateTo(0f, if (currentReducedMotion) snap() else ExpressiveMotion.defaultSpatial()) {
                     offset = value
                 }
             } finally {

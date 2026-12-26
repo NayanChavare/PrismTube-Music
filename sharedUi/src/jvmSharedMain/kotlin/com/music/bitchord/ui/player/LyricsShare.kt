@@ -2,6 +2,8 @@ package com.music.bitchord.ui.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.music.bitchord.ui.components.expressivePressScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -393,11 +395,18 @@ private fun RowScope.PickAction(
     } else {
         Color.White.copy(alpha = if (enabled) 0.85f else 0.4f)
     }
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
+            .expressivePressScale(interactionSource, enabled = enabled, targetScale = 0.95f)
             .clip(RoundedCornerShape(14.dp))
             .background(background)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                enabled = enabled,
+                onClick = onClick,
+            )
             .padding(horizontal = 18.dp, vertical = 15.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,

@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.music.bitchord.ui.components.ExpressiveMotion
 import com.music.bitchord.ui.components.liquidGlassRim
@@ -1378,6 +1379,14 @@ private fun DetailSearchField(
     // the keyboard is going to get — so it comes up with the field rather than
     // making the tap land twice. Once only: see [autoFocus]'s owner.
     val focus = remember { FocusRequester() }
+    val fieldInteraction = remember { MutableInteractionSource() }
+    val fieldFocused by fieldInteraction.collectIsFocusedAsState()
+    val fieldCorner by animateDpAsState(
+        targetValue = if (fieldFocused) 14.dp else 23.dp,
+        animationSpec = ExpressiveMotion.defaultSpatial(),
+        label = "detailSearchCorner",
+    )
+    val fieldShape = RoundedCornerShape(fieldCorner)
     LaunchedEffect(autoFocus) {
         if (autoFocus) {
             focus.requestFocus()
@@ -1391,9 +1400,13 @@ private fun DetailSearchField(
             .padding(horizontal = HEADER_GUTTER)
             .padding(bottom = 10.dp)
             .height(46.dp)
-            .clip(PILL_SHAPE)
+            .clip(fieldShape)
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.10f), PILL_SHAPE)
+            .border(
+                width = if (fieldFocused) 1.dp else 0.5.dp,
+                color = if (fieldFocused) palette.accent.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.10f),
+                shape = fieldShape,
+            )
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1418,6 +1431,7 @@ private fun DetailSearchField(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
+                interactionSource = fieldInteraction,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.onBackground),
                 cursorBrush = SolidColor(palette.accent),
                 modifier = Modifier
@@ -1602,8 +1616,8 @@ private fun ArtistHeader(
                     // BoxWithConstraints, which would subcompose the image.
                     .layout { measurable, constraints ->
                         val widest = constraints.maxWidth * ARTIST_LOGO_WIDTH * sizeFactor
-                        val height = minOf(widest / aspect, maxLogoHeight.toPx()).roundToInt()
-                        val width = (height * aspect).roundToInt()
+                        val height = minOf(widest / aspect, maxLogoHeight.toPx()).roundToInt().coerceAtLeast(0)
+                        val width = (height * aspect).roundToInt().coerceAtLeast(0)
                         val placeable = measurable.measure(Constraints.fixed(width, height))
                         layout(width, height) { placeable.place(0, 0) }
                     },

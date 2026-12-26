@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.ui.components.ExpressiveMotion
 import com.music.bitchord.ui.haptics.HapticsSettings
 import com.music.bitchord.ui.player.PlayerSettings
 import com.music.bitchord.ui.player.rememberArtworkColors
@@ -121,7 +122,11 @@ fun ReplayYearButton(badge: ReplayYearBadge, height: Dp, modifier: Modifier = Mo
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val press by animateFloatAsState(if (pressed) 0.96f else 1f, tween(120), label = "replay-year-press")
+    val press by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "replay-year-press",
+    )
     val haptics = LocalHapticFeedback.current
     val fontSize = with(LocalDensity.current) { (height * 0.5f).toSp() }
     val style = TextStyle(fontSize = fontSize, fontWeight = FontWeight.W900, color = Color.White, lineHeight = fontSize)

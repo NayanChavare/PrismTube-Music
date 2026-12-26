@@ -82,7 +82,7 @@ fun BottomFadeScrim(
         targetValue = inset + if (withMiniPlayer) FADE_HEIGHT_WITH_MINI_PLAYER else FADE_HEIGHT,
         // Matches the beat the mini player takes to appear, so the floor grows
         // with it instead of snapping ahead of it.
-        animationSpec = tween(220),
+        animationSpec = ExpressiveMotion.fastEffects(),
         label = "bottomScrimHeight",
     )
 
@@ -145,8 +145,8 @@ fun FloatingBarsTapGuard(
                 val height = if (bars <= 0) 0 else (bars + TAP_GUARD_MARGIN.roundToPx())
                 val placeable = measurable.measure(
                     Constraints.fixed(
-                        width = constraints.maxWidth,
-                        height = height.coerceAtMost(constraints.maxHeight),
+                        width = constraints.maxWidth.coerceAtLeast(0),
+                        height = height.coerceIn(0, constraints.maxHeight.coerceAtLeast(0)),
                     ),
                 )
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }

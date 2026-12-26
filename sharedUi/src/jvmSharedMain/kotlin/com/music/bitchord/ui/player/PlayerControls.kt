@@ -430,10 +430,10 @@ internal fun BestPartPill(
         visible = at != null && ahead && !heard,
         // A fade either way. The room it takes opens and closes around the
         // fade, so the stats over it glide instead of jumping.
-        enter = expandVertically(tween(BEST_PART_FADE_MS)) +
-            fadeIn(tween(BEST_PART_FADE_MS, delayMillis = BEST_PART_FADE_MS / 2)),
-        exit = fadeOut(tween(BEST_PART_FADE_MS)) +
-            shrinkVertically(tween(BEST_PART_FADE_MS, delayMillis = BEST_PART_FADE_MS / 2)),
+        enter = expandVertically(ExpressiveMotion.defaultSpatial()) +
+            fadeIn(ExpressiveMotion.defaultEffects()),
+        exit = fadeOut(ExpressiveMotion.fastEffects()) +
+            shrinkVertically(ExpressiveMotion.defaultSpatial()),
         modifier = modifier,
     ) {
         val shape = CircleShape
@@ -898,7 +898,7 @@ internal fun CircleGlyph(
         Box(Modifier.matchParentSize().glassRim(CircleShape))
         Crossfade(
             targetState = icon,
-            animationSpec = tween(durationMillis = 180),
+            animationSpec = ExpressiveMotion.fastEffects(),
             label = "playerMenuGlyph",
         ) { glyph ->
             Icon(

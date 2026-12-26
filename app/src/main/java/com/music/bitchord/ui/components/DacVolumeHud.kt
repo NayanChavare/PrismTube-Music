@@ -217,7 +217,7 @@ fun DacVolumeHud(hazeState: HazeState) {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
         scope.launch {
-            stretch.animateTo(1.07f, tween(durationMillis = 90))
+            stretch.animateTo(1.07f, ExpressiveMotion.fastSpatial())
             stretch.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 380f))
         }
     }

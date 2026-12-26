@@ -1,8 +1,14 @@
 package com.music.bitchord.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -273,18 +279,33 @@ fun PlaylistPickerSheet(
 /** Find a playlist: the search box over the picker's list. */
 @Composable
 private fun PlaylistSearchField(query: String, onQueryChange: (String) -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (focused) 16.dp else 11.dp,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "playlistSearchCorner",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else androidx.compose.ui.graphics.Color.Transparent,
+        animationSpec = ExpressiveMotion.fastEffects(),
+        label = "playlistSearchBorder",
+    )
+    val fieldShape = RoundedCornerShape(corner)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 22.dp, vertical = 8.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
+            .clip(fieldShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant, fieldShape)
+            .border(1.dp, borderColor, fieldShape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(8.dp))
@@ -300,6 +321,7 @@ private fun PlaylistSearchField(query: String, onQueryChange: (String) -> Unit) 
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
+                interactionSource = interactionSource,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onBackground),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -364,10 +386,16 @@ private fun SheetTopBar(
 
 @Composable
 private fun PlaylistRow(playlist: UserPlaylist, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .expressivePressScale(interaction, targetScale = 0.97f)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
             .padding(horizontal = 22.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -466,11 +494,26 @@ private fun NewPlaylistForm(
         )
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
 
+        val nameInteraction = remember { MutableInteractionSource() }
+        val nameFocused by nameInteraction.collectIsFocusedAsState()
+        val nameCorner by animateDpAsState(
+            targetValue = if (nameFocused) 16.dp else 11.dp,
+            animationSpec = ExpressiveMotion.fastSpatial(),
+            label = "newPlaylistCorner",
+        )
+        val nameBorder by animateColorAsState(
+            targetValue = if (nameFocused) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else androidx.compose.ui.graphics.Color.Transparent,
+            animationSpec = ExpressiveMotion.fastEffects(),
+            label = "newPlaylistBorder",
+        )
+        val nameShape = RoundedCornerShape(nameCorner)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 22.dp, vertical = 16.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
+                .clip(nameShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant, nameShape)
+                .border(1.dp, nameBorder, nameShape)
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -486,6 +529,7 @@ private fun NewPlaylistForm(
                     value = name,
                     onValueChange = { name = it },
                     singleLine = true,
+                    interactionSource = nameInteraction,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         color = MaterialTheme.colorScheme.onBackground,
                     ),
@@ -593,11 +637,26 @@ internal fun RenamePlaylistForm(
         }
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
 
+        val renameInteraction = remember { MutableInteractionSource() }
+        val renameFocused by renameInteraction.collectIsFocusedAsState()
+        val renameCorner by animateDpAsState(
+            targetValue = if (renameFocused) 16.dp else 11.dp,
+            animationSpec = ExpressiveMotion.fastSpatial(),
+            label = "renamePlaylistCorner",
+        )
+        val renameBorder by animateColorAsState(
+            targetValue = if (renameFocused) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else androidx.compose.ui.graphics.Color.Transparent,
+            animationSpec = ExpressiveMotion.fastEffects(),
+            label = "renamePlaylistBorder",
+        )
+        val renameShape = RoundedCornerShape(renameCorner)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 22.dp, vertical = 16.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
+                .clip(renameShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant, renameShape)
+                .border(1.dp, renameBorder, renameShape)
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -605,6 +664,7 @@ internal fun RenamePlaylistForm(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
+                interactionSource = renameInteraction,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = MaterialTheme.colorScheme.onBackground,
                 ),

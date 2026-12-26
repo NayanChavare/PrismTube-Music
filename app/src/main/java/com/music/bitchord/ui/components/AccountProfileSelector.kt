@@ -106,6 +106,7 @@ fun AccountProfileSelector(
             modifier = Modifier
                 .padding(top = 56.dp, start = 20.dp, end = 20.dp)
                 .fillMaxWidth()
+                .expressiveDialogPopIn()
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur) {

@@ -125,15 +125,17 @@ fun <T : Any> HeldContextMenu(
                 if (reduceMotion) {
                     tween(durationMillis = 140, easing = LinearEasing)
                 } else {
-                    // Under-damped on purpose: the small overshoot is the "pop"
-                    // of the item coming off the page.
-                    spring(dampingRatio = 0.72f, stiffness = 420f)
+                    ExpressiveMotion.defaultSpatial()
                 },
             )
         } else {
             progress.animateTo(
                 0f,
-                tween(durationMillis = if (reduceMotion) 110 else 230, easing = FastOutSlowInEasing),
+                if (reduceMotion) {
+                    tween(durationMillis = 110, easing = FastOutSlowInEasing)
+                } else {
+                    ExpressiveMotion.fastEffects()
+                },
             )
             last = null
         }

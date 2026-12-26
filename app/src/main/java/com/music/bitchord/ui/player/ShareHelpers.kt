@@ -18,6 +18,9 @@ import android.provider.MediaStore
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import com.music.bitchord.ui.components.expressivePressScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import com.music.bitchord.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,8 +88,10 @@ internal fun ShareAction(
         plainFill != null -> Color.White
         else -> MaterialTheme.colorScheme.onSurface
     }
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
+            .expressivePressScale(interactionSource, enabled = enabled, targetScale = 0.95f)
             .clip(RoundedCornerShape(14.dp))
             .background(
                 if (plainFill != null && !accent) {
@@ -94,7 +100,12 @@ internal fun ShareAction(
                     background.copy(alpha = if (enabled) 1f else 0.4f)
                 },
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                enabled = enabled,
+                onClick = onClick,
+            )
             .padding(horizontal = 18.dp, vertical = 15.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -110,9 +121,8 @@ internal fun ShareAction(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (now == ShareActionState.BUSY) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(17.dp),
-                        strokeWidth = 2.dp,
+                    ExpressiveLoadingIndicator(
+                        size = 19.dp,
                         color = foreground,
                     )
                 } else {

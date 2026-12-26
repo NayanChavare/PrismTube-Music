@@ -507,6 +507,18 @@ fun LocalPlaylistArtworkSheet(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            val pickInteraction = remember { MutableInteractionSource() }
+            val pickPressed by pickInteraction.collectIsPressedAsState()
+            val pickCorner by animateDpAsState(
+                targetValue = if (pickPressed) 12.dp else 24.dp,
+                animationSpec = ExpressiveMotion.fastSpatial(),
+                label = "artworkPickCorner",
+            )
+            val pickScale by animateFloatAsState(
+                targetValue = if (pickPressed) 0.94f else 1f,
+                animationSpec = ExpressiveMotion.fastSpatial(),
+                label = "artworkPickScale",
+            )
             OutlinedButton(
                 onClick = {
                     photoPicker.launch(
@@ -514,7 +526,14 @@ fun LocalPlaylistArtworkSheet(
                     )
                 },
                 enabled = !saving,
-                modifier = Modifier.weight(1f),
+                interactionSource = pickInteraction,
+                shape = RoundedCornerShape(pickCorner),
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        scaleX = pickScale
+                        scaleY = pickScale
+                    },
             ) {
                 Icon(
                     imageVector = SfIcons.Appearance,
@@ -528,6 +547,18 @@ fun LocalPlaylistArtworkSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            val saveInteraction = remember { MutableInteractionSource() }
+            val savePressed by saveInteraction.collectIsPressedAsState()
+            val saveCorner by animateDpAsState(
+                targetValue = if (savePressed) 12.dp else 24.dp,
+                animationSpec = ExpressiveMotion.fastSpatial(),
+                label = "artworkSaveCorner",
+            )
+            val saveScale by animateFloatAsState(
+                targetValue = if (savePressed) 0.94f else 1f,
+                animationSpec = ExpressiveMotion.fastSpatial(),
+                label = "artworkSaveScale",
+            )
             Button(
                 onClick = {
                     if (saving) return@Button
@@ -554,11 +585,18 @@ fun LocalPlaylistArtworkSheet(
                     }
                 },
                 enabled = !saving,
+                interactionSource = saveInteraction,
+                shape = RoundedCornerShape(saveCorner),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ComposeColor(selectedTheme.bgStart),
                     contentColor = ComposeColor.White,
                 ),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        scaleX = saveScale
+                        scaleY = saveScale
+                    },
             ) {
                 Text(
                     text = stringResource(R.string.artwork_save),

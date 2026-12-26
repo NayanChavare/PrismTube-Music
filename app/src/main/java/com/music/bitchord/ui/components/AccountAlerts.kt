@@ -667,6 +667,7 @@ internal fun AlertScaffold(
         Column(
             modifier = Modifier
                 .width(ALERT_WIDTH)
+                .expressiveDialogPopIn()
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur || !frosted) {

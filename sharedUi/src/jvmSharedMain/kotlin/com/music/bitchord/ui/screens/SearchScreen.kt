@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.music.bitchord.ui.components.PillSegmentedControl
+import com.music.bitchord.ui.components.expressivePressScale
 import com.music.bitchord.ui.components.longPressMenuClickable
 import com.music.bitchord.ui.icons.BitChordIcons
 import androidx.compose.foundation.layout.Arrangement
@@ -682,12 +683,18 @@ private fun TopResultCard(
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val playInteraction = remember { MutableInteractionSource() }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .expressivePressScale(playInteraction, targetScale = 0.93f)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
-                    .clickable(onClick = onPlay)
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = androidx.compose.foundation.LocalIndication.current,
+                        onClick = onPlay,
+                    )
                     .padding(horizontal = 16.dp, vertical = 9.dp),
             ) {
                 Icon(
@@ -703,12 +710,18 @@ private fun TopResultCard(
                     color = MaterialTheme.colorScheme.onPrimary,
                 )
             }
+            val playlistInteraction = remember { MutableInteractionSource() }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .expressivePressScale(playlistInteraction, targetScale = 0.93f)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.09f))
-                    .clickable(onClick = onPlaylist)
+                    .clickable(
+                        interactionSource = playlistInteraction,
+                        indication = androidx.compose.foundation.LocalIndication.current,
+                        onClick = onPlaylist,
+                    )
                     .padding(horizontal = 16.dp, vertical = 9.dp),
             ) {
                 Icon(

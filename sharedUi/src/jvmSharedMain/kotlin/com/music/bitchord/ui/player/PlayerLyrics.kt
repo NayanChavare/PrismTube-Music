@@ -1764,7 +1764,8 @@ private fun Modifier.lyricParticles(
 @Composable
 private fun LyricsSkeleton(modifier: Modifier = Modifier) {
     val foreground = rememberIsForeground()
-    val sweep = if (foreground) {
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val sweep = if (foreground && !reduceAnimation) {
         rememberInfiniteTransition(label = "lyricsSkeleton").animateFloat(
             initialValue = 0f,
             targetValue = 1f,

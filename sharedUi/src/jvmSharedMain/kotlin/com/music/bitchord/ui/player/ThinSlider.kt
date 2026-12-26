@@ -125,7 +125,7 @@ fun ThinSlider(
     val sheenVisible = shownLoading || mixing
     val fillFactor by animateFloatAsState(
         targetValue = if (sheenVisible) 0f else 1f,
-        animationSpec = tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing),
+        animationSpec = ExpressiveMotion.defaultEffects(),
         label = "fillFactor",
     )
 
@@ -198,13 +198,13 @@ fun ThinSlider(
             // capsule is full-bleed, so that slide started past the screen
             // edge and flew in from outside the display. Same duration and
             // curve as the fill's retraction, so the swap reads as one morph.
-            enter = fadeIn(tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing)) +
+            enter = fadeIn(ExpressiveMotion.defaultEffects()) +
                 scaleIn(
-                    animationSpec = tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing),
+                    animationSpec = ExpressiveMotion.defaultSpatial(),
                     initialScale = 0f,
                     transformOrigin = TransformOrigin(0f, 0.5f),
                 ),
-            exit = fadeOut(tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing)),
+            exit = fadeOut(ExpressiveMotion.fastEffects()),
         ) {
             // Outside the dodge, so in plain white rather than its grey ink.
             MixSheen(height = height, color = if (vibrant) Color.White.copy(alpha = 0.92f) else activeColor)
@@ -279,7 +279,7 @@ fun ExpressivePlayerSlider(
     val sheenVisible = shownLoading || mixing
     val fillFactor by animateFloatAsState(
         targetValue = if (sheenVisible) 0f else 1f,
-        animationSpec = tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing),
+        animationSpec = ExpressiveMotion.defaultEffects(),
         label = "m3eFillFactor",
     )
     val trackPath = remember { Path() }
@@ -411,13 +411,13 @@ fun ExpressivePlayerSlider(
         }
         AnimatedVisibility(
             visible = sheenVisible,
-            enter = fadeIn(tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing)) +
+            enter = fadeIn(ExpressiveMotion.defaultEffects()) +
                 scaleIn(
-                    animationSpec = tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing),
+                    animationSpec = ExpressiveMotion.defaultSpatial(),
                     initialScale = 0f,
                     transformOrigin = TransformOrigin(0f, 0.5f),
                 ),
-            exit = fadeOut(tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing)),
+            exit = fadeOut(ExpressiveMotion.fastEffects()),
         ) {
             MixSheen(height = trackHeight, color = if (vibrant) Color.White.copy(alpha = 0.92f) else activeColor)
         }

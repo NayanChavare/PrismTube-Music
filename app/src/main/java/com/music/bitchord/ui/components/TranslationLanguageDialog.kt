@@ -1,9 +1,13 @@
 package com.music.bitchord.ui.components
 
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -117,6 +121,7 @@ fun TranslationLanguageDialog(
         Column(
             modifier = Modifier
                 .width(ALERT_WIDTH)
+                .expressiveDialogPopIn()
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur) {
@@ -228,17 +233,34 @@ fun TranslationLanguageDialog(
 
 @Composable
 private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (focused) 14.dp else 20.dp,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "translationSearchCorner",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else Color.Transparent,
+        animationSpec = ExpressiveMotion.fastEffects(),
+        label = "translationSearchBorder",
+    )
+    val fieldShape = RoundedCornerShape(corner)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ACTION_HEIGHT)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(fieldShape)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (focused) 0.08f else 0.05f))
+            .border(width = 1.dp, color = borderColor, shape = fieldShape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+            tint = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.width(8.dp))
@@ -254,6 +276,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
+                interactionSource = interactionSource,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 15.sp,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -280,6 +303,7 @@ private fun LanguageChoiceRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ACTION_HEIGHT)
+            .expressivePressScale(interactionSource, targetScale = 0.97f)
             .background(
                 if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent,
             )

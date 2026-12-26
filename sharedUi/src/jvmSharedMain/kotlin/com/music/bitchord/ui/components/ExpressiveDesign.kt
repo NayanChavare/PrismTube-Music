@@ -1,16 +1,21 @@
 package com.music.bitchord.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,10 +24,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -30,11 +37,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.player.PlayerSettings
 import com.music.bitchord.ui.rememberIsForeground
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -70,6 +79,48 @@ fun expressiveSegmentShape(
     val top = if (index == 0) outerRadius else innerRadius
     val bottom = if (index == count - 1) outerRadius else innerRadius
     return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
+
+/**
+ * Consistent Material 3 Expressive pop-in entrance for dialogs and alerts
+ * (`0.88f -> 1f` scale with `defaultSpatial()`, smooth fade with `fastEffects()`).
+ * Skips animation when **Reduce animation** is enabled.
+ */
+fun Modifier.expressiveDialogPopIn(): Modifier = composed {
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val scale = remember { Animatable(if (reduceAnimation) 1f else 0.88f) }
+    val alpha = remember { Animatable(if (reduceAnimation) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduceAnimation) {
+            launch { scale.animateTo(1f, ExpressiveMotion.defaultSpatial()) }
+            launch { alpha.animateTo(1f, ExpressiveMotion.fastEffects()) }
+        }
+    }
+    this.graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+        this.alpha = alpha.value.coerceIn(0f, 1f)
+    }
+}
+
+/**
+ * Zero-recomposition springy press scale driven by [ExpressiveMotion.fastSpatial].
+ */
+fun Modifier.expressivePressScale(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean = true,
+    targetScale: Float = 0.94f,
+): Modifier = composed {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) targetScale else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "m3ePressScale",
+    )
+    this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
 }
 
 /**

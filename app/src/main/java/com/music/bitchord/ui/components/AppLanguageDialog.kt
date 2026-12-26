@@ -125,6 +125,7 @@ fun AppLanguageDialog(
         Column(
             modifier = Modifier
                 .width(ALERT_WIDTH)
+                .expressiveDialogPopIn()
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur) {
@@ -202,6 +203,7 @@ private fun LanguageRow(language: AppLanguage, selected: Boolean, onClick: () ->
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ACTION_HEIGHT)
+            .expressivePressScale(interactionSource, targetScale = 0.97f)
             .background(
                 if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent,
             )

@@ -541,9 +541,10 @@ private class DockFrame {
     private var cornerRadius = Dp.Unspecified
     private var corner: Shape = RectangleShape
     fun cornerShape(radius: Dp): Shape {
-        if (radius != cornerRadius) {
-            cornerRadius = radius
-            corner = RoundedCornerShape(radius)
+        val safeRadius = radius.coerceAtLeast(0.dp)
+        if (safeRadius != cornerRadius) {
+            cornerRadius = safeRadius
+            corner = RoundedCornerShape(safeRadius)
         }
         return corner
     }
@@ -1986,7 +1987,7 @@ fun NowPlayingScreen(
                     scrub.scrubbing -> ARTWORK_DRAG_SHRINK_SCALE
                     else -> ARTWORK_EXPANDED_SCALE
                 },
-                animationSpec = tween(durationMillis = ARTWORK_SCALE_DURATION_MS, easing = ArtworkScaleEasing),
+                animationSpec = ExpressiveMotion.defaultSpatial(),
                 label = "landscapeArtworkScale",
             )
             val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
@@ -2938,7 +2939,7 @@ fun NowPlayingScreen(
                         // How much of the banner is on screen: its share, given up as
                         // the sleeve collapses — the same movement as the collapse
                         // rather than a fade chained after it.
-                        fun bannerShown(): Float = bannerShare() * (1f - p())
+                        fun bannerShown(): Float = (bannerShare() * (1f - p())).coerceIn(0f, 1f)
                         // The card's paused shrink, let go of as it collapses.
                         // None for a music video: a video doesn't breathe.
                         fun cardScale(): Float = if (videoMode) 1f else artScale + (1f - artScale) * p()
@@ -3036,11 +3037,11 @@ fun NowPlayingScreen(
                         }
                         // The banner's dissolve, firmed up into the cover's hard edge as
                         // it docks.
-                        fun sleeveShown(): Float = bannerShown() * dockT()
+                        fun sleeveShown(): Float = (bannerShown() * dockT()).coerceIn(0f, 1f)
                         fun sleeveCorner(): Dp {
-                            val corner = 8.dp * (1f - sleeveShown())
-                            val t = dockT()
-                            return if (dock == null || t >= 1f) corner else lerp(dock.miniArtCorner(), corner, t)
+                            val corner = (8.dp * (1f - sleeveShown())).coerceAtLeast(0.dp)
+                            val t = dockT().coerceIn(0f, 1f)
+                            return if (dock == null || t >= 1f) corner else lerp(dock.miniArtCorner(), corner, t).coerceAtLeast(0.dp)
                         }
 
                         // The sleeve proper — card, banner and thumbnail in turn, see
@@ -3068,7 +3069,10 @@ fun NowPlayingScreen(
                                     dockFrame.miniInBox = mini
                                     dockFrame.sleeve = rect
                                     val placeable = measurable.measure(
-                                        Constraints.fixed(rect.width.roundToInt(), rect.height.roundToInt()),
+                                        Constraints.fixed(
+                                            rect.width.roundToInt().coerceAtLeast(0),
+                                            rect.height.roundToInt().coerceAtLeast(0),
+                                        ),
                                     )
                                     layout(constraints.maxWidth, 0) {
                                         val x = rect.left.roundToInt()
@@ -3184,7 +3188,10 @@ fun NowPlayingScreen(
                                         val card = towardsDock(cardRect(), dockFrame.miniInBox)
                                         val sleeve = dockFrame.sleeve
                                         val placeable = measurable.measure(
-                                            Constraints.fixed(card.width.roundToInt(), card.height.roundToInt()),
+                                            Constraints.fixed(
+                                                card.width.roundToInt().coerceAtLeast(0),
+                                                card.height.roundToInt().coerceAtLeast(0),
+                                            ),
                                         )
                                         layout(constraints.maxWidth, 0) {
                                             placeable.place(
@@ -3347,7 +3354,7 @@ fun NowPlayingScreen(
                                 // What `.size(artSize)` measured, asked at measure
                                 // time instead of composition.
                                 .layout { measurable, constraints ->
-                                    val side = artSize().roundToPx()
+                                    val side = artSize().roundToPx().coerceAtLeast(0)
                                     val placeable = measurable.measure(
                                         constraints.constrain(Constraints.fixed(side, side)),
                                     )
@@ -3431,8 +3438,8 @@ fun NowPlayingScreen(
                                             IntOffset(0, centre - height / 2)
                                         }
                                         .layout { measurable, _ ->
-                                            val width = if (squareVideo) artSize().roundToPx() else boxWidthPx
-                                            val height = if (squareVideo) width else (boxWidthPx / aspect).roundToInt()
+                                            val width = (if (squareVideo) artSize().roundToPx() else boxWidthPx).coerceAtLeast(0)
+                                            val height = (if (squareVideo) width else (boxWidthPx / aspect).roundToInt()).coerceAtLeast(0)
                                             val placeable = measurable.measure(Constraints.fixed(width, height))
                                             layout(width, height) { placeable.placeRelative(0, 0) }
                                         }
@@ -3555,6 +3562,7 @@ fun NowPlayingScreen(
                                             text = song.title,
                                             style = MaterialTheme.typography.titleLarge.copy(
                                                 fontSize = 20.sp,
+                                                fontWeight = FontWeight.W700,
                                             ),
                                             color = if (chrome) sliderChromeInk() else Color.White,
                                             enabled = scrolling,

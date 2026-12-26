@@ -271,7 +271,10 @@ import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.LocalGlassTintOverride
 import com.music.bitchord.ui.components.rememberSeamlessGlassTint
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
+import com.music.bitchord.data.model.DetailPage
+import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
+import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
@@ -1029,47 +1032,17 @@ private fun BitChordApp(
     val downloadIdFor: (String?) -> String? = { id ->
         id?.let { Downloads.recordIdOf(it) ?: it }?.takeIf { it in savedCollections }
     }
-    LaunchedEffect(savedDownloads, savedCollections, topDetail?.browseId) {
-        val openPage = topDetail ?: return@LaunchedEffect
-        val open = openPage.browseId
-        // A downloaded playlist's page is a snapshot of the same folder and goes
-        // stale for the same reasons — and it is the one page a delete can empty
-        // out entirely, which is worth saying rather than leaving rows behind
-        // that play nothing.
-        // An album or artist out of one of those folders goes stale with it.
-        val folder = LocalGroups.folderOf(open) ?: open
-        if (openPage.songs !is UiState.Loading &&
-            (folder == "local:downloads" || folder == CACHE_FOLDER_BROWSE_ID || Downloads.recordIdOf(open) != null ||
-                com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(open) != null)
-        ) {
-            viewModel.reloadLocalDetail(open)
-        }
-    }
-    // An offline playlist's page is the store's, and follows it: a track
-    // removed from its menu, or a like from the player, leaves no stale row.
-    // Apart from the effect above so a like never re-lists the Downloads folder.
-    LaunchedEffect(topDetail?.browseId, offlinePlaylists) {
-        val openPage = topDetail ?: return@LaunchedEffect
-        if (openPage.songs !is UiState.Loading && OfflinePlaylists.isOfflinePlaylist(openPage.browseId)) {
-            viewModel.reloadLocalDetail(openPage.browseId)
-        }
-    }
-    LaunchedEffect(localMusicFolderUri, filterNonMusicAudio) {
-        val open = topDetail?.browseId
-        if (open == "local:all" || LocalGroups.folderOf(open) == "local:all") {
-            viewModel.reloadLocalDetail(open!!)
-        }
-    }
-    LaunchedEffect(webdavUrl) {
-        if (topDetail?.browseId == com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID) {
-            viewModel.reloadLocalDetail(com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID)
-        }
-    }
-    LaunchedEffect(smbHost) {
-        if (topDetail?.browseId == com.music.bitchord.data.smb.SmbConfig.BROWSE_ID) {
-            viewModel.reloadLocalDetail(com.music.bitchord.data.smb.SmbConfig.BROWSE_ID)
-        }
-    }
+    LocalSourceReloadEffects(
+        topDetail = topDetail,
+        savedDownloads = savedDownloads,
+        savedCollections = savedCollections,
+        offlinePlaylists = offlinePlaylists,
+        localMusicFolderUri = localMusicFolderUri,
+        filterNonMusicAudio = filterNonMusicAudio,
+        webdavUrl = webdavUrl,
+        smbHost = smbHost,
+        viewModel = viewModel,
+    )
     val controller = rememberMediaController()
     val player = rememberPlayerState(controller)
     val hasActiveSong = player.song != null
@@ -3828,31 +3801,19 @@ private fun BitChordApp(
                             // the one thing a playlist or album card carries: a
                             // title.
                             if (route is AppRoute.LibraryShowAll) {
-                                Box {
-                                    IconButton(onClick = { librarySortMenuOpen = true }) {
-                                        Icon(
-                                            Icons.Rounded.Sort,
-                                            contentDescription = stringResource(R.string.sort_library),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = librarySortMenuOpen,
-                                        onDismissRequest = { librarySortMenuOpen = false },
-                                    ) {
-                                        LibrarySort.entries.forEach { option ->
-                                            DropdownMenuItem(
-                                                text = { Text(option.localizedLabel()) },
-                                                trailingIcon = if (option == librarySort) {
-                                                    { Icon(Icons.Rounded.Check, contentDescription = null) }
-                                                } else null,
-                                                onClick = {
-                                                    AppSettings.setLibrarySort(option)
-                                                    librarySortMenuOpen = false
-                                                },
-                                            )
-                                        }
-                                    }
+                                var libSortBounds by remember { mutableStateOf<Rect?>(null) }
+                                IconButton(
+                                    onClick = {
+                                        sortMenuAnchor = libSortBounds
+                                        librarySortMenuOpen = true
+                                    },
+                                    modifier = Modifier.onGloballyPositioned { libSortBounds = it.boundsInWindow() },
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Sort,
+                                        contentDescription = stringResource(R.string.sort_library),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
                             }
                             // Sort, only on an album or playlist page or a device
@@ -4136,7 +4097,8 @@ private fun BitChordApp(
                 (songActions != null && songMenuOrigin == null && !(menuFromPlayer && playerRaised)) ||
                     (browseActions != null && browseMenuOrigin == null && !browseRenameInSheet) ||
                     songSortMenuOpen ||
-                    folderMenuOpen
+                    folderMenuOpen ||
+                    librarySortMenuOpen
             LaunchedEffect(pageMenuUp, reduceDynamicBlur) {
                 if (pageMenuUp && !reduceDynamicBlur && isGlassSupported()) {
                     pageBackdrop.capture()
@@ -4695,440 +4657,76 @@ private fun BitChordApp(
             }
         }
 
-        queuePlaylistSongs?.let { targets ->
-            val completion = queuePlaylistCompletion
-            val finish: (Boolean) -> Unit = { completed ->
-                completion?.complete(completed)
+        PlaylistPickerSheetsHost(
+            queuePlaylistSongs = queuePlaylistSongs,
+            queuePlaylistCompletion = queuePlaylistCompletion,
+            onClearQueuePlaylist = { completion ->
                 if (queuePlaylistCompletion === completion) queuePlaylistSongs = null
-            }
-            key(completion) {
-                QueuePlaylistPicker(
-                    songs = targets,
-                    viewModel = viewModel,
-                    onNotice = { message -> Toast.makeText(context, message, Toast.LENGTH_LONG).show() },
-                    onComplete = { finish(true) },
-                    onDismiss = { finish(false) },
-                )
-            }
-        }
-
-        // ---- Add to playlist / new playlist ----
-        // One sheet for both, because they are one decision: the list of
-        // playlists with a way to make another. `creatingPlaylist` opens it
-        // straight onto the form, which is what the Library tile means.
-        if (playlistTarget != null || creatingPlaylist) {
-            val target = playlistTarget
-            val dismiss = {
+            },
+            playlistTarget = playlistTarget,
+            creatingPlaylist = creatingPlaylist,
+            onDismissPlaylistPicker = {
                 playlistTarget = null
                 creatingPlaylist = false
-            }
-            PlaylistPickerSheet(
-                playlists = playlists,
-                loading = playlistsLoading,
-                song = target,
-                startCreating = target == null,
-                onDismiss = dismiss,
-                onAdd = { picked ->
-                    target?.let { song ->
-                        viewModel.addToPlaylists(picked, song) { added, alreadyThere, failed ->
-                            // One line for the whole batch, saying the outcome
-                            // that matters most: what went in, else that it was
-                            // all there already, else that it didn't work.
-                            showQueueNotice(
-                                when {
-                                    added > 1 -> context.resources.getQuantityString(
-                                        R.plurals.added_to_playlists_notice, added, added,
-                                    )
-                                    added == 1 -> context.getString(R.string.song_added_to_playlist)
-                                    alreadyThere > 0 && failed == 0 ->
-                                        context.getString(R.string.song_already_in_playlist)
-                                    else -> context.getString(R.string.failed)
-                                },
-                            )
-                        }
-                    }
-                },
-                onCreate = { title, privacy ->
-                    viewModel.createPlaylist(title, privacy, target)
-                },
-            )
-        }
-
-        albumPlaylistTarget?.let { target ->
-            PlaylistPickerSheet(
-                playlists = playlists,
-                loading = playlistsLoading,
-                song = target.songs.firstOrNull(),
-                headerTitle = target.title,
-                onDismiss = { albumPlaylistTarget = null },
-                onAdd = { picked ->
-                    viewModel.addSongsToPlaylists(picked, target.songs) { added, alreadyThere, failed ->
-                        showQueueNotice(
-                            when {
-                                added > 0 -> context.getString(R.string.song_added_to_playlist)
-                                alreadyThere > 0 && failed == 0 -> context.getString(R.string.song_already_in_playlist)
-                                else -> context.getString(R.string.failed)
-                            },
-                        )
-                    }
-                },
-                onCreate = { title, privacy ->
-                    viewModel.createPlaylistWithVideoIds(
-                        title = title,
-                        privacy = privacy,
-                        videoIds = target.songs.map { it.videoId },
-                        songs = target.songs,
-                    )
-                },
-            )
-        }
-
-        // ---- Add to a device playlist / new device playlist ----
-        // The sheet above over the offline player's own playlists, for a track
-        // that is a file on this device. Nothing here waits on a network, so
-        // there is no loading state and the outcome is known on the tap.
-        if (offlinePlaylistTarget != null || creatingOfflinePlaylist) {
-            val target = offlinePlaylistTarget
-            val dismiss = {
+            },
+            albumPlaylistTarget = albumPlaylistTarget,
+            onDismissAlbumPlaylistPicker = { albumPlaylistTarget = null },
+            offlinePlaylistTarget = offlinePlaylistTarget,
+            creatingOfflinePlaylist = creatingOfflinePlaylist,
+            onDismissOfflinePlaylistPicker = {
                 offlinePlaylistTarget = null
                 creatingOfflinePlaylist = false
-            }
-            val choices = remember(offlinePlaylists, localPlaylistCovers) {
-                offlinePlaylists.map { playlist ->
-                    UserPlaylist(
-                        playlistId = playlist.id,
-                        title = playlist.title,
-                        subtitle = context.resources.getQuantityString(
-                            R.plurals.song_count_plural,
-                            playlist.songs.size,
-                            playlist.songs.size,
-                        ),
-                        thumbnailUrl = (localPlaylistCovers[playlist.browseId]
-                            ?: playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl })
-                            .takeUnless { playlist.isLiked },
-                    )
-                }
-            }
-            PlaylistPickerSheet(
-                playlists = choices,
-                loading = false,
-                song = target,
-                startCreating = target == null,
-                offline = true,
-                onDismiss = dismiss,
-                onAdd = { picked ->
-                    target?.let { song ->
-                        val result = OfflinePlaylists.add(picked.mapTo(HashSet()) { it.playlistId }, listOf(song))
-                        showQueueNotice(
-                            when {
-                                result.added > 1 -> context.resources.getQuantityString(
-                                    R.plurals.added_to_playlists_notice, result.added, result.added,
-                                )
-                                result.added == 1 -> context.getString(R.string.song_added_to_playlist)
-                                result.alreadyThere > 0 -> context.getString(R.string.song_already_in_playlist)
-                                else -> context.getString(R.string.failed)
-                            },
-                        )
-                    }
-                },
-                onCreate = { title, _ ->
-                    OfflinePlaylists.create(title, listOfNotNull(target))
-                    if (target != null) showQueueNotice(context.getString(R.string.song_added_to_playlist))
-                },
-            )
-        }
+            },
+            playlists = playlists,
+            playlistsLoading = playlistsLoading,
+            viewModel = viewModel,
+            context = context,
+            showQueueNotice = showQueueNotice,
+        )
 
         // ---- Album / playlist actions ----
-        // Opened by holding a card on any tab, or from the release page's own
-        // overflow. What a track's long-press menu is to one song, this is to
-        // the whole release — the queue rows above all.
-        // One body for every frame alike — see songMenuBody.
         val browseMenuBody: @Composable (BrowseTarget) -> Unit = { target ->
-            // Every row here closes the menu first: the tracks may still have to
-            // be fetched, and leaving the sheet up over a request nothing on it
-            // reports on reads as a tap that didn't land.
-            val act: ((List<Song>) -> Unit) -> () -> Unit = { action ->
-                {
-                    browseActions = null
-                    withBrowseSongs(target, action)
-                }
-            }
-            // Whose playlist this is, asked here rather than carried in by
-            // whatever opened the sheet.
-            //
-            // Only the playlist's own page states it (see
-            // InnertubeParser.parsePlaylistOwned), so a card has to send for the
-            // answer and the sheet is already up by the time it lands — hence
-            // read as state rather than settled once when the target was built.
-            // Rename and Delete are absent until the answer says they apply, so
-            // the sheet's worst moment is a beat without them on the user's own
-            // playlist, rather than offering to delete a stranger's.
-            LaunchedEffect(target.browseId) {
-                viewModel.resolvePlaylistOwnership(target.browseId)
-                target.browseId
-                    ?.takeIf { signedIn && !it.startsWith("local:") && target.type != BrowseType.ARTIST }
-                    ?.let { viewModel.loadReleaseLibrary(it) }
-            }
-            // Spelt out here rather than left to MainViewModel.editablePlaylist,
-            // which is the same rule over the same two lists: that reads them as
-            // plain values, which is right for a click handler and invisible to
-            // Compose. Both are read from collected state so this sheet actually
-            // recomposes when the answer arrives.
-            val ownedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
-            val releaseLibraryMap by viewModel.releaseLibrary.collectAsStateWithLifecycle()
-            val playlist = target.browseId
-                ?.takeIf { signedIn && ownedPlaylists[it] == true }
-                ?.let { id -> playlists.firstOrNull { it.browseId == id } }
-            val onPageDetailSaved = target.browseId != null &&
-                detail?.browseId == target.browseId &&
-                detail.library?.saved == true
-            val onCardSaved = target.browseId != null &&
-                releaseLibraryMap[target.browseId]?.saved == true
-            val canRemoveFromLibrary = signedIn &&
-                target.browseId?.startsWith("local:") == false &&
-                playlist == null &&
-                ((target.library?.saved == true && onPageDetailSaved) || onCardSaved)
-            val remote = target.browseId?.startsWith("local:") == false
-            // Spotify playlists saved on this device ("local:playlist:sp_local_…")
-            // carry real YouTube video ids, so they download like a remote
-            // playlist — but they have no YouTube Music page, so Share stays
-            // on [remote] alone. The device-folder ids ("local:downloads",
-            // "local:all", …) are neither.
-            val downloadable = remote ||
-                target.browseId?.startsWith("local:playlist:sp_local_") == true
-            val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
-            // Device playlists and directories have nowhere on the Library
-            // page to be pinned to that would still mean anything off-device.
-            val pinnableId = target.browseId?.takeIf {
-                target.type == BrowseType.PLAYLIST &&
-                    !it.startsWith(OfflinePlaylists.PREFIX) && !it.startsWith(LocalGroups.PREFIX)
-            }
-            // One of the offline player's own playlists, which are the user's
-            // to rename and delete — all but Liked, which is the app's.
-            val offlineEditable = OfflinePlaylists.get(target.browseId)?.takeUnless { it.isLiked }
-            // A playlist imported onto this device (signed out, or YouTube
-            // refused it) is the user's to rename and delete as well.
-            val importEditable = localPlaylists.firstOrNull { it.browseId == target.browseId }
-            val downloadedPlaylistEditable = target.browseId
-                ?.let { Downloads.recordIdOf(it) }
-                ?.let { savedCollections[it] }
-                ?.takeIf { it.playlist }
-            BrowseActionsMenu(
-                // The live answer, not the one the target was built with.
-                target = target.copy(
-                    playlist = playlist ?: offlineEditable?.let {
-                        UserPlaylist(playlistId = it.id, title = it.title, subtitle = "", thumbnailUrl = null)
-                    } ?: importEditable?.let {
-                        UserPlaylist(playlistId = it.id, title = it.title, subtitle = "", thumbnailUrl = null)
-                    },
-                ),
+            BrowseMenuBody(
+                target = target,
+                signedIn = signedIn,
+                detail = detail,
+                playlists = playlists,
+                viewModel = viewModel,
+                context = context,
+                scope = scope,
+                withBrowseSongs = withBrowseSongs,
+                playSongsNext = playSongsNext,
+                addSongsToQueue = addSongsToQueue,
+                play = play,
+                startDownload = startDownload,
+                onDismissBrowseActions = { browseActions = null },
                 onRenameInSheet = {
                     browseRenameInSheet = true
                     browseMenuOrigin = null
                 },
-                startRenaming = browseRenameInSheet,
-                onPlayNext = act(playSongsNext),
-                onAddToQueue = act(addSongsToQueue),
-                onPlay = act { songs ->
-                    QueueShuffle.disableForNextQueue()
-                    play(songs, 0)
-                }.takeIf { target.fromCard },
-                onShuffle = act { songs ->
-                    // As on a release page: shuffle goes on before the queue
-                    // is built, so it is built shuffled rather than played
-                    // out of order.
-                    QueueShuffle.enableForNextQueue()
-                    play(songs, songs.indices.random())
-                }.takeIf { target.fromCard },
-                onAddToPlaylists = if (target.type == BrowseType.ALBUM && target.browseId != null && signedIn) {
-                    {
-                        browseActions = null
-                        viewModel.loadPlaylists()
-                        withBrowseSongs(target) { songs ->
-                            if (songs.isNotEmpty()) albumPlaylistTarget = target.copy(songs = songs)
-                        }
+                browseRenameInSheet = browseRenameInSheet,
+                onSetAlbumPlaylistTarget = { albumPlaylistTarget = it },
+                onSetArtworkCustomizeTarget = { artworkCustomizeTarget = it },
+                onStartReorder = { p ->
+                    if (detail?.browseId != p.browseId) {
+                        viewModel.openDetail(
+                            browseId = p.browseId,
+                            title = p.title,
+                            subtitle = p.subtitle,
+                            thumbnailUrl = p.thumbnailUrl,
+                            type = BrowseType.PLAYLIST,
+                        )
                     }
-                } else {
-                    null
-                },
-                onRemoveFromLibrary = if (canRemoveFromLibrary) {
-                    target.browseId?.let { id ->
-                        {
-                            browseActions = null
-                            if (onPageDetailSaved) {
-                                viewModel.toggleLibrary(id)
-                            } else {
-                                viewModel.toggleReleaseLibrary(id)
-                            }
-                        }
-                    }
-                } else {
-                    null
-                },
-                onOpen = target.browseId
-                    ?.takeIf { target.fromCard }
-                    ?.let { id ->
-                        {
-                            browseActions = null
-                            viewModel.openDetail(
-                                browseId = id,
-                                title = target.title,
-                                subtitle = target.subtitle,
-                                thumbnailUrl = target.thumbnailUrl,
-                                type = target.type,
-                            )
-                        }
-                    },
-                // The one place a whole release is asked for, from a card and
-                // from the release's own page alike — its header spends that
-                // spot on the search now. Nothing on this device needs
-                // fetching to be on it, so a local page is the exception.
-                // What the target carries that the tracks don't is the
-                // release's own name and cover, which is exactly what the
-                // record wants.
-                onDownloadAll = act { songs ->
-                    startDownload(
-                        songs,
-                        target.browseId
-                            ?.takeIf { target.type != BrowseType.ARTIST }
-                            ?.let { id ->
-                                DownloadTarget(
-                                    id = id,
-                                    title = target.title,
-                                    subtitle = target.subtitle,
-                                    thumbnailUrl = target.thumbnailUrl,
-                                    playlist = target.type == BrowseType.PLAYLIST,
-                                )
-                            },
-                    )
-                }.takeIf { downloadable },
-                // The same link a share off YouTube Music's own overflow
-                // gives — built from the browse id rather than fetched,
-                // since nothing about it depends on the tracks or the
-                // account. Left off an artist card (Share there is a
-                // channel link, not a release, and nobody asked for it)
-                // and off anything with no real browse id behind it.
-                onShare = target.browseId
-                    ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) }
-                    ?.let { id ->
-                        {
-                            val url = if (target.type == BrowseType.PLAYLIST) {
-                                "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
-                            } else {
-                                "https://music.youtube.com/browse/$id"
-                            }
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, url)
-                            }
-                            context.startActivity(Intent.createChooser(sendIntent, target.title))
-                            browseActions = null
-                        }
-                    },
-                isPinned = pinnableId != null && pinnableId in pinnedPlaylists,
-                onTogglePin = pinnableId?.let { id ->
-                    {
-                        val nowPinned = AppSettings.togglePinnedPlaylist(id)
-                        if (!nowPinned && id !in pinnedPlaylists) {
-                            Toast.makeText(
-                                context,
-                                context.getString(
-                                    R.string.pinned_playlist_limit,
-                                    AppSettings.MAX_PINNED_PLAYLISTS,
-                                ),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                        browseActions = null
-                    }
-                },
-                onCustomizeArtwork = (offlineEditable != null || importEditable != null || downloadedPlaylistEditable != null)
-                    .takeIf { it }
-                    ?.let {
-                        val id = offlineEditable?.browseId ?: importEditable?.browseId ?: target.browseId
-                        val title = offlineEditable?.title ?: importEditable?.title ?: downloadedPlaylistEditable?.title ?: target.title
-                        val defaultThumb = offlineEditable?.songs?.firstNotNullOfOrNull { it.thumbnailUrl }
-                            ?: importEditable?.songs?.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
-                            ?: downloadedPlaylistEditable?.thumbnailUrl
-                        id?.let { browseId ->
-                            {
-                                browseActions = null
-                                artworkCustomizeTarget = CustomizeArtworkTarget(
-                                    browseId = browseId,
-                                    title = title,
-                                    fallbackThumbnailUrl = defaultThumb,
-                                )
-                            }
-                        }
-                    },
-                onRename = playlist?.let { p ->
-                    { name: String ->
-                        browseActions = null
-                        viewModel.renamePlaylist(p, name)
-                    }
-                } ?: offlineEditable?.let { p ->
-                    { name: String ->
-                        browseActions = null
-                        OfflinePlaylists.rename(p.browseId, name)
-                        viewModel.retitleDetail(p.browseId, name.trim())
-                    }
-                } ?: importEditable?.let { p ->
-                    { name: String ->
-                        browseActions = null
-                        com.music.bitchord.data.spotify.LocalPlaylistStore.renamePlaylist(p.browseId, name.trim())
-                        viewModel.retitleDetail(p.browseId, name.trim())
-                    }
-                },
-                onReorder = playlist?.let { p ->
-                    {
-                        browseActions = null
-                        // Rearranged on the playlist's own page: open it first
-                        // when the menu was raised from anywhere else.
-                        if (detail?.browseId != p.browseId) {
-                            viewModel.openDetail(
-                                browseId = p.browseId,
-                                title = p.title,
-                                subtitle = p.subtitle,
-                                thumbnailUrl = p.thumbnailUrl,
-                                type = BrowseType.PLAYLIST,
-                            )
-                        }
-                        detailSearching = false
-                        reorderTarget = p
-                        reorderEntries = UiState.Loading
-                        reorderSaving = false
-                        viewModel.loadPlaylistEntries(p) { result ->
-                            if (reorderTarget != p) return@loadPlaylistEntries
-                            reorderEntries = result.fold(
-                                onSuccess = { UiState.Success(it) },
-                                onFailure = { UiState.Error(context.getString(R.string.failed)) },
-                            )
-                        }
-                    }
-                },
-                onDelete = playlist?.let { p ->
-                    {
-                        browseActions = null
-                        viewModel.deletePlaylist(p)
-                    }
-                } ?: offlineEditable?.let { p ->
-                    {
-                        browseActions = null
-                        // Its page has nothing left to show; take it away too.
-                        if (detail?.browseId == p.browseId) viewModel.closeDetail()
-                        OfflinePlaylists.delete(p.browseId)
-                    }
-                } ?: importEditable?.let { p ->
-                    {
-                        browseActions = null
-                        if (detail?.browseId == p.browseId) viewModel.closeDetail()
-                        com.music.bitchord.data.spotify.LocalPlaylistStore.deletePlaylist(p.browseId)
-                    }
-                },
-                onDeleteDownload = target.downloadId?.let { id ->
-                    {
-                        browseActions = null
-                        scope.launch { Downloads.deleteCollection(context, id) }
+                    detailSearching = false
+                    reorderTarget = p
+                    reorderEntries = UiState.Loading
+                    reorderSaving = false
+                    viewModel.loadPlaylistEntries(p) { result ->
+                        if (reorderTarget != p) return@loadPlaylistEntries
+                        reorderEntries = result.fold(
+                            onSuccess = { UiState.Success(it) },
+                            onFailure = { UiState.Error(context.getString(R.string.failed)) },
+                        )
                     }
                 },
             )
@@ -5219,453 +4817,836 @@ private fun BitChordApp(
             }
         }
 
-        // ---- Welcome (once; under the sign-in WebView it can open) ----
-        // There from the first frame, so no way in; on the way out it drops
-        // like a dismissed sheet onto the app it was standing in front of.
-        AnimatedVisibility(
-            visibleState = onboardingShown,
-            enter = EnterTransition.None,
-            exit = slideOutVertically(
-                tween<IntOffset>(durationMillis = 560, easing = OnboardingDismissEasing),
-            ) { it },
-        ) {
-            OnboardingScreen(
-                signedIn = signedIn,
-                onSignIn = { webSession = WebSessionMode.SIGN_IN },
-                onFinish = AppSettings::setOnboardingComplete,
-            )
-        }
-
-        // ---- Google sign-in (full screen WebView) ----
-        webSession?.let { mode ->
-            BackHandler { webSession = null }
-            // Raised by "Use this channel", read by the browser as "take the
-            // session from the page as it now stands". A counter rather than a
-            // flag so a second tap, after a failed first one, is still a new
-            // request rather than a value that was already true.
-            var captureRequest by remember(mode) { mutableIntStateOf(0) }
-            var captureFailed by remember(mode) { mutableStateOf(false) }
-            var pageReady by remember(mode) { mutableStateOf(false) }
-            var confirmingProfile by remember(mode) { mutableStateOf(false) }
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize()) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { webSession = null }) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.close),
-                                tint = MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = when (mode) {
-                                    WebSessionMode.SIGN_IN -> stringResource(R.string.sign_in_youtube_music)
-                                    WebSessionMode.SWITCH_CHANNEL -> stringResource(R.string.choose_profile)
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            if (pageReady) {
-                                Text(
-                                    text = if (captureFailed) {
-                                         stringResource(R.string.profile_unavailable)
-                                     } else {
-                                         stringResource(R.string.switch_profile_hint)
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                )
-                            }
-                        }
-                        if (pageReady) {
-                            TextButton(onClick = {
-                                captureFailed = false
-                                confirmingProfile = true
-                                captureRequest++
-                            }, enabled = !confirmingProfile) {
-                                Text(
-                                    if (confirmingProfile) stringResource(R.string.checking)
-                                    else stringResource(R.string.use_this_profile),
-                                )
-                            }
+        WelcomeAndSignInOverlays(
+            onboardingShown = onboardingShown,
+            signedIn = signedIn,
+            webSession = webSession,
+            googleAccounts = googleAccounts,
+            activeAccountId = activeAccountId,
+            onSetWebSession = { webSession = it },
+            onCapturedSession = { session, mode, onDone ->
+                viewModel.onWebSession(session, mode) { accepted ->
+                    onDone(accepted)
+                    if (accepted) {
+                        webSession = null
+                        if (mode == WebSessionMode.SIGN_IN) {
+                            navigator.clear()
+                            selectedTab = TAB_LIBRARY
                         }
                     }
-                    YtMusicLoginScreen(
-                        mode = mode,
-                        initialCookie = if (mode == WebSessionMode.SWITCH_CHANNEL) {
-                            googleAccounts.firstOrNull { it.accountId == activeAccountId }?.cookie
-                        } else null,
-                        captureRequest = captureRequest,
-                        onPageReady = { pageReady = it },
-                        onCaptureUnavailable = {
-                            confirmingProfile = false
-                            captureFailed = true
-                        },
-                        onAutoCaptureStarted = {
-                            captureFailed = false
-                            confirmingProfile = true
-                        },
-                        onAutoCaptureCancelled = {
-                            confirmingProfile = false
-                        },
-                        onCaptured = { session ->
-                            viewModel.onWebSession(session, mode) { accepted ->
-                                confirmingProfile = false
-                                if (accepted) {
-                                    webSession = null
-                                    if (mode == WebSessionMode.SIGN_IN) {
-                                        navigator.clear()
-                                        selectedTab = TAB_LIBRARY
-                                    }
-                                } else {
-                                    captureFailed = true
-                                }
-                            }
+                }
+            },
+        )
+
+        // ---- Update available (once per launch; held until the welcome is done) ----
+        SortMenuPopovers(
+            detail = detail,
+            detailPalette = detailPalette,
+            isLocalDetail = isLocalDetail,
+            reducePlayerMotion = reducePlayerMotion,
+            librarySortMenuOpen = librarySortMenuOpen,
+            librarySort = librarySort,
+            songSortMenuOpen = songSortMenuOpen,
+            songSort = songSort,
+            folderMenuOpen = folderMenuOpen,
+            sortMenuAnchor = sortMenuAnchor,
+            pageBackdrop = pageBackdrop,
+            hazeState = hazeState,
+            playlistSyncing = playlistSyncing,
+            editablePlaylist = { id -> viewModel.editablePlaylist(id) },
+            onPushPlaylistSort = { owned, sort, onDone -> viewModel.pushPlaylistSortToYouTube(owned, sort, onDone) },
+            folderViewTypeOf = folderViewTypeOf,
+            folderSortOf = folderSortOf,
+            onDismissLibrarySort = { librarySortMenuOpen = false },
+            onDismissSongSort = { songSortMenuOpen = false },
+            onDismissFolderSort = { folderMenuOpen = false },
+        )
+
+        AppDialogsHost(
+            context = context,
+            hazeState = hazeState,
+            onboardingComplete = onboardingComplete,
+            showUpdateDialog = showUpdateDialog,
+            updateNotice = updateNotice,
+            onDismissUpdateDialog = { showUpdateDialog = false },
+            showLyricsSources = showLyricsSources,
+            onDismissLyricsSources = { showLyricsSources = false },
+            showAccountSelector = showAccountSelector,
+            googleAccounts = googleAccounts,
+            activeAccountId = activeAccountId,
+            activeProfileId = activeProfileId,
+            onSelectProfile = { accountId, profileId -> viewModel.selectProfile(accountId, profileId) },
+            onAddAccount = {
+                showAccountSelector = false
+                webSession = WebSessionMode.SIGN_IN
+            },
+            onRemoveAccount = { accountId ->
+                viewModel.removeAccount(accountId)
+                showAccountSelector = false
+            },
+            onOpenSettings = {
+                showAccountSelector = false
+                navigator.push(AppRoute.Settings)
+            },
+            onDismissAccountSelector = { showAccountSelector = false },
+            showAppLanguage = showAppLanguage,
+            onDismissAppLanguage = { showAppLanguage = false },
+            showTranslationLanguage = showTranslationLanguage,
+            onDismissTranslationLanguage = { showTranslationLanguage = false },
+            showWebDavEditor = showWebDavEditor,
+            onDismissWebDavEditor = { showWebDavEditor = false },
+            showSmbEditor = showSmbEditor,
+            onDismissSmbEditor = { showSmbEditor = false },
+            uploadConflict = uploadConflict,
+            editingSignatureApi = editingSignatureApi,
+            onDismissSignatureApi = { editingSignatureApi = false },
+            confirmBitPerfect = confirmBitPerfect,
+            onDismissBitPerfect = { confirmBitPerfect = null },
+            driveAlerts = driveAlerts,
+            onDriveRestoreStarted = { if (navigator.visibleRoute() == AppRoute.DriveDevices) navigator.pop() },
+            confirmFixedVolume = confirmFixedVolume,
+            onDismissFixedVolume = { confirmFixedVolume = false },
+        )
+    }
+}
+
+@Composable
+private fun LocalSourceReloadEffects(
+    topDetail: DetailPage?,
+    savedDownloads: Any?,
+    savedCollections: Any?,
+    offlinePlaylists: Any?,
+    localMusicFolderUri: String?,
+    filterNonMusicAudio: Boolean,
+    webdavUrl: String,
+    smbHost: String,
+    viewModel: MainViewModel,
+) {
+    LaunchedEffect(savedDownloads, savedCollections, topDetail?.browseId) {
+        val openPage = topDetail ?: return@LaunchedEffect
+        val open = openPage.browseId
+        val folder = LocalGroups.folderOf(open) ?: open
+        if (openPage.songs !is UiState.Loading &&
+            (folder == "local:downloads" || folder == CACHE_FOLDER_BROWSE_ID || Downloads.recordIdOf(open) != null ||
+                com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(open) != null)
+        ) {
+            viewModel.reloadLocalDetail(open)
+        }
+    }
+    LaunchedEffect(topDetail?.browseId, offlinePlaylists) {
+        val openPage = topDetail ?: return@LaunchedEffect
+        if (openPage.songs !is UiState.Loading && OfflinePlaylists.isOfflinePlaylist(openPage.browseId)) {
+            viewModel.reloadLocalDetail(openPage.browseId)
+        }
+    }
+    LaunchedEffect(localMusicFolderUri, filterNonMusicAudio) {
+        val open = topDetail?.browseId
+        if (open == "local:all" || LocalGroups.folderOf(open) == "local:all") {
+            viewModel.reloadLocalDetail(open!!)
+        }
+    }
+    LaunchedEffect(webdavUrl) {
+        if (topDetail?.browseId == com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID) {
+            viewModel.reloadLocalDetail(com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID)
+        }
+    }
+    LaunchedEffect(smbHost) {
+        if (topDetail?.browseId == com.music.bitchord.data.smb.SmbConfig.BROWSE_ID) {
+            viewModel.reloadLocalDetail(com.music.bitchord.data.smb.SmbConfig.BROWSE_ID)
+        }
+    }
+}
+
+@Composable
+private fun WelcomeAndSignInOverlays(
+    onboardingShown: MutableTransitionState<Boolean>,
+    signedIn: Boolean,
+    webSession: WebSessionMode?,
+    googleAccounts: List<com.music.bitchord.auth.GoogleAccountSession>,
+    activeAccountId: String?,
+    onSetWebSession: (WebSessionMode?) -> Unit,
+    onCapturedSession: (com.music.bitchord.auth.CapturedSession, WebSessionMode, (Boolean) -> Unit) -> Unit,
+) {
+    AnimatedVisibility(
+        visibleState = onboardingShown,
+        enter = EnterTransition.None,
+        exit = slideOutVertically(
+            tween<IntOffset>(durationMillis = 560, easing = OnboardingDismissEasing),
+        ) { it },
+    ) {
+        OnboardingScreen(
+            signedIn = signedIn,
+            onSignIn = { onSetWebSession(WebSessionMode.SIGN_IN) },
+            onFinish = AppSettings::setOnboardingComplete,
+        )
+    }
+
+    webSession?.let { mode ->
+        WebSignInOverlay(
+            mode = mode,
+            initialCookie = if (mode == WebSessionMode.SWITCH_CHANNEL) {
+                googleAccounts.firstOrNull { it.accountId == activeAccountId }?.cookie
+            } else null,
+            onDismiss = { onSetWebSession(null) },
+            onCaptured = { session, onDone -> onCapturedSession(session, mode, onDone) },
+        )
+    }
+}
+
+@Composable
+private fun PlaylistPickerSheetsHost(
+    queuePlaylistSongs: List<Song>?,
+    queuePlaylistCompletion: CompletableDeferred<Boolean>?,
+    onClearQueuePlaylist: (CompletableDeferred<Boolean>?) -> Unit,
+    playlistTarget: Song?,
+    creatingPlaylist: Boolean,
+    onDismissPlaylistPicker: () -> Unit,
+    albumPlaylistTarget: BrowseTarget?,
+    onDismissAlbumPlaylistPicker: () -> Unit,
+    offlinePlaylistTarget: Song?,
+    creatingOfflinePlaylist: Boolean,
+    onDismissOfflinePlaylistPicker: () -> Unit,
+    playlists: List<UserPlaylist>,
+    playlistsLoading: Boolean,
+    viewModel: MainViewModel,
+    context: android.content.Context,
+    showQueueNotice: (String) -> Unit,
+) {
+    queuePlaylistSongs?.let { targets ->
+        val completion = queuePlaylistCompletion
+        val finish: (Boolean) -> Unit = { completed ->
+            completion?.complete(completed)
+            onClearQueuePlaylist(completion)
+        }
+        key(completion) {
+            QueuePlaylistPicker(
+                songs = targets,
+                viewModel = viewModel,
+                onNotice = { message -> Toast.makeText(context, message, Toast.LENGTH_LONG).show() },
+                onComplete = { finish(true) },
+                onDismiss = { finish(false) },
+            )
+        }
+    }
+
+    if (playlistTarget != null || creatingPlaylist) {
+        PlaylistPickerSheet(
+            playlists = playlists,
+            loading = playlistsLoading,
+            song = playlistTarget,
+            startCreating = playlistTarget == null,
+            onDismiss = onDismissPlaylistPicker,
+            onAdd = { picked ->
+                playlistTarget?.let { song ->
+                    viewModel.addToPlaylists(picked, song) { added, alreadyThere, failed ->
+                        showQueueNotice(
+                            when {
+                                added > 1 -> context.resources.getQuantityString(
+                                    R.plurals.added_to_playlists_notice, added, added,
+                                )
+                                added == 1 -> context.getString(R.string.song_added_to_playlist)
+                                alreadyThere > 0 && failed == 0 ->
+                                    context.getString(R.string.song_already_in_playlist)
+                                else -> context.getString(R.string.failed)
+                            },
+                        )
+                    }
+                }
+            },
+            onCreate = { title, privacy ->
+                viewModel.createPlaylist(title, privacy, playlistTarget)
+            },
+        )
+    }
+
+    albumPlaylistTarget?.let { target ->
+        PlaylistPickerSheet(
+            playlists = playlists,
+            loading = playlistsLoading,
+            song = target.songs.firstOrNull(),
+            headerTitle = target.title,
+            onDismiss = onDismissAlbumPlaylistPicker,
+            onAdd = { picked ->
+                viewModel.addSongsToPlaylists(picked, target.songs) { added, alreadyThere, failed ->
+                    showQueueNotice(
+                        when {
+                            added > 0 -> context.getString(R.string.song_added_to_playlist)
+                            alreadyThere > 0 && failed == 0 -> context.getString(R.string.song_already_in_playlist)
+                            else -> context.getString(R.string.failed)
                         },
                     )
                 }
-            }
-        }
-
-        // ---- Update available (once per launch; held until the welcome is done) ----
-        if (showUpdateDialog && onboardingComplete) {
-            updateNotice?.let { update ->
-                UpdateAvailableDialog(
-                    version = update.version,
-                    notes = update.notes,
-                    hazeState = hazeState,
-                    // A download in progress keeps running behind the closed
-                    // sheet — only the sheet itself goes away. The top bar's
-                    // update icon reopens it onto whatever state it reached.
-                    onDismiss = { showUpdateDialog = false },
-                    onDownload = {
-                        if (update.apkUrl != null) {
-                            AppUpdateChecker.startDownload(context)
-                        } else {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
-                            showUpdateDialog = false
-                        }
-                    },
-                    onCancelDownload = {
-                        AppUpdateChecker.cancelDownload()
-                    },
-                    onInstall = {
-                        val ready = AppUpdateChecker.download.value as? AppUpdateChecker.DownloadState.Ready
-                        ready?.let { AppUpdateChecker.installApk(context, it.file) }
-                    },
-                    onOpenReleasePage = {
-                        AppUpdateChecker.resetDownload()
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
-                        showUpdateDialog = false
-                    },
+            },
+            onCreate = { title, privacy ->
+                viewModel.createPlaylistWithVideoIds(
+                    title = title,
+                    privacy = privacy,
+                    videoIds = target.songs.map { it.videoId },
+                    songs = target.songs,
                 )
-            }
-        }
-
-        if (showLyricsSources) {
-            BackHandler { showLyricsSources = false }
-            LyricsSourcesDialog(
-                hazeState = hazeState,
-                onDismiss = { showLyricsSources = false },
-            )
-        }
-
-        val sortMenuGlassTint = rememberSeamlessGlassTint(
-            palette = if (detail != null &&
-                (detail.type == BrowseType.ALBUM ||
-                    detail.type == BrowseType.PLAYLIST ||
-                    detail.type == BrowseType.ARTIST) &&
-                !isLocalDetail
-            ) detailPalette else null,
-            reduceMotion = reducePlayerMotion,
+            },
         )
-        CompositionLocalProvider(LocalGlassTintOverride provides sortMenuGlassTint) {
-            IosMenuPopover(
-                item = if (songSortMenuOpen) Unit else null,
-                anchor = sortMenuAnchor,
-                onDismiss = { songSortMenuOpen = false },
-                backdrop = pageBackdrop,
-                hazeState = hazeState,
-            ) {
-                val currentDetail = detail
-                val editable = currentDetail?.browseId?.let(viewModel::editablePlaylist)
-                SortMenuContent(
-                    selected = songSort,
-                    // Only a page whose files carry track tags — a local album —
-                    // has anything to sort by track number.
-                    offerTrackNumber = (currentDetail?.songs as? UiState.Success)?.data
-                        .orEmpty()
-                        .any { it.trackNumber != null },
-                    onSelect = { option ->
-                        currentDetail?.browseId?.let { AppSettings.setDetailSongSort(it, option) }
-                        songSortMenuOpen = false
-                    },
-                    onFlipDateDirection = {
-                        currentDetail?.browseId?.let { browseId ->
-                            val next = when (songSort) {
-                                SongSort.DATE_ADDED_DESC -> SongSort.DATE_ADDED_ASC
-                                SongSort.DATE_ADDED_ASC -> SongSort.DATE_ADDED_DESC
-                                else -> SongSort.DATE_ADDED_DESC
-                            }
-                            AppSettings.setDetailSongSort(browseId, next)
-                        }
-                    },
-                    onSaveOrderToYouTube = editable
-                        ?.takeIf { songSort != SongSort.DEFAULT }
-                        ?.let { ownedPlaylist ->
-                            {
-                                viewModel.pushPlaylistSortToYouTube(ownedPlaylist, songSort) { saved ->
-                                    if (saved) songSortMenuOpen = false
-                                }
-                            }
-                        },
-                    savingOrderToYouTube = playlistSyncing,
-                )
-            }
-            val menuFolder = detail?.browseId?.takeIf { it.isDeviceFolder() }
-            IosMenuPopover(
-                item = if (folderMenuOpen && menuFolder != null) menuFolder else null,
-                anchor = sortMenuAnchor,
-                onDismiss = { folderMenuOpen = false },
-                backdrop = pageBackdrop,
-                hazeState = hazeState,
-            ) { folderId ->
-                val downloadsFolder = folderId == "local:downloads"
-                val viewType = folderViewTypeOf(folderId)
-                FolderMenuContent(
-                    sort = folderSortOf(folderId),
-                    viewType = viewType,
-                    onSort = { option ->
-                        if (downloadsFolder) AppSettings.setDownloadedMusicSort(option)
-                        else AppSettings.setLocalMusicSort(option)
-                        folderMenuOpen = false
-                    },
-                    onToggleViewType = {
-                        val next = if (viewType == LibraryViewType.GRID) LibraryViewType.LIST else LibraryViewType.GRID
-                        if (downloadsFolder) AppSettings.setDownloadedMusicViewType(next)
-                        else AppSettings.setLocalMusicViewType(next)
-                        folderMenuOpen = false
-                    },
-                )
-            }
-        }
-
-        if (showAccountSelector) {
-            BackHandler { showAccountSelector = false }
-            AccountProfileSelector(
-                accounts = googleAccounts,
-                activeAccountId = activeAccountId,
-                activeProfileId = activeProfileId,
-                hazeState = hazeState,
-                onSelect = { selected, profile -> viewModel.selectProfile(selected.accountId, profile.profileId) },
-                onAddAccount = {
-                    showAccountSelector = false
-                    webSession = WebSessionMode.SIGN_IN
-                },
-                onRemoveAccount = { selected ->
-                    viewModel.removeAccount(selected.accountId)
-                    showAccountSelector = false
-                },
-                onOpenSettings = {
-                    showAccountSelector = false
-                    navigator.push(AppRoute.Settings)
-                },
-                onDismiss = { showAccountSelector = false },
-            )
-        }
-
-        if (showAppLanguage) {
-            BackHandler { showAppLanguage = false }
-            AppLanguageDialog(
-                hazeState = hazeState,
-                onDismiss = { showAppLanguage = false },
-            )
-        }
-
-        if (showTranslationLanguage) {
-            BackHandler { showTranslationLanguage = false }
-            TranslationLanguageDialog(
-                hazeState = hazeState,
-                onDismiss = { showTranslationLanguage = false },
-            )
-        }
-
-        if (showWebDavEditor) {
-            BackHandler { showWebDavEditor = false }
-            ServerEditorHost(
-                hazeState = hazeState,
-                title = stringResource(R.string.webdav),
-                description = stringResource(R.string.webdav_description),
-                fields = listOf(
-                    FieldConfig(
-                        initial = AppSettings.webdavUrl.value,
-                        placeholder = stringResource(R.string.webdav_server_url_hint),
-                        keyboardType = KeyboardType.Uri,
-                    ),
-                    FieldConfig(
-                        initial = AppSettings.webdavUsername.value,
-                        placeholder = stringResource(R.string.username),
-                    ),
-                    FieldConfig(
-                        initial = AppSettings.webdavPassword.value,
-                        placeholder = stringResource(R.string.password),
-                        keyboardType = KeyboardType.Password,
-                        isPassword = true,
-                    ),
-                ),
-                canSubmit = { it[0].isNotBlank() },
-                testFailedRes = R.string.webdav_test_failed,
-                onTest = { (url, username, password) ->
-                    com.music.bitchord.data.webdav.WebDavRepository.testConnection(
-                        url.trim(),
-                        username.trim(),
-                        password,
-                    )
-                },
-                onSave = { (url, username, password) ->
-                    AppSettings.setWebDavUrl(url.trim())
-                    AppSettings.setWebDavUsername(username.trim())
-                    AppSettings.setWebDavPassword(password)
-                    showWebDavEditor = false
-                },
-                onDismiss = { showWebDavEditor = false },
-            )
-        }
-
-        if (showSmbEditor) {
-            BackHandler { showSmbEditor = false }
-            ServerEditorHost(
-                hazeState = hazeState,
-                title = stringResource(R.string.smb),
-                description = stringResource(R.string.smb_description),
-                fields = listOf(
-                    FieldConfig(
-                        initial = AppSettings.smbHost.value,
-                        placeholder = stringResource(R.string.smb_server_hint),
-                        keyboardType = KeyboardType.Uri,
-                    ),
-                    FieldConfig(
-                        initial = AppSettings.smbShare.value,
-                        placeholder = stringResource(R.string.smb_share_hint),
-                    ),
-                    FieldConfig(
-                        initial = AppSettings.smbBasePath.value,
-                        placeholder = stringResource(R.string.smb_folder_hint),
-                    ),
-                    FieldConfig(
-                        initial = AppSettings.smbUsername.value,
-                        placeholder = stringResource(R.string.username),
-                    ),
-                    FieldConfig(
-                        initial = AppSettings.smbPassword.value,
-                        placeholder = stringResource(R.string.password),
-                        keyboardType = KeyboardType.Password,
-                        isPassword = true,
-                    ),
-                ),
-                canSubmit = { it[0].isNotBlank() && it[1].isNotBlank() },
-                testFailedRes = R.string.smb_test_failed,
-                onTest = { (host, share, folder, username, password) ->
-                    com.music.bitchord.data.smb.SmbRepository.testConnection(
-                        host.trim(),
-                        share.trim(),
-                        folder.trim(),
-                        username.trim(),
-                        password,
-                    )
-                },
-                onSave = { (host, share, folder, username, password) ->
-                    AppSettings.setSmbHost(host.trim())
-                    AppSettings.setSmbShare(share.trim())
-                    AppSettings.setSmbBasePath(folder.trim())
-                    AppSettings.setSmbUsername(username.trim())
-                    AppSettings.setSmbPassword(password)
-                    showSmbEditor = false
-                },
-                onDismiss = { showSmbEditor = false },
-            )
-        }
-
-        // A clash mid-upload, answered here so the scrim covers the tab bar
-        // and mini player like every other alert. Backing out is a skip —
-        // leaving the batch suspended on a dismissed dialog would hang the
-        // upload with no way to reach the question again.
-        uploadConflict?.let { req ->
-            var applyToAll by remember(req) { mutableStateOf(false) }
-            val answer: (com.music.bitchord.data.webdav.WebDavUploads.Choice) -> Unit = { choice ->
-                req.answer.complete(
-                    com.music.bitchord.data.webdav.WebDavUploads.Resolution(choice, applyToAll),
-                )
-            }
-            BackHandler { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) }
-            WebDavConflictAlert(
-                hazeState = hazeState,
-                fileName = req.fileName,
-                showApplyToAll = req.remaining > 0,
-                applyToAll = applyToAll,
-                onApplyToAllChange = { applyToAll = it },
-                onOverwrite = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.OVERWRITE) },
-                onKeepBoth = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.KEEP_BOTH) },
-                onSkip = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) },
-                onDismiss = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) },
-            )
-        }
-
-        if (editingSignatureApi) {
-            SignatureApiEditor(
-                hazeState = hazeState,
-                onDismiss = { editingSignatureApi = false },
-            )
-        }
-
-        confirmBitPerfect?.let { mode ->
-            ConfirmationAlert(
-                hazeState = hazeState,
-                title = stringResource(R.string.bit_perfect_confirm_title),
-                description = stringResource(R.string.bit_perfect_confirm_message),
-                confirmLabel = stringResource(R.string.enable),
-                onConfirm = {
-                    AppSettings.setBitPerfectMode(mode)
-                    confirmBitPerfect = null
-                },
-                onDismiss = { confirmBitPerfect = null },
-            )
-        }
-
-        // Google Drive backup's questions; see DriveBackupAlertsHost.
-        DriveBackupAlertsHost(
-            alerts = driveAlerts,
-            hazeState = hazeState,
-            // Back to the backup page, where the bar shows the restore running.
-            onRestoreStarted = { if (navigator.visibleRoute() == AppRoute.DriveDevices) navigator.pop() },
-        )
-
-        if (confirmFixedVolume) {
-            ConfirmationAlert(
-                hazeState = hazeState,
-                title = stringResource(R.string.usb_allow_fixed_volume_confirm_title),
-                description = stringResource(R.string.usb_allow_fixed_volume_confirm_message),
-                confirmLabel = stringResource(R.string.enable),
-                onConfirm = {
-                    AppSettings.setUsbAllowFixedVolume(true)
-                    confirmFixedVolume = false
-                },
-                onDismiss = { confirmFixedVolume = false },
-            )
-        }
-
-        // Over the page and its frosted bars, under nothing but the alerts.
-        DacVolumeHud(hazeState)
-
     }
+
+    if (offlinePlaylistTarget != null || creatingOfflinePlaylist) {
+        val offlinePlaylists by OfflinePlaylists.playlists.collectAsStateWithLifecycle()
+        val localPlaylistCovers by LocalPlaylistArtworkStore.covers.collectAsStateWithLifecycle()
+        val choices = remember(offlinePlaylists, localPlaylistCovers) {
+            offlinePlaylists.map { playlist ->
+                UserPlaylist(
+                    playlistId = playlist.id,
+                    title = playlist.title,
+                    subtitle = context.resources.getQuantityString(
+                        R.plurals.song_count_plural,
+                        playlist.songs.size,
+                        playlist.songs.size,
+                    ),
+                    thumbnailUrl = (localPlaylistCovers[playlist.browseId]
+                        ?: playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl })
+                        .takeUnless { playlist.isLiked },
+                )
+            }
+        }
+        PlaylistPickerSheet(
+            playlists = choices,
+            loading = false,
+            song = offlinePlaylistTarget,
+            startCreating = offlinePlaylistTarget == null,
+            offline = true,
+            onDismiss = onDismissOfflinePlaylistPicker,
+            onAdd = { picked ->
+                offlinePlaylistTarget?.let { song ->
+                    val result = OfflinePlaylists.add(picked.mapTo(HashSet()) { it.playlistId }, listOf(song))
+                    showQueueNotice(
+                        when {
+                            result.added > 1 -> context.resources.getQuantityString(
+                                R.plurals.added_to_playlists_notice, result.added, result.added,
+                            )
+                            result.added == 1 -> context.getString(R.string.song_added_to_playlist)
+                            result.alreadyThere > 0 -> context.getString(R.string.song_already_in_playlist)
+                            else -> context.getString(R.string.failed)
+                        },
+                    )
+                }
+            },
+            onCreate = { title, _ ->
+                OfflinePlaylists.create(title, listOfNotNull(offlinePlaylistTarget))
+                if (offlinePlaylistTarget != null) showQueueNotice(context.getString(R.string.song_added_to_playlist))
+            },
+        )
+    }
+}
+
+@Composable
+private fun BrowseMenuBody(
+    target: BrowseTarget,
+    signedIn: Boolean,
+    detail: DetailPage?,
+    playlists: List<UserPlaylist>,
+    viewModel: MainViewModel,
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    withBrowseSongs: (BrowseTarget, (List<Song>) -> Unit) -> Unit,
+    playSongsNext: (List<Song>) -> Unit,
+    addSongsToQueue: (List<Song>) -> Unit,
+    play: (List<Song>, Int) -> Unit,
+    startDownload: (List<Song>, DownloadTarget?) -> Unit,
+    onDismissBrowseActions: () -> Unit,
+    onRenameInSheet: () -> Unit,
+    browseRenameInSheet: Boolean,
+    onSetAlbumPlaylistTarget: (BrowseTarget) -> Unit,
+    onSetArtworkCustomizeTarget: (CustomizeArtworkTarget) -> Unit,
+    onStartReorder: (UserPlaylist) -> Unit,
+) {
+    val act: ((List<Song>) -> Unit) -> () -> Unit = { action ->
+        {
+            onDismissBrowseActions()
+            withBrowseSongs(target, action)
+        }
+    }
+    LaunchedEffect(target.browseId) {
+        viewModel.resolvePlaylistOwnership(target.browseId)
+        target.browseId
+            ?.takeIf { signedIn && !it.startsWith("local:") && target.type != BrowseType.ARTIST }
+            ?.let { viewModel.loadReleaseLibrary(it) }
+    }
+    val ownedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
+    val releaseLibraryMap by viewModel.releaseLibrary.collectAsStateWithLifecycle()
+    val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
+    val savedCollections by Downloads.collections.collectAsStateWithLifecycle()
+    val playlist = target.browseId
+        ?.takeIf { signedIn && ownedPlaylists[it] == true }
+        ?.let { id -> playlists.firstOrNull { it.browseId == id } }
+    val onPageDetailSaved = target.browseId != null &&
+        detail?.browseId == target.browseId &&
+        detail.library?.saved == true
+    val onCardSaved = target.browseId != null &&
+        releaseLibraryMap[target.browseId]?.saved == true
+    val canRemoveFromLibrary = signedIn &&
+        target.browseId?.startsWith("local:") == false &&
+        playlist == null &&
+        ((target.library?.saved == true && onPageDetailSaved) || onCardSaved)
+    val remote = target.browseId?.startsWith("local:") == false
+    val downloadable = remote ||
+        target.browseId?.startsWith("local:playlist:sp_local_") == true
+    val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
+    val pinnableId = target.browseId?.takeIf {
+        target.type == BrowseType.PLAYLIST &&
+            !it.startsWith(OfflinePlaylists.PREFIX) && !it.startsWith(LocalGroups.PREFIX)
+    }
+    val offlineEditable = OfflinePlaylists.get(target.browseId)?.takeUnless { it.isLiked }
+    val importEditable = localPlaylists.firstOrNull { it.browseId == target.browseId }
+    val downloadedPlaylistEditable = target.browseId
+        ?.let { Downloads.recordIdOf(it) }
+        ?.let { savedCollections[it] }
+        ?.takeIf { it.playlist }
+    BrowseActionsMenu(
+        target = target.copy(
+            playlist = playlist ?: offlineEditable?.let {
+                UserPlaylist(playlistId = it.id, title = it.title, subtitle = "", thumbnailUrl = null)
+            } ?: importEditable?.let {
+                UserPlaylist(playlistId = it.id, title = it.title, subtitle = "", thumbnailUrl = null)
+            },
+        ),
+        onRenameInSheet = onRenameInSheet,
+        startRenaming = browseRenameInSheet,
+        onPlayNext = act(playSongsNext),
+        onAddToQueue = act(addSongsToQueue),
+        onPlay = act { songs ->
+            QueueShuffle.disableForNextQueue()
+            play(songs, 0)
+        }.takeIf { target.fromCard },
+        onShuffle = act { songs ->
+            QueueShuffle.enableForNextQueue()
+            play(songs, songs.indices.random())
+        }.takeIf { target.fromCard },
+        onAddToPlaylists = if (target.type == BrowseType.ALBUM && target.browseId != null && signedIn) {
+            {
+                onDismissBrowseActions()
+                viewModel.loadPlaylists()
+                withBrowseSongs(target) { songs ->
+                    if (songs.isNotEmpty()) onSetAlbumPlaylistTarget(target.copy(songs = songs))
+                }
+            }
+        } else {
+            null
+        },
+        onRemoveFromLibrary = if (canRemoveFromLibrary) {
+            target.browseId?.let { id ->
+                {
+                    onDismissBrowseActions()
+                    if (onPageDetailSaved) {
+                        viewModel.toggleLibrary(id)
+                    } else {
+                        viewModel.toggleReleaseLibrary(id)
+                    }
+                }
+            }
+        } else {
+            null
+        },
+        onOpen = target.browseId
+            ?.takeIf { target.fromCard }
+            ?.let { id ->
+                {
+                    onDismissBrowseActions()
+                    viewModel.openDetail(
+                        browseId = id,
+                        title = target.title,
+                        subtitle = target.subtitle,
+                        thumbnailUrl = target.thumbnailUrl,
+                        type = target.type,
+                    )
+                }
+            },
+        onDownloadAll = act { songs ->
+            startDownload(
+                songs,
+                target.browseId
+                    ?.takeIf { target.type != BrowseType.ARTIST }
+                    ?.let { id ->
+                        DownloadTarget(
+                            id = id,
+                            title = target.title,
+                            subtitle = target.subtitle,
+                            thumbnailUrl = target.thumbnailUrl,
+                            playlist = target.type == BrowseType.PLAYLIST,
+                        )
+                    },
+            )
+        }.takeIf { downloadable },
+        onShare = target.browseId
+            ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) }
+            ?.let { id ->
+                {
+                    val url = if (target.type == BrowseType.PLAYLIST) {
+                        "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
+                    } else {
+                        "https://music.youtube.com/browse/$id"
+                    }
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, url)
+                    }
+                    context.startActivity(Intent.createChooser(sendIntent, target.title))
+                    onDismissBrowseActions()
+                }
+            },
+        isPinned = pinnableId != null && pinnableId in pinnedPlaylists,
+        onTogglePin = pinnableId?.let { id ->
+            {
+                val nowPinned = AppSettings.togglePinnedPlaylist(id)
+                if (!nowPinned && id !in pinnedPlaylists) {
+                    Toast.makeText(
+                        context,
+                        context.getString(
+                            R.string.pinned_playlist_limit,
+                            AppSettings.MAX_PINNED_PLAYLISTS,
+                        ),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                onDismissBrowseActions()
+            }
+        },
+        onCustomizeArtwork = (offlineEditable != null || importEditable != null || downloadedPlaylistEditable != null)
+            .takeIf { it }
+            ?.let {
+                val id = offlineEditable?.browseId ?: importEditable?.browseId ?: target.browseId
+                val title = offlineEditable?.title ?: importEditable?.title ?: downloadedPlaylistEditable?.title ?: target.title
+                val defaultThumb = offlineEditable?.songs?.firstNotNullOfOrNull { it.thumbnailUrl }
+                    ?: importEditable?.songs?.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                    ?: downloadedPlaylistEditable?.thumbnailUrl
+                id?.let { browseId ->
+                    {
+                        onDismissBrowseActions()
+                        onSetArtworkCustomizeTarget(
+                            CustomizeArtworkTarget(
+                                browseId = browseId,
+                                title = title,
+                                fallbackThumbnailUrl = defaultThumb,
+                            ),
+                        )
+                    }
+                }
+            },
+        onRename = playlist?.let { p ->
+            { name: String ->
+                onDismissBrowseActions()
+                viewModel.renamePlaylist(p, name)
+            }
+        } ?: offlineEditable?.let { p ->
+            { name: String ->
+                onDismissBrowseActions()
+                OfflinePlaylists.rename(p.browseId, name)
+                viewModel.retitleDetail(p.browseId, name.trim())
+            }
+        } ?: importEditable?.let { p ->
+            { name: String ->
+                onDismissBrowseActions()
+                com.music.bitchord.data.spotify.LocalPlaylistStore.renamePlaylist(p.browseId, name.trim())
+                viewModel.retitleDetail(p.browseId, name.trim())
+            }
+        },
+        onReorder = playlist?.let { p ->
+            {
+                onDismissBrowseActions()
+                onStartReorder(p)
+            }
+        },
+        onDelete = playlist?.let { p ->
+            {
+                onDismissBrowseActions()
+                viewModel.deletePlaylist(p)
+            }
+        } ?: offlineEditable?.let { p ->
+            {
+                onDismissBrowseActions()
+                if (detail?.browseId == p.browseId) viewModel.closeDetail()
+                OfflinePlaylists.delete(p.browseId)
+            }
+        } ?: importEditable?.let { p ->
+            {
+                onDismissBrowseActions()
+                if (detail?.browseId == p.browseId) viewModel.closeDetail()
+                com.music.bitchord.data.spotify.LocalPlaylistStore.deletePlaylist(p.browseId)
+            }
+        },
+        onDeleteDownload = target.downloadId?.let { id ->
+            {
+                onDismissBrowseActions()
+                scope.launch { Downloads.deleteCollection(context, id) }
+            }
+        },
+    )
+}
+
+@Composable
+private fun AppDialogsHost(
+    context: android.content.Context,
+    hazeState: HazeState,
+    onboardingComplete: Boolean,
+    showUpdateDialog: Boolean,
+    updateNotice: AppUpdateChecker.UpdateInfo?,
+    onDismissUpdateDialog: () -> Unit,
+    showLyricsSources: Boolean,
+    onDismissLyricsSources: () -> Unit,
+    showAccountSelector: Boolean,
+    googleAccounts: List<com.music.bitchord.auth.GoogleAccountSession>,
+    activeAccountId: String?,
+    activeProfileId: String?,
+    onSelectProfile: (String, String) -> Unit,
+    onAddAccount: () -> Unit,
+    onRemoveAccount: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onDismissAccountSelector: () -> Unit,
+    showAppLanguage: Boolean,
+    onDismissAppLanguage: () -> Unit,
+    showTranslationLanguage: Boolean,
+    onDismissTranslationLanguage: () -> Unit,
+    showWebDavEditor: Boolean,
+    onDismissWebDavEditor: () -> Unit,
+    showSmbEditor: Boolean,
+    onDismissSmbEditor: () -> Unit,
+    uploadConflict: com.music.bitchord.data.webdav.WebDavUploads.ConflictRequest?,
+    editingSignatureApi: Boolean,
+    onDismissSignatureApi: () -> Unit,
+    confirmBitPerfect: BitPerfectMode?,
+    onDismissBitPerfect: () -> Unit,
+    driveAlerts: DriveBackupAlerts,
+    onDriveRestoreStarted: () -> Unit,
+    confirmFixedVolume: Boolean,
+    onDismissFixedVolume: () -> Unit,
+) {
+    if (showUpdateDialog && onboardingComplete) {
+        updateNotice?.let { update ->
+            UpdateAvailableDialog(
+                version = update.version,
+                notes = update.notes,
+                hazeState = hazeState,
+                onDismiss = onDismissUpdateDialog,
+                onDownload = {
+                    if (update.apkUrl != null) {
+                        AppUpdateChecker.startDownload(context)
+                    } else {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+                        onDismissUpdateDialog()
+                    }
+                },
+                onCancelDownload = {
+                    AppUpdateChecker.cancelDownload()
+                },
+                onInstall = {
+                    val ready = AppUpdateChecker.download.value as? AppUpdateChecker.DownloadState.Ready
+                    ready?.let { AppUpdateChecker.installApk(context, it.file) }
+                },
+                onOpenReleasePage = {
+                    AppUpdateChecker.resetDownload()
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+                    onDismissUpdateDialog()
+                },
+            )
+        }
+    }
+
+    if (showLyricsSources) {
+        BackHandler { onDismissLyricsSources() }
+        LyricsSourcesDialog(
+            hazeState = hazeState,
+            onDismiss = onDismissLyricsSources,
+        )
+    }
+
+    if (showAccountSelector) {
+        BackHandler { onDismissAccountSelector() }
+        AccountProfileSelector(
+            accounts = googleAccounts,
+            activeAccountId = activeAccountId,
+            activeProfileId = activeProfileId,
+            hazeState = hazeState,
+            onSelect = { selected, profile -> onSelectProfile(selected.accountId, profile.profileId) },
+            onAddAccount = onAddAccount,
+            onRemoveAccount = { selected -> onRemoveAccount(selected.accountId) },
+            onOpenSettings = onOpenSettings,
+            onDismiss = onDismissAccountSelector,
+        )
+    }
+
+    if (showAppLanguage) {
+        BackHandler { onDismissAppLanguage() }
+        AppLanguageDialog(
+            hazeState = hazeState,
+            onDismiss = onDismissAppLanguage,
+        )
+    }
+
+    if (showTranslationLanguage) {
+        BackHandler { onDismissTranslationLanguage() }
+        TranslationLanguageDialog(
+            hazeState = hazeState,
+            onDismiss = onDismissTranslationLanguage,
+        )
+    }
+
+    if (showWebDavEditor) {
+        BackHandler { onDismissWebDavEditor() }
+        ServerEditorHost(
+            hazeState = hazeState,
+            title = stringResource(R.string.webdav),
+            description = stringResource(R.string.webdav_description),
+            fields = listOf(
+                FieldConfig(
+                    initial = AppSettings.webdavUrl.value,
+                    placeholder = stringResource(R.string.webdav_server_url_hint),
+                    keyboardType = KeyboardType.Uri,
+                ),
+                FieldConfig(
+                    initial = AppSettings.webdavUsername.value,
+                    placeholder = stringResource(R.string.username),
+                ),
+                FieldConfig(
+                    initial = AppSettings.webdavPassword.value,
+                    placeholder = stringResource(R.string.password),
+                    keyboardType = KeyboardType.Password,
+                    isPassword = true,
+                ),
+            ),
+            canSubmit = { it[0].isNotBlank() },
+            testFailedRes = R.string.webdav_test_failed,
+            onTest = { (url, username, password) ->
+                com.music.bitchord.data.webdav.WebDavRepository.testConnection(
+                    url.trim(),
+                    username.trim(),
+                    password,
+                )
+            },
+            onSave = { (url, username, password) ->
+                AppSettings.setWebDavUrl(url.trim())
+                AppSettings.setWebDavUsername(username.trim())
+                AppSettings.setWebDavPassword(password)
+                onDismissWebDavEditor()
+            },
+            onDismiss = onDismissWebDavEditor,
+        )
+    }
+
+    if (showSmbEditor) {
+        BackHandler { onDismissSmbEditor() }
+        ServerEditorHost(
+            hazeState = hazeState,
+            title = stringResource(R.string.smb),
+            description = stringResource(R.string.smb_description),
+            fields = listOf(
+                FieldConfig(
+                    initial = AppSettings.smbHost.value,
+                    placeholder = stringResource(R.string.smb_server_hint),
+                    keyboardType = KeyboardType.Uri,
+                ),
+                FieldConfig(
+                    initial = AppSettings.smbShare.value,
+                    placeholder = stringResource(R.string.smb_share_hint),
+                ),
+                FieldConfig(
+                    initial = AppSettings.smbBasePath.value,
+                    placeholder = stringResource(R.string.smb_folder_hint),
+                ),
+                FieldConfig(
+                    initial = AppSettings.smbUsername.value,
+                    placeholder = stringResource(R.string.username),
+                ),
+                FieldConfig(
+                    initial = AppSettings.smbPassword.value,
+                    placeholder = stringResource(R.string.password),
+                    keyboardType = KeyboardType.Password,
+                    isPassword = true,
+                ),
+            ),
+            canSubmit = { it[0].isNotBlank() && it[1].isNotBlank() },
+            testFailedRes = R.string.smb_test_failed,
+            onTest = { (host, share, folder, username, password) ->
+                com.music.bitchord.data.smb.SmbRepository.testConnection(
+                    host.trim(),
+                    share.trim(),
+                    folder.trim(),
+                    username.trim(),
+                    password,
+                )
+            },
+            onSave = { (host, share, folder, username, password) ->
+                AppSettings.setSmbHost(host.trim())
+                AppSettings.setSmbShare(share.trim())
+                AppSettings.setSmbBasePath(folder.trim())
+                AppSettings.setSmbUsername(username.trim())
+                AppSettings.setSmbPassword(password)
+                onDismissSmbEditor()
+            },
+            onDismiss = onDismissSmbEditor,
+        )
+    }
+
+    uploadConflict?.let { req ->
+        var applyToAll by remember(req) { mutableStateOf(false) }
+        val answer: (com.music.bitchord.data.webdav.WebDavUploads.Choice) -> Unit = { choice ->
+            req.answer.complete(
+                com.music.bitchord.data.webdav.WebDavUploads.Resolution(choice, applyToAll),
+            )
+        }
+        BackHandler { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) }
+        WebDavConflictAlert(
+            hazeState = hazeState,
+            fileName = req.fileName,
+            showApplyToAll = req.remaining > 0,
+            applyToAll = applyToAll,
+            onApplyToAllChange = { applyToAll = it },
+            onOverwrite = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.OVERWRITE) },
+            onKeepBoth = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.KEEP_BOTH) },
+            onSkip = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) },
+            onDismiss = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) },
+        )
+    }
+
+    if (editingSignatureApi) {
+        SignatureApiEditor(
+            hazeState = hazeState,
+            onDismiss = onDismissSignatureApi,
+        )
+    }
+
+    confirmBitPerfect?.let { mode ->
+        ConfirmationAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.bit_perfect_confirm_title),
+            description = stringResource(R.string.bit_perfect_confirm_message),
+            confirmLabel = stringResource(R.string.enable),
+            onConfirm = {
+                AppSettings.setBitPerfectMode(mode)
+                onDismissBitPerfect()
+            },
+            onDismiss = onDismissBitPerfect,
+        )
+    }
+
+    DriveBackupAlertsHost(
+        alerts = driveAlerts,
+        hazeState = hazeState,
+        onRestoreStarted = onDriveRestoreStarted,
+    )
+
+    if (confirmFixedVolume) {
+        ConfirmationAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.usb_allow_fixed_volume_confirm_title),
+            description = stringResource(R.string.usb_allow_fixed_volume_confirm_message),
+            confirmLabel = stringResource(R.string.enable),
+            onConfirm = {
+                AppSettings.setUsbAllowFixedVolume(true)
+                onDismissFixedVolume()
+            },
+            onDismiss = onDismissFixedVolume,
+        )
+    }
+
+    DacVolumeHud(hazeState)
 }
 
 /** UIKit's sheet curve: leaves at once, settles long — a sheet let go of, not pushed. */
@@ -5673,6 +5654,218 @@ private val OnboardingDismissEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
 private fun tween(durationMillis: Int) =
     androidx.compose.animation.core.tween<Float>(durationMillis)
+
+@Composable
+private fun WebSignInOverlay(
+    mode: WebSessionMode,
+    initialCookie: String?,
+    onDismiss: () -> Unit,
+    onCaptured: (com.music.bitchord.auth.CapturedSession, (Boolean) -> Unit) -> Unit,
+) {
+    BackHandler { onDismiss() }
+    var captureRequest by remember(mode) { mutableIntStateOf(0) }
+    var captureFailed by remember(mode) { mutableStateOf(false) }
+    var pageReady by remember(mode) { mutableStateOf(false) }
+    var confirmingProfile by remember(mode) { mutableStateOf(false) }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.close),
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = when (mode) {
+                            WebSessionMode.SIGN_IN -> stringResource(R.string.sign_in_youtube_music)
+                            WebSessionMode.SWITCH_CHANNEL -> stringResource(R.string.choose_profile)
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    if (pageReady) {
+                        Text(
+                            text = if (captureFailed) {
+                                stringResource(R.string.profile_unavailable)
+                            } else {
+                                stringResource(R.string.switch_profile_hint)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                        )
+                    }
+                }
+                if (pageReady) {
+                    TextButton(
+                        onClick = {
+                            captureFailed = false
+                            confirmingProfile = true
+                            captureRequest++
+                        },
+                        enabled = !confirmingProfile,
+                    ) {
+                        Text(
+                            if (confirmingProfile) stringResource(R.string.checking)
+                            else stringResource(R.string.use_this_profile),
+                        )
+                    }
+                }
+            }
+            YtMusicLoginScreen(
+                mode = mode,
+                initialCookie = initialCookie,
+                captureRequest = captureRequest,
+                onPageReady = { pageReady = it },
+                onCaptureUnavailable = {
+                    confirmingProfile = false
+                    captureFailed = true
+                },
+                onAutoCaptureStarted = {
+                    captureFailed = false
+                    confirmingProfile = true
+                },
+                onAutoCaptureCancelled = {
+                    confirmingProfile = false
+                },
+                onCaptured = { session ->
+                    onCaptured(session) { accepted ->
+                        confirmingProfile = false
+                        if (!accepted) captureFailed = true
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SortMenuPopovers(
+    detail: DetailPage?,
+    detailPalette: ArtworkPalette,
+    isLocalDetail: Boolean,
+    reducePlayerMotion: Boolean,
+    librarySortMenuOpen: Boolean,
+    librarySort: LibrarySort,
+    songSortMenuOpen: Boolean,
+    songSort: SongSort,
+    folderMenuOpen: Boolean,
+    sortMenuAnchor: Rect?,
+    pageBackdrop: SnapshotBackdrop,
+    hazeState: HazeState,
+    playlistSyncing: Boolean,
+    editablePlaylist: (String) -> com.music.bitchord.data.model.UserPlaylist?,
+    onPushPlaylistSort: (com.music.bitchord.data.model.UserPlaylist, SongSort, (Boolean) -> Unit) -> Unit,
+    folderViewTypeOf: (String) -> LibraryViewType,
+    folderSortOf: (String) -> LocalMusicSort,
+    onDismissLibrarySort: () -> Unit,
+    onDismissSongSort: () -> Unit,
+    onDismissFolderSort: () -> Unit,
+) {
+    val sortMenuGlassTint = rememberSeamlessGlassTint(
+        palette = if (detail != null &&
+            (detail.type == BrowseType.ALBUM ||
+                detail.type == BrowseType.PLAYLIST ||
+                detail.type == BrowseType.ARTIST) &&
+            !isLocalDetail
+        ) detailPalette else null,
+        reduceMotion = reducePlayerMotion,
+    )
+    CompositionLocalProvider(LocalGlassTintOverride provides sortMenuGlassTint) {
+        IosMenuPopover(
+            item = if (librarySortMenuOpen) Unit else null,
+            anchor = sortMenuAnchor,
+            onDismiss = onDismissLibrarySort,
+            backdrop = pageBackdrop,
+            hazeState = hazeState,
+        ) {
+            LibrarySort.entries.forEach { option ->
+                FrostedMenuRow(
+                    label = option.localizedLabel(),
+                    checked = option == librarySort,
+                    onClick = {
+                        AppSettings.setLibrarySort(option)
+                        onDismissLibrarySort()
+                    },
+                )
+            }
+        }
+        IosMenuPopover(
+            item = if (songSortMenuOpen) Unit else null,
+            anchor = sortMenuAnchor,
+            onDismiss = onDismissSongSort,
+            backdrop = pageBackdrop,
+            hazeState = hazeState,
+        ) {
+            val editable = detail?.browseId?.let(editablePlaylist)
+            SortMenuContent(
+                selected = songSort,
+                offerTrackNumber = (detail?.songs as? UiState.Success)?.data
+                    .orEmpty()
+                    .any { it.trackNumber != null },
+                onSelect = { option ->
+                    detail?.browseId?.let { AppSettings.setDetailSongSort(it, option) }
+                    onDismissSongSort()
+                },
+                onFlipDateDirection = {
+                    detail?.browseId?.let { browseId ->
+                        val next = when (songSort) {
+                            SongSort.DATE_ADDED_DESC -> SongSort.DATE_ADDED_ASC
+                            SongSort.DATE_ADDED_ASC -> SongSort.DATE_ADDED_DESC
+                            else -> SongSort.DATE_ADDED_DESC
+                        }
+                        AppSettings.setDetailSongSort(browseId, next)
+                    }
+                },
+                onSaveOrderToYouTube = editable
+                    ?.takeIf { songSort != SongSort.DEFAULT }
+                    ?.let { ownedPlaylist ->
+                        {
+                            onPushPlaylistSort(ownedPlaylist, songSort) { saved ->
+                                if (saved) onDismissSongSort()
+                            }
+                        }
+                    },
+                savingOrderToYouTube = playlistSyncing,
+            )
+        }
+        val menuFolder = detail?.browseId?.takeIf { it.isDeviceFolder() }
+        IosMenuPopover(
+            item = if (folderMenuOpen && menuFolder != null) menuFolder else null,
+            anchor = sortMenuAnchor,
+            onDismiss = onDismissFolderSort,
+            backdrop = pageBackdrop,
+            hazeState = hazeState,
+        ) { folderId ->
+            val downloadsFolder = folderId == "local:downloads"
+            val viewType = folderViewTypeOf(folderId)
+            FolderMenuContent(
+                sort = folderSortOf(folderId),
+                viewType = viewType,
+                onSort = { option ->
+                    if (downloadsFolder) AppSettings.setDownloadedMusicSort(option)
+                    else AppSettings.setLocalMusicSort(option)
+                    onDismissFolderSort()
+                },
+                onToggleViewType = {
+                    val next = if (viewType == LibraryViewType.GRID) LibraryViewType.LIST else LibraryViewType.GRID
+                    if (downloadsFolder) AppSettings.setDownloadedMusicViewType(next)
+                    else AppSettings.setLocalMusicViewType(next)
+                    onDismissFolderSort()
+                },
+            )
+        }
+    }
+}
 
 @Composable
 private fun LibrarySort.localizedLabel(): String = when (this) {

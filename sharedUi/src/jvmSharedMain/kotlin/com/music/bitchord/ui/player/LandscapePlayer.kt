@@ -464,7 +464,7 @@ internal fun LandscapeCredits(
                 val artistColor = if (chrome) brightRowInk().copy(alpha = 0.72f) else chromeWhite(0.55f)
                 MarqueeText(
                     text = song.title,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.W700),
                     color = if (chrome) sliderChromeInk() else Color.White,
                     onOverflowChange = { titleOverflowing = it },
                     // Before the title, in the artist line's colour.

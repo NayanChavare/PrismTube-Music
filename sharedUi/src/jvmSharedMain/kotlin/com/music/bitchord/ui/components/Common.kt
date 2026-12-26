@@ -74,6 +74,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -958,11 +961,26 @@ fun PillTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (focused) 14.dp else 20.dp,
+        animationSpec = ExpressiveMotion.defaultSpatial(),
+        label = "pillFieldCorner",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else Color.Transparent,
+        animationSpec = ExpressiveMotion.fastEffects(),
+        label = "pillFieldBorder",
+    )
+    val fieldShape = RoundedCornerShape(corner)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(40.dp)
-            .background(container, RoundedCornerShape(11.dp))
+            .clip(fieldShape)
+            .background(container, fieldShape)
+            .border(1.dp, borderColor, fieldShape)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -980,6 +998,7 @@ fun PillTextField(
             onValueChange = onValueChange,
             enabled = enabled,
             singleLine = true,
+            interactionSource = interactionSource,
             textStyle = MaterialTheme.typography.bodyMedium.copy(
                 fontSize = 15.sp,
                 color = MaterialTheme.colorScheme.onBackground,

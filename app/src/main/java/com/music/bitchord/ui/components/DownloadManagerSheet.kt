@@ -91,7 +91,7 @@ fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     // reads as a stutter rather than as progress.
     val progress by animateFloatAsState(
         targetValue = session.fraction,
-        animationSpec = tween(300),
+        animationSpec = ExpressiveMotion.fastEffects(),
         label = "downloadRingProgress",
     )
     val failed = session.failed > 0
@@ -100,7 +100,7 @@ fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
             failed -> MaterialTheme.colorScheme.error
             else -> MaterialTheme.colorScheme.primary
         },
-        animationSpec = tween(220),
+        animationSpec = ExpressiveMotion.fastEffects(),
         label = "downloadRingTint",
     )
 
@@ -111,15 +111,15 @@ fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
         // new width. Siblings move with the expanding slot and make room rather
         // than jumping directly to their final positions.
         enter = expandHorizontally(
-            animationSpec = tween(260),
+            animationSpec = ExpressiveMotion.defaultSpatial(),
             expandFrom = Alignment.End,
         ) + fadeIn(
-            animationSpec = tween(durationMillis = 160, delayMillis = 100),
+            animationSpec = ExpressiveMotion.fastEffects(),
         ),
         exit = fadeOut(
-            animationSpec = tween(120),
+            animationSpec = ExpressiveMotion.fastEffects(),
         ) + shrinkHorizontally(
-            animationSpec = tween(durationMillis = 220, delayMillis = 60),
+            animationSpec = ExpressiveMotion.defaultSpatial(),
             shrinkTowards = Alignment.End,
         ),
     ) {
