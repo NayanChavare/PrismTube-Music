@@ -85,7 +85,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             java.util.logging.LogManager.getLogManager().reset()
             java.util.logging.Logger.getLogger("").level = java.util.logging.Level.OFF
         }
-        ComposeUiFlags.isAdaptiveRefreshRateEnabled = false
+        ComposeUiFlags.isAdaptiveRefreshRateEnabled = android.os.Build.VERSION.SDK_INT >= 35
         // The per-app language picker, which YouTube Music's `hl` follows.
         // Full tag (zh-Hant / zh-Hans preserved); Innertube maps to hl/gl.
         Innertube.appLanguage = { AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag() }
@@ -103,12 +103,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // nothing that runs after startup can see any of them half open.
         val backgroundInit = thread(name = "startup-init") {
             AndroidStreamHooks.initMorphe(this)
-            // Its own directory: canvas clips are looping video, not audio, and
-            // belong in a cache AudioCache's own limit and eviction policy were
-            // never sized for. See CanvasCache's doc for why this one exists at
-            // all — it is the fix for canvas clips re-fetching the same few
-            // seconds of video from the network on every loop.
-            CanvasCache.init(this)
+        }
+        // Open Canvas video disk cache asynchronously; CanvasCache falls back to
+        // direct streaming if a clip mounts before the index finishes loading.
+        CoroutineScope(Dispatchers.IO).launch {
+            CanvasCache.init(this@BitChordApplication)
         }
         // Migration-safe: an old single cookie becomes the first encrypted
         // session, while newer installs restore the profile the listener chose.

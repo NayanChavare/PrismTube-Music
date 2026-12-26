@@ -608,7 +608,10 @@ fun DetailScreen(
                 // math honest once the width it's fed is no longer guaranteed to be
                 // the narrow one it was written for.
                 val artHeight = (maxWidth / ARTIST_PHOTO_RATIO).coerceAtMost(maxHeight * 0.6f)
-                val sleeveSize = (maxWidth * SLEEVE_FRACTION).coerceAtMost(maxHeight * SLEEVE_MAX_HEIGHT)
+                // Keep the Play / Shuffle / Download row clear above the floating
+                // mini-player on shorter landscape screens without altering portrait.
+                val sleeveMaxHeight = if (maxWidth > maxHeight) 0.36f else SLEEVE_MAX_HEIGHT
+                val sleeveSize = (maxWidth * SLEEVE_FRACTION).coerceAtMost(maxHeight * sleeveMaxHeight)
                 val fullBleedSleeve = fullBleedArtwork && maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
@@ -1724,42 +1727,17 @@ private fun PageBackground(
                 )
             }
 
-            // The same sleeve, blurred and faded in over the lower half, so the
-            // picture loses its detail before it loses its colour — a merge
-            // rather than a fade to a flat tint. The same request as the sharp
-            // copy, so it is a memory-cache hit and lands on the same frame.
-            if (softenFoot) {
-                AsyncImage(
-                    model = art,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .matchParentSize()
-                        // Offscreen so the mask cuts the blurred result rather
-                        // than each draw beneath it.
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(SOFT_FOOT_MASK, blendMode = BlendMode.DstIn)
-                        }
-                        // Rectangle keeps the edges clamped to the picture's own
-                        // colour rather than fading to transparent at the foot.
-                        .blur(SOFT_FOOT_BLUR, BlurredEdgeTreatment.Rectangle),
-                )
-            }
-
             // Ends on the page colour at full strength, so there is no edge
-            // left where the artwork stops. Eased rather than run straight: a
-            // gradient that changes slope at a stop shows a line at that stop,
-            // however close the colours either side of it are.
+            // left where the artwork stops. Stronger eased stops replace the
+            // expensive offscreen DstIn + live RenderEffect blur pass.
             Box(
                 Modifier
                     .matchParentSize()
                     .background(
                         Brush.verticalGradient(
-                            0.45f to Color.Transparent,
-                            0.65f to palette.wash.copy(alpha = 0.30f),
-                            0.82f to palette.wash.copy(alpha = 0.72f),
+                            (if (softenFoot) 0.36f else 0.45f) to Color.Transparent,
+                            (if (softenFoot) 0.58f else 0.65f) to palette.wash.copy(alpha = if (softenFoot) 0.36f else 0.30f),
+                            (if (softenFoot) 0.78f else 0.82f) to palette.wash.copy(alpha = if (softenFoot) 0.76f else 0.72f),
                             0.94f to palette.wash.copy(alpha = 0.95f),
                             1.00f to palette.wash,
                         ),

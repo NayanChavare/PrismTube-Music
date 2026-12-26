@@ -52,9 +52,9 @@ private object MorphGeometry {
 /** Pulse numbers are APPROX fits; the footage does not isolate scale from blur. */
 private object PlayPauseMotionSpec {
     const val Threshold = 0.0001f
-    // Same spring as NowPlayingScreen's artScale; artwork itself is untouched.
-    const val MorphDamping = Spring.DampingRatioLowBouncy
-    const val MorphStiffness = Spring.StiffnessLow
+    // Matches NowPlayingScreen's artScale (ExpressiveMotion.defaultSpatial).
+    const val MorphDamping = 0.8f
+    const val MorphStiffness = 380f
     // The clip pinches almost to a point, not merely to 80% size. Its tiny,
     // blurred frames cannot establish an exact minimum; 0.12 is an APPROX fit.
     const val DipScale = 0.12f

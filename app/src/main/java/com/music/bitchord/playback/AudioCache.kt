@@ -1449,6 +1449,7 @@ object AudioCache {
      * the failure worth spending a fetch on again.
      */
     private const val MAX_ALIGNMENT_HEAD_ROUNDS = 3
+    private const val MAX_ALIGNMENT_CACHE_ENTRIES = 512
 
     /**
      * Gap kept before a retry claims the track again. Claiming and registering
@@ -1575,6 +1576,10 @@ object AudioCache {
         // One round per track per session, and it is sized correctly up front
         // rather than grown into. See [analysisHeadSize] for why growing it was
         // the wrong shape.
+        if (analysisHeads.size >= MAX_ALIGNMENT_CACHE_ENTRIES) {
+            analysisHeads.clear()
+            analysisHeadWant.clear()
+        }
         if (analysisHeads.putIfAbsent(videoId, true) != null) return
         // Checked before the round is claimed, so the playback thread pays a set
         // lookup per tick rather than queueing coroutines four times a second on
@@ -1857,6 +1862,7 @@ object AudioCache {
         // entry. Cold is the one state where the list is guaranteed to change
         // next, so cold is the one state that cannot be cached.
         if (keys.isNotEmpty()) {
+            if (renditionKeys.size >= MAX_ALIGNMENT_CACHE_ENTRIES) renditionKeys.clear()
             renditionKeys[videoId] = now to keys
         } else {
             renditionKeys.remove(videoId)

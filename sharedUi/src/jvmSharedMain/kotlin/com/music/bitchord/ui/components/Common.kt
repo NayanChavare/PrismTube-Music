@@ -921,7 +921,12 @@ fun MessageState(
             textAlign = TextAlign.Center,
         )
         if (actionLabel != null && onAction != null) {
-            Button(onClick = onAction) { Text(actionLabel) }
+            val actionInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            Button(
+                onClick = onAction,
+                interactionSource = actionInteraction,
+                modifier = Modifier.expressivePressScale(actionInteraction, targetScale = 0.94f),
+            ) { Text(actionLabel) }
         }
     }
 }

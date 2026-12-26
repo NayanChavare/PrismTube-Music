@@ -2066,10 +2066,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var exploreRequested = false
+    private var exploreArtworkJob: Job? = null
 
-    /** Call when the Explore tab becomes visible; loads it the first time. */
+    /** Call when the Explore tab becomes visible; loads initially and retries if incomplete. */
     fun onExploreShown() {
-        if (!exploreRequested) loadExplore()
+        val current = _explore.value
+        val items = (current as? UiState.Success)?.data?.flatMap(MoodGenreSection::items).orEmpty()
+        val incomplete = current is UiState.Error ||
+            (current is UiState.Success && (current.data.size < 2 || items.none { it.thumbnailUrl != null }))
+        if (!exploreRequested || (incomplete && Feed.EXPLORE !in inFlightRefreshes)) {
+            if (!exploreRequested) loadExplore() else refresh(Feed.EXPLORE, silent = true)
+        }
     }
 
     /** Whose mixes are on screen, so an account switch loads the new listener's. */
@@ -2104,7 +2111,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun fetchExplore() {
-        val state = YtMusicRepository.moodAndGenres().fold(
+        var result = YtMusicRepository.moodAndGenres()
+        // YouTube Music occasionally returns only the Moods section (missing Genres)
+        // on a cold initial browse; retry once before publishing a partial grid.
+        val firstSections = result.getOrNull()
+        if (firstSections != null && firstSections.size < 2) {
+            val retry = YtMusicRepository.moodAndGenres()
+            val retrySections = retry.getOrNull()
+            if (retrySections != null && retrySections.size > firstSections.size) {
+                result = retry
+            }
+        }
+        val state = result.fold(
             onSuccess = { sections ->
                 if (sections.isEmpty()) {
                     UiState.Error(text(R.string.nothing_to_explore))
@@ -2124,7 +2142,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * without saturating the browse client or delaying the category list.
      */
     private fun loadMoodGenreArtwork(sections: List<MoodGenreSection>) {
-        viewModelScope.launch {
+        exploreArtworkJob?.cancel()
+        exploreArtworkJob = viewModelScope.launch {
             val limiter = Semaphore(4)
             coroutineScope {
                 sections.flatMap(MoodGenreSection::items).forEach { item ->
@@ -2132,16 +2151,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         val artwork = limiter.withPermit {
                             YtMusicRepository.moodGenreArtwork(item.browseId, item.params).getOrNull()
                         } ?: return@launch
-                        val current = (_explore.value as? UiState.Success)?.data ?: return@launch
-                        _explore.value = UiState.Success(current.map { section ->
-                            section.copy(items = section.items.map { currentItem ->
-                                if (currentItem.browseId == item.browseId && currentItem.params == item.params) {
-                                    currentItem.copy(thumbnailUrl = artwork)
-                                } else {
-                                    currentItem
-                                }
-                            })
-                        })
+                        _explore.update { state ->
+                            val current = (state as? UiState.Success)?.data ?: return@update state
+                            UiState.Success(
+                                current.map { section ->
+                                    section.copy(
+                                        items = section.items.map { currentItem ->
+                                            if (currentItem.browseId == item.browseId && currentItem.params == item.params) {
+                                                currentItem.copy(thumbnailUrl = artwork)
+                                            } else {
+                                                currentItem
+                                            }
+                                        },
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }

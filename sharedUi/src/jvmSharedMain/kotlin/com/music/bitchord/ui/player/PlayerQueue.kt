@@ -1,5 +1,8 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.music.bitchord.ui.components.expressivePressScale
+
 import com.music.bitchord.ui.components.trackArtSize
 import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.sharedui.resources.*
@@ -677,9 +680,16 @@ internal fun InlineQueue(
                 modifier = Modifier.weight(1f),
             )
             if (selectionState.active) {
+                val selectAllInteraction = remember { MutableInteractionSource() }
                 TextButton(
                     onClick = { selectionState.selectAll(allTracks) },
                     enabled = !selectionState.busy && allTracks.isNotEmpty(),
+                    interactionSource = selectAllInteraction,
+                    modifier = Modifier.expressivePressScale(
+                        selectAllInteraction,
+                        enabled = !selectionState.busy && allTracks.isNotEmpty(),
+                        targetScale = 0.93f,
+                    ),
                 ) {
                     Text(
                         stringResource(Res.string.queue_select_all),

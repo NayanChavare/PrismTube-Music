@@ -19,6 +19,10 @@ object LastPlayed {
 
     private lateinit var prefs: SharedPreferences
     private val json = Json { ignoreUnknownKeys = true }
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "ptmusic-last-played").apply { isDaemon = true }
+    }
+    @Volatile private var generation = 0L
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -52,9 +56,8 @@ object LastPlayed {
     }
 
     /**
-     * Atomically replaces the restart snapshot and waits until it reaches disk.
-     * Used at an explicit queue boundary, where restoring the queue from before
-     * that boundary would be worse than the small cost of a synchronous write.
+     * Atomically replaces the restart snapshot off the main/playback thread,
+     * preserving write order via [writer] so queue switches never stall on fsync.
      */
     fun saveQueueImmediately(songs: List<Song>, index: Int, positionMs: Long) {
         if (songs.isEmpty()) {
@@ -63,17 +66,23 @@ object LastPlayed {
         }
         val safeIndex = index.coerceIn(songs.indices)
         val bounds = window(songs.size, safeIndex)
-        val stored = StoredQueue(
-            tracks = songs.subList(bounds.first, bounds.last + 1).map { StoredTrack.from(it) },
-        )
-        val encoded = runCatching {
-            json.encodeToString(StoredQueue.serializer(), stored)
-        }.getOrNull() ?: return
-        prefs.edit()
-            .putString(KEY_QUEUE, encoded)
-            .putInt(KEY_INDEX, safeIndex - bounds.first)
-            .putLong(KEY_POSITION, positionMs.coerceAtLeast(0L))
-            .commit()
+        val snapshot = songs.subList(bounds.first, bounds.last + 1).toList()
+        val relIndex = safeIndex - bounds.first
+        val safePos = positionMs.coerceAtLeast(0L)
+        val gen = synchronized(this) { ++generation }
+        writer.execute {
+            if (gen != generation) return@execute
+            val stored = StoredQueue(tracks = snapshot.map { StoredTrack.from(it) })
+            val encoded = runCatching {
+                json.encodeToString(StoredQueue.serializer(), stored)
+            }.getOrNull() ?: return@execute
+            if (gen != generation) return@execute
+            prefs.edit()
+                .putString(KEY_QUEUE, encoded)
+                .putInt(KEY_INDEX, relIndex)
+                .putLong(KEY_POSITION, safePos)
+                .commit()
+        }
     }
 
     /** Update only cheap scalar state; this performs no queue conversion or JSON work. */
@@ -114,7 +123,12 @@ object LastPlayed {
 
     /** Remove a stale queue before another one is installed. */
     fun clearImmediately() {
-        prefs.edit().clear().commit()
+        val gen = synchronized(this) { ++generation }
+        prefs.edit().clear().apply()
+        writer.execute {
+            if (gen != generation) return@execute
+            prefs.edit().clear().commit()
+        }
     }
 
     @Serializable

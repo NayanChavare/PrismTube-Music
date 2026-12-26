@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.ui.components.expressivePressScale
+
 import com.music.bitchord.ui.icons.SfIcons
 import android.content.Context
 import androidx.annotation.StringRes
@@ -1537,12 +1539,15 @@ fun SettingsScreen(
                 Text(stringResource(R.string.import_backup_warning))
             },
             confirmButton = {
+                val confirmInteraction = remember { MutableInteractionSource() }
                 TextButton(
                     onClick = {
                         confirmImport = false
                         importPicker.launch(arrayOf("application/json", "text/plain", "*/*"))
                     },
+                    interactionSource = confirmInteraction,
                     shape = CircleShape,
+                    modifier = Modifier.expressivePressScale(confirmInteraction, targetScale = 0.94f),
                     colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -1555,9 +1560,12 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
+                val dismissInteraction = remember { MutableInteractionSource() }
                 TextButton(
                     onClick = { confirmImport = false },
+                    interactionSource = dismissInteraction,
                     shape = CircleShape,
+                    modifier = Modifier.expressivePressScale(dismissInteraction, targetScale = 0.94f),
                 ) {
                     Text(stringResource(R.string.cancel))
                 }

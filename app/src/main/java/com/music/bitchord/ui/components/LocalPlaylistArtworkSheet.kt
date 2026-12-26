@@ -378,7 +378,7 @@ fun LocalPlaylistArtworkSheet(
             contentPadding = PaddingValues(horizontal = 2.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            items(ArtworkPatternStyle.entries) { style ->
+            items(ArtworkPatternStyle.entries, key = { it.name }) { style ->
                 val thumb = remember(style, selectedTheme) {
                     renderLocalPlaylistArtworkBitmap(
                         sizePx = 144,
@@ -389,11 +389,16 @@ fun LocalPlaylistArtworkSheet(
                     )
                 }
                 val active = style == selectedStyle
+                val styleInteraction = remember { MutableInteractionSource() }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
+                        .expressivePressScale(styleInteraction, targetScale = 0.93f)
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { selectedStyle = style }
+                        .clickable(
+                            interactionSource = styleInteraction,
+                            indication = androidx.compose.foundation.LocalIndication.current,
+                        ) { selectedStyle = style }
                         .padding(4.dp),
                 ) {
                     Box(

@@ -1375,10 +1375,7 @@ fun NowPlayingScreen(
     // Signature Apple Music touch: the sleeve shrinks back while paused.
     val artScale by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0.86f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessLow,
-        ),
+        animationSpec = ExpressiveMotion.defaultSpatial(),
         label = "artScale",
     )
 

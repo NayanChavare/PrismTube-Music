@@ -543,16 +543,35 @@ private fun CardMotion(
     // the frame it lands back on the mini player. The still under it comes back
     // as it goes.
     var mounted by remember { mutableStateOf(false) }
+    var idleExpired by remember { mutableStateOf(false) }
     LaunchedEffect(motion, mayPlay, scrolling) {
         when {
             // The row has handed the slot on, and it does that only at rest.
-            !mayPlay -> mounted = false
-            motion -> if (!mounted) {
-                delay(CLIP_START_DELAY_MS)
-                snapshotFlow { scrolling() }.first { !it }
-                mounted = true
+            !mayPlay -> {
+                idleExpired = false
+                mounted = false
+            }
+            motion -> {
+                while (true) {
+                    snapshotFlow { scrolling() }.first { !it }
+                    idleExpired = false
+                    if (!mounted) {
+                        delay(CLIP_START_DELAY_MS)
+                        snapshotFlow { scrolling() }.first { !it }
+                        mounted = true
+                    }
+                    delay(CLIP_IDLE_CAP_MS)
+                    if (!scrolling()) {
+                        idleExpired = true
+                        delay(CLIP_RELEASE_DELAY_MS)
+                        mounted = false
+                        // Stay dormant until the user scrolls again or revisits Home.
+                        snapshotFlow { scrolling() }.first { it }
+                    }
+                }
             }
             else -> {
+                idleExpired = false
                 delay(CLIP_RELEASE_DELAY_MS)
                 mounted = false
             }
@@ -564,11 +583,11 @@ private fun CardMotion(
     // this card alone that recomposes as a scroll starts and ends.
     CanvasArtworkPlayer(
         canvas = canvas,
-        isPlaying = true,
+        isPlaying = !idleExpired,
         modifier = modifier,
         bottomFade = bottomFade,
         onCoverChanged = onCover,
-        pausedForTransition = !motion || scrolling(),
+        pausedForTransition = !motion || scrolling() || idleExpired,
     )
 }
 
@@ -577,6 +596,9 @@ private fun CardMotion(
  * player: long enough for a player closing or a page settling to be finished.
  */
 private const val CLIP_START_DELAY_MS = 2_000L
+
+/** Pause and release Home's idle looping video cover after a few seconds. */
+private const val CLIP_IDLE_CAP_MS = 10_000L
 
 /**
  * How long a clip stays paused and mounted once the page stops being looked at
@@ -657,6 +679,8 @@ private fun String?.whenArtworkReady(): String? = if (LocalArtworkImages.current
 /** One full breath of the stations' motion. Slow on purpose: it is a cover, not a spinner. */
 private const val STATION_PERIOD_MS = 9_000
 private const val STATION_FRAME_GAP_MS = 250L
+/** Pause idle ambient mood/station motion after two 9s breaths until scrolled or revisited. */
+private const val IDLE_MOTION_CAP_MS = 18_000L
 
 /**
  * Shared monotonic elapsed clock (ms) for all animated cards in a [TopPicksShelf].
@@ -673,14 +697,23 @@ private fun rememberTopPicksClockMs(frameGapMs: Long = STATION_FRAME_GAP_MS): St
     LaunchedEffect(running, frameGapMs, scrolling) {
         if (!running) return@LaunchedEffect
         var lastNanos = Long.MIN_VALUE
+        var idleRunMs = 0L
         while (true) {
             if (scrolling()) {
                 snapshotFlow { scrolling() }.first { !it }
                 lastNanos = Long.MIN_VALUE
+                idleRunMs = 0L
+            }
+            if (idleRunMs >= IDLE_MOTION_CAP_MS) {
+                // Wait for the next scroll gesture before waking Home frames again.
+                snapshotFlow { scrolling() }.first { it }
+                continue
             }
             withFrameNanos { now ->
                 if (lastNanos != Long.MIN_VALUE) {
-                    elapsedMs.longValue += ((now - lastNanos) / 1_000_000L).coerceAtLeast(0L)
+                    val dtMs = ((now - lastNanos) / 1_000_000L).coerceAtLeast(0L)
+                    elapsedMs.longValue += dtMs
+                    idleRunMs += dtMs
                 }
                 lastNanos = now
             }
@@ -718,16 +751,24 @@ private fun loopPhase(
     LaunchedEffect(running, periodMs, frameGapMs, scrolling) {
         if (!running) return@LaunchedEffect
         var last = Long.MIN_VALUE
+        var idleRunMs = 0L
         while (true) {
             if (scrolling()) {
                 // No frames asked for until it's over, so nothing is redrawn;
                 // the time spent waiting isn't counted toward the loop.
                 snapshotFlow { scrolling() }.first { !it }
                 last = Long.MIN_VALUE
+                idleRunMs = 0L
+            }
+            if (idleRunMs >= IDLE_MOTION_CAP_MS) {
+                snapshotFlow { scrolling() }.first { it }
+                continue
             }
             withFrameNanos { now ->
                 if (last != Long.MIN_VALUE) {
-                    phase.floatValue = (phase.floatValue + (now - last) / (periodMs * 1_000_000f)) % 1f
+                    val dtNanos = (now - last).coerceAtLeast(0L)
+                    phase.floatValue = (phase.floatValue + dtNanos / (periodMs * 1_000_000f)) % 1f
+                    idleRunMs += dtNanos / 1_000_000L
                 }
                 last = now
             }

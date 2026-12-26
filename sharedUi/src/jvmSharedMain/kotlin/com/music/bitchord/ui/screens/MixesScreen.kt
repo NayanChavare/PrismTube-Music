@@ -27,10 +27,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import com.music.bitchord.ui.player.rememberFullArtworkBlurImage
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -231,18 +232,25 @@ private fun StationTile(
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress),
     ) {
-        AsyncImage(
-            model = item.thumbnailUrl.artworkAt(TILE_BLUR_ART_PX),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = TILE_BLUR_OVERSCAN
-                    scaleY = TILE_BLUR_OVERSCAN
-                }
-                .blur(TILE_BLUR_RADIUS),
-        )
+        // Pre-blurred bitmap instead of a live per-tile RenderEffect blur on
+        // every scroll frame.
+        val blurredArt = rememberFullArtworkBlurImage(item.thumbnailUrl, artPx = TILE_BLUR_ART_PX)
+        if (blurredArt != null) {
+            val painter = remember(blurredArt) { BitmapPainter(blurredArt) }
+            Image(
+                painter = painter,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            AsyncImage(
+                model = item.thumbnailUrl.artworkAt(TILE_BLUR_ART_PX),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         // A light veil, so a pale wash still carries the white mark and name.
         Box(
             Modifier
@@ -484,10 +492,6 @@ private val WIDE_GRID_WIDTH = 600.dp
 
 /** Small enough that stretching it to a tile leaves only colour. */
 private const val TILE_BLUR_ART_PX = 48
-private val TILE_BLUR_RADIUS = 24.dp
-
-/** How far past the tile the blurred art is drawn, so its soft rim is clipped off. */
-private const val TILE_BLUR_OVERSCAN = 1.5f
 private const val TILE_VEIL_ALPHA = 0.18f
 
 /** The mark's width against the tile's. */

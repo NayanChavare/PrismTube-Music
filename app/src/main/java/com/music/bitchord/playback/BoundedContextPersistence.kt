@@ -151,7 +151,7 @@ object BoundedContextPersistence {
     fun clearImmediately() {
         generation += 1
         pending = null
-        prefs.edit().clear().commit()
+        prefs.edit().clear().apply()
     }
 
     /** Visible to JVM tests; the Android wrapper above remains the only writer. */

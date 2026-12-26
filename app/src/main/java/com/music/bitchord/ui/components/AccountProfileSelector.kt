@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -97,7 +99,7 @@ fun AccountProfileSelector(
     Column(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .48f))
             .clickable(onClick = onDismiss),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.End,
     ) {
         Surface(
             color = Color.Transparent,
@@ -105,6 +107,7 @@ fun AccountProfileSelector(
             shape = shape,
             modifier = Modifier
                 .padding(top = 56.dp, start = 20.dp, end = 20.dp)
+                .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .expressiveDialogPopIn()
                 .clip(shape)
@@ -135,32 +138,73 @@ fun AccountProfileSelector(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(20.dp, 18.dp, 20.dp, 8.dp)) }
                 accounts.forEach { account ->
-                item {
+                item(key = "header:${account.accountId}") {
                     Text(account.email.ifBlank { account.name.ifBlank { stringResource(R.string.accounts) } },
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(20.dp, 12.dp, 20.dp, 4.dp))
                 }
-                items(account.profiles.size) { index ->
+                items(
+                    count = account.profiles.size,
+                    key = { "${account.accountId}:${account.profiles[it].profileId}" },
+                ) { index ->
                     val profile = account.profiles[index]
-                    ProfileRow(profile, account.accountId == activeAccountId && profile.profileId == activeProfileId,
-                        managing, { onSelect(account, profile); onDismiss() }, { onRemoveAccount(account) })
+                    val selected = account.accountId == activeAccountId && profile.profileId == activeProfileId
+                    ProfileRow(
+                        profile = profile,
+                        selected = selected,
+                        managing = managing,
+                        shape = expressiveSegmentShape(index = index, count = account.profiles.size, selected = selected),
+                        onClick = { onSelect(account, profile); onDismiss() },
+                        onRemove = { onRemoveAccount(account) },
+                    )
+                    if (index < account.profiles.lastIndex) Spacer(Modifier.height(2.dp))
                 }
                 }
-                item { SelectorAction(SfIcons.Add, stringResource(R.string.add_account), onClick = onAddAccount) }
-                item { SelectorAction(SfIcons.Close, stringResource(R.string.manage_accounts)) { managing = !managing } }
-                item { SelectorAction(SfIcons.Settings, stringResource(R.string.settings), onClick = onOpenSettings) }
+                item { Spacer(Modifier.height(8.dp)) }
+                item { SelectorAction(SfIcons.Add, stringResource(R.string.add_account), expressiveSegmentShape(0, 3), onClick = onAddAccount) }
+                item { Spacer(Modifier.height(2.dp)) }
+                item { SelectorAction(SfIcons.Close, stringResource(R.string.manage_accounts), expressiveSegmentShape(1, 3)) { managing = !managing } }
+                item { Spacer(Modifier.height(2.dp)) }
+                item { SelectorAction(SfIcons.Settings, stringResource(R.string.settings), expressiveSegmentShape(2, 3), onClick = onOpenSettings) }
             }
         }
     }
 }
 
-@Composable private fun ProfileRow(profile: YouTubeProfile, selected: Boolean, managing: Boolean,
-    onClick: () -> Unit, onRemove: () -> Unit) {
+@Composable private fun ProfileRow(
+    profile: YouTubeProfile,
+    selected: Boolean,
+    managing: Boolean,
+    shape: androidx.compose.foundation.shape.RoundedCornerShape,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+) {
     val description = stringResource(if (selected) R.string.selected_account else R.string.switch_account)
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.RadioButton, onClick = if (managing) onRemove else onClick)
-        .semantics { contentDescription = description }
-        .padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val fill = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f)
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .expressivePressScale(interaction, targetScale = 0.97f)
+            .clip(shape)
+            .background(fill)
+            .heightIn(min = 56.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                role = Role.RadioButton,
+                onClick = if (managing) onRemove else onClick,
+            )
+            .semantics { contentDescription = description }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (profile.avatar != null) AsyncImage(profile.avatar, null, Modifier.size(38.dp).clip(MaterialTheme.shapes.extraLarge))
         else Icon(SfIcons.AccountPlaceholder, null, Modifier.size(38.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) {
@@ -176,11 +220,29 @@ fun AccountProfileSelector(
 @Composable private fun SelectorAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    shape: androidx.compose.foundation.shape.RoundedCornerShape,
     iconSize: Dp = 24.dp,
     onClick: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = label }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .expressivePressScale(interaction, targetScale = 0.97f)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f))
+            .heightIn(min = 52.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = label }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         // In the avatars' column, so the labels line up with the names above.
         Box(Modifier.width(38.dp), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(iconSize)) }
         Spacer(Modifier.width(12.dp)); Text(label)

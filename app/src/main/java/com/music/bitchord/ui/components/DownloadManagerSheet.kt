@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,11 +31,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -123,50 +121,38 @@ fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
             shrinkTowards = Alignment.End,
         ),
     ) {
+        val iconInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         IconButton(
             onClick = {
                 haptics.play(Haptic.Select)
                 onClick()
             },
+            interactionSource = iconInteraction,
+            modifier = Modifier.expressivePressScale(iconInteraction, targetScale = 0.90f),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (session.busy) {
-                    CircularProgressIndicator(
-                        // Never quite zero: a ring pinned at nothing reads as
-                        // stalled where the first sliver reads as starting.
-                        progress = { progress.coerceAtLeast(0.02f) },
-                        modifier = Modifier.size(RING_SIZE),
+                    ExpressiveLoadingIndicator(
+                        size = RING_SIZE,
                         color = tint,
-                        trackColor = tint.copy(alpha = 0.22f),
-                        strokeWidth = 2.dp,
-                        strokeCap = StrokeCap.Round,
-                        gapSize = 0.dp,
+                        progress = { progress.coerceAtLeast(0.02f) },
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (failed) Icons.Rounded.ErrorOutline else Icons.Rounded.DownloadDone,
+                        contentDescription = if (failed) {
+                            pluralStringResource(
+                                R.plurals.downloads_failed_count,
+                                session.failed,
+                                session.failed,
+                            )
+                        } else {
+                            stringResource(R.string.downloads_finished)
+                        },
+                        tint = tint,
+                        modifier = Modifier.size(GLYPH_SIZE),
                     )
                 }
-                Icon(
-                    imageVector = when {
-                        failed -> Icons.Rounded.ErrorOutline
-                        // A bare arrow inside the ring, not the tray-and-arrow: the
-                        // ring is already saying "downloading", and a second glyph
-                        // that says it too is detail nobody can resolve at 15dp.
-                        session.busy -> Icons.Rounded.ArrowDownward
-                        else -> Icons.Rounded.DownloadDone
-                    },
-                    contentDescription = when {
-                        session.busy -> stringResource(
-                            R.string.downloads_progress,
-                            (session.fraction * 100).toInt(),
-                        )
-                        failed -> pluralStringResource(
-                            R.plurals.downloads_failed_count,
-                            session.failed,
-                            session.failed,
-                        )
-                        else -> stringResource(R.string.downloads_finished)
-                    },
-                    tint = tint,
-                    modifier = Modifier.size(if (session.busy) GLYPH_IN_RING else GLYPH_SIZE),
-                )
             }
         }
     }
@@ -236,6 +222,7 @@ fun DownloadManagerPage(
                         modifier = Modifier.weight(1f),
                     )
                     if (session.busy) {
+                        val cancelAllInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         TextButton(
                             onClick = {
                                 // Only what is still going. Cancelling a finished
@@ -244,15 +231,20 @@ fun DownloadManagerPage(
                                 items.filterNot { it.progress.settled }
                                     .forEach { Downloads.cancel(it.videoId) }
                             },
+                            interactionSource = cancelAllInteraction,
+                            modifier = Modifier.expressivePressScale(cancelAllInteraction, targetScale = 0.93f),
                         ) {
                             Text(stringResource(R.string.cancel_all))
                         }
                     } else {
+                        val clearInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         TextButton(
                             onClick = {
                                 DownloadSession.clear()
                                 onCleared()
                             },
+                            interactionSource = clearInteraction,
+                            modifier = Modifier.expressivePressScale(clearInteraction, targetScale = 0.93f),
                         ) {
                             Text(stringResource(R.string.clear))
                         }
@@ -282,12 +274,14 @@ fun DownloadManagerPage(
             }
         }
 
-        items(items, key = { it.videoId }) { item ->
+        itemsIndexed(items, key = { _, item -> item.videoId }) { index, item ->
             DownloadManagerRow(
                 item = item,
+                shape = expressiveSegmentShape(index = index, count = items.size),
                 onCancel = { Downloads.cancel(item.videoId) },
                 onRetry = { Downloads.enqueue(context, item.song, item.from) },
             )
+            if (index < items.lastIndex) Spacer(Modifier.height(2.dp))
         }
     }
 }
@@ -296,6 +290,7 @@ fun DownloadManagerPage(
 @Composable
 private fun DownloadManagerRow(
     item: DownloadSession.Item,
+    shape: RoundedCornerShape,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -305,7 +300,10 @@ private fun DownloadManagerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(ART_SIZE), contentAlignment = Alignment.Center) {

@@ -37,10 +37,10 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import com.music.bitchord.ui.components.ExpressiveLoadingIndicator
+import com.music.bitchord.ui.components.expressivePressScale
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -871,7 +871,12 @@ internal fun LocalFolderSelectionBar(
                 onClick = { delete(chosen()) },
             )
         }
-        TextButton(onClick = state::clear) { Text(stringResource(R.string.cancel)) }
+        val cancelInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        TextButton(
+            onClick = state::clear,
+            interactionSource = cancelInteraction,
+            modifier = Modifier.expressivePressScale(cancelInteraction, targetScale = 0.93f),
+        ) { Text(stringResource(R.string.cancel)) }
     }
 }
 
@@ -889,11 +894,17 @@ private fun RowDownloadButton(song: Song, palette: ArtworkPalette, onDownload: (
     val saved by Downloads.saved.collectAsStateWithLifecycle()
     val state = active[song.videoId]
     val done = state == null && song.videoId in saved
+    val btnInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         modifier = Modifier
             .size(36.dp)
+            .expressivePressScale(btnInteraction, enabled = !done, targetScale = 0.88f)
             .clip(CircleShape)
-            .clickable(enabled = !done) {
+            .clickable(
+                interactionSource = btnInteraction,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                enabled = !done,
+            ) {
                 when (state) {
                     is DownloadState.Queued, is DownloadState.Running -> Downloads.cancel(song.videoId)
                     else -> onDownload()
@@ -906,19 +917,11 @@ private fun RowDownloadButton(song: Song, palette: ArtworkPalette, onDownload: (
                 size = 20.dp,
                 color = palette.accent,
             )
-            is DownloadState.Running -> if (state.fraction > 0f) {
-                CircularProgressIndicator(
-                    progress = { state.fraction },
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = palette.accent,
-                )
-            } else {
-                ExpressiveLoadingIndicator(
-                    size = 20.dp,
-                    color = palette.accent,
-                )
-            }
+            is DownloadState.Running -> ExpressiveLoadingIndicator(
+                size = 20.dp,
+                color = palette.accent,
+                progress = if (state.fraction > 0f) ({ state.fraction }) else null,
+            )
             is DownloadState.Failed -> Icon(
                 Icons.Rounded.ErrorOutline,
                 contentDescription = stringResource(R.string.retry),
@@ -937,7 +940,13 @@ private fun RowDownloadButton(song: Song, palette: ArtworkPalette, onDownload: (
 
 @Composable
 private fun SelectionAction(icon: ImageVector, label: String, color: Color, enabled: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled) {
+    val actionInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = actionInteraction,
+        modifier = Modifier.expressivePressScale(actionInteraction, enabled = enabled, targetScale = 0.93f),
+    ) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(4.dp))
         Text(label, color = color)

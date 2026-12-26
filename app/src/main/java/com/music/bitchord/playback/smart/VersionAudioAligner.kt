@@ -39,7 +39,13 @@ object VersionAudioAligner {
 
     // Cache computed offsets so subsequent switches are instantaneous:
     // (sourceVideoId, targetVideoId) -> offsetMs
-    private val offsetCache = ConcurrentHashMap<Pair<String, String>, Long>()
+    private const val MAX_OFFSET_CACHE_ENTRIES = 256
+    private val offsetCache: MutableMap<Pair<String, String>, Long> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<Pair<String, String>, Long>(0, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, String>, Long>): Boolean =
+                size > MAX_OFFSET_CACHE_ENTRIES
+        },
+    )
 
     /** How far a switch to the other cut has got; published for stats for nerds. */
     enum class CutPhase { FETCHING, MEASURING, ALIGNED, FAILED }

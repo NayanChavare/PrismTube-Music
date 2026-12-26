@@ -663,7 +663,20 @@ object LocalMediaRepository {
                 // MediaStore doesn't index. Media3 reads it for the notification,
                 // and only this makes the player show it too (#1352).
                 if (scanned?.artworkUrl == null) {
-                    embeddedArt = cachedEmbeddedArt(File(context.cacheDir, EMBEDDED_ART_DIR), uriStr, retriever.embeddedPicture)
+                    val missKey = "$uriStr:${scanned?.dateModifiedSeconds ?: 0L}"
+                    val knownMissing = synchronized(missingEmbeddedArtKeys) {
+                        missingEmbeddedArtKeys.containsKey(missKey)
+                    }
+                    if (!knownMissing) {
+                        val pic = runCatching { retriever.embeddedPicture }.getOrNull()
+                        if (pic == null || pic.isEmpty()) {
+                            synchronized(missingEmbeddedArtKeys) {
+                                missingEmbeddedArtKeys[missKey] = true
+                            }
+                        } else {
+                            embeddedArt = cachedEmbeddedArt(File(context.cacheDir, EMBEDDED_ART_DIR), uriStr, pic)
+                        }
+                    }
                 }
             } finally {
                 retriever.release()
@@ -703,6 +716,10 @@ object LocalMediaRepository {
      * ponytail: lives in the cache, so Android may clear it; a like or playlist
      * entry saved from here then shows no cover until the file is opened again.
      */
+    private val missingEmbeddedArtKeys = object : LinkedHashMap<String, Boolean>(0, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>): Boolean = size > 512
+    }
+
     internal fun cachedEmbeddedArt(dir: File, key: String, picture: ByteArray?): String? {
         if (picture == null || picture.isEmpty()) return null
         return runCatching {

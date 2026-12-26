@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -122,10 +121,13 @@ fun ReorderPlaylistPage(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            val saveInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             // The page's filled pill — white with dark text, as its Play is.
             Button(
                 onClick = { onSave(order.toList()) },
                 enabled = changed && !saving,
+                interactionSource = saveInteraction,
+                modifier = Modifier.expressivePressScale(saveInteraction, enabled = changed && !saving, targetScale = 0.94f),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.White,
                     contentColor = Color.Black,

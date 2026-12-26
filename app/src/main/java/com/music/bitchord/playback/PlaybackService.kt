@@ -301,7 +301,12 @@ class PlaybackService : MediaLibraryService() {
     private var sessionFacade: StableSessionPlayer? = null
     private val searchResults = ConcurrentHashMap<String, List<Song>>()
     private val searchBrowseResults = ConcurrentHashMap<String, List<BrowseItem>>()
-    private val songCache = ConcurrentHashMap<String, Song>()
+    private val songCache: MutableMap<String, Song> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Song>(0, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Song>): Boolean =
+                size > MAX_SONG_CACHE_ENTRIES
+        },
+    )
 
     /**
      * [YtMusicRepository.home] cached briefly for Android Auto's browse tree.
@@ -744,10 +749,20 @@ class PlaybackService : MediaLibraryService() {
     /** Coalesced bounded edits waiting for CrossfadeController settlement. */
     private var boundedEditState = BoundedQueueEditState()
 
-    private val localBitrateCache = ConcurrentHashMap<String, Int>()
+    private val localBitrateCache: MutableMap<String, Int> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Int>(0, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>): Boolean =
+                size > MAX_BITRATE_CACHE_ENTRIES
+        },
+    )
 
     /** [measuredStreamKbps]'s answers, keyed by rendition URI, and the ones still being read. */
-    private val measuredBitrateCache = ConcurrentHashMap<String, Int>()
+    private val measuredBitrateCache: MutableMap<String, Int> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Int>(0, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>): Boolean =
+                size > MAX_BITRATE_CACHE_ENTRIES
+        },
+    )
     private val measuringBitrate: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /**
@@ -7731,6 +7746,8 @@ class PlaybackService : MediaLibraryService() {
         const val MAX_AUTO_PAGE_SIZE = 50
         const val MAX_AUTO_SEARCH_QUERY_CHARS = 200
         const val MAX_AUTO_SEARCH_CACHE_ENTRIES = 20
+        private const val MAX_SONG_CACHE_ENTRIES = 512
+        private const val MAX_BITRATE_CACHE_ENTRIES = 512
 
         val ROOT_CHILDREN: List<String> = listOf(
             MEDIA_QUICK_PICKS_ID,

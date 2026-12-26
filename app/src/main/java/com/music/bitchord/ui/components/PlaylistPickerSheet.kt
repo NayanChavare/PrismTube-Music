@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -258,15 +257,17 @@ fun PlaylistPickerSheet(
                             modifier = Modifier.weight(1f),
                             contentPadding = WindowInsets.navigationBars.asPaddingValues(),
                         ) {
-                            items(shown, key = { it.playlistId }) { playlist ->
+                            itemsIndexed(shown, key = { _, p -> p.playlistId }) { index, playlist ->
                                 val ticked = playlist.playlistId in selected
                                 PlaylistRow(
                                     playlist = playlist,
                                     selected = ticked,
+                                    shape = expressiveSegmentShape(index = index, count = shown.size, selected = ticked),
                                     onClick = {
                                         selected = if (ticked) selected - playlist.playlistId else selected + playlist.playlistId
                                     },
                                 )
+                                if (index < shown.lastIndex) Spacer(Modifier.height(2.dp))
                             }
                         }
                     }
@@ -385,18 +386,31 @@ private fun SheetTopBar(
 }
 
 @Composable
-private fun PlaylistRow(playlist: UserPlaylist, selected: Boolean, onClick: () -> Unit) {
+private fun PlaylistRow(
+    playlist: UserPlaylist,
+    selected: Boolean,
+    shape: RoundedCornerShape,
+    onClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
+    val bgColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp)
             .expressivePressScale(interaction, targetScale = 0.97f)
+            .clip(shape)
+            .background(bgColor)
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
                 onClick = onClick,
             )
-            .padding(horizontal = 22.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
@@ -676,12 +690,15 @@ internal fun RenamePlaylistForm(
                     .focusRequester(focusRequester),
             )
         }
+        val saveNameInteraction = remember { MutableInteractionSource() }
         Button(
             onClick = submit,
             enabled = name.isNotBlank() && name != playlist.title,
+            interactionSource = saveNameInteraction,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 22.dp),
+                .padding(horizontal = 22.dp)
+                .expressivePressScale(saveNameInteraction, enabled = name.isNotBlank() && name != playlist.title, targetScale = 0.95f),
         ) {
             Text(stringResource(R.string.save_name))
         }

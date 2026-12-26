@@ -40,10 +40,12 @@ object CanvasCache {
      */
     private const val CACHE_LIMIT_BYTES = 150L * 1024 * 1024
 
-    private lateinit var cache: SimpleCache
+    @Volatile private var cache: SimpleCache? = null
 
     /** Opened once per process, alongside [com.music.bitchord.playback.AudioCache.init]. */
+    @Synchronized
     fun init(context: Context) {
+        if (cache != null) return
         cache = SimpleCache(
             File(context.cacheDir, "canvas"),
             LeastRecentlyUsedCacheEvictor(CACHE_LIMIT_BYTES),
@@ -54,13 +56,13 @@ object CanvasCache {
     /**
      * [upstream] wrapped so a clip already on disk never touches the
      * network again — see the class doc for why that is the whole point.
-     * A cache write that fails (full disk, evicted mid-write) drops back to
-     * plain streaming rather than surfacing as a playback error, the same
-     * choice [com.music.bitchord.playback.AudioCache] makes for audio.
+     * Falls back to plain [upstream] if called before async startup finishes.
      */
-    fun dataSourceFactory(upstream: DataSource.Factory): DataSource.Factory =
-        CacheDataSource.Factory()
-            .setCache(cache)
+    fun dataSourceFactory(upstream: DataSource.Factory): DataSource.Factory {
+        val current = cache ?: return upstream
+        return CacheDataSource.Factory()
+            .setCache(current)
             .setUpstreamDataSourceFactory(upstream)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
 }
