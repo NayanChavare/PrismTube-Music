@@ -301,6 +301,7 @@ internal fun PlaybackQualityLabel(
     song: Song,
     isLoading: Boolean,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = true,
 ) {
     val wifiQuality by PlayerSettings.audioQualityWifi.collectAsStateWithLifecycle()
     val cellularQuality by PlayerSettings.audioQualityCellular.collectAsStateWithLifecycle()
@@ -318,6 +319,7 @@ internal fun PlaybackQualityLabel(
         stillRacing = song.videoId in racingLossless,
         losslessRequested = effectiveQuality == AudioQuality.LOSSLESS,
         nerdStats = nerdStats,
+        isPlaying = isPlaying,
         modifier = modifier,
     )
 }
@@ -1359,6 +1361,7 @@ private data class OutputGlyph(val icon: ImageVector, val size: Dp = PILL_OUTPUT
 internal fun OutputCaption(
     accountName: String?,
     onOpenOutput: () -> Unit,
+    isPlaying: Boolean = true,
 ) {
     val outputName = rememberAudioOutputName(accountName)
     val outputFormat by PlayerPlatform.host.outputFormat.collectAsStateWithLifecycle()
@@ -1374,6 +1377,7 @@ internal fun OutputCaption(
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
             ),
+            isPlaying = isPlaying,
             modifier = captionModifier,
         )
     } else {
@@ -1870,6 +1874,7 @@ private fun LosslessOrStats(
     stillRacing: Boolean,
     losslessRequested: Boolean,
     nerdStats: NerdStats.Snapshot?,
+    isPlaying: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     when {
@@ -1902,6 +1907,7 @@ private fun LosslessOrStats(
             // and the one badge state that is still going to change.
             pulsing = true,
             animated = false,
+            isPlaying = isPlaying,
             modifier = modifier,
         )
         nerdStats?.isLossless == true -> LosslessLabel(
@@ -1913,12 +1919,14 @@ private fun LosslessOrStats(
             // confirmed. It is what makes the badge read as an achievement
             // rather than a label, which only one of these two is.
             animated = true,
+            isPlaying = isPlaying,
             modifier = modifier,
         )
         nerdStats?.isDolbyAtmos == true -> LosslessLabel(
             text = "Dolby Atmos",
             animated = true,
             iconPainter = painterResource(Res.drawable.ic_dolby_atmos),
+            isPlaying = isPlaying,
             modifier = modifier,
         )
         // Lossy, but the good end of lossy — a module's 320kbps tier, which
@@ -1947,14 +1955,15 @@ private fun LosslessLabel(
     modifier: Modifier = Modifier,
     /** Fades the whole label in and out, for a state that is still in progress. */
     pulsing: Boolean = false,
+    isPlaying: Boolean = true,
     /** Unspecified draws [iconPainter] at its own size. */
     iconSize: Dp = Dp.Unspecified,
 ) {
-    // Only while asked for, and not at all under "Reduce animation": the
-    // label then just holds still, which says "waiting" well enough.
+    // Only while asked for, playing, and not at all under "Reduce animation":
+    // the label then just holds still, which says "waiting" well enough.
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val foreground = rememberIsForeground()
-    val pulse = if (pulsing && foreground && !reduceAnimation) {
+    val pulse = if (pulsing && isPlaying && foreground && !reduceAnimation) {
         rememberInfiniteTransition(label = "upgradingPulse").animateFloat(
             initialValue = 1f,
             targetValue = UPGRADING_PULSE_LOW,
@@ -1996,7 +2005,7 @@ private fun LosslessLabel(
         )
         Spacer(Modifier.width(4.dp))
         if (animated) {
-            ShimmerText(text = text)
+            ShimmerText(text = text, isPlaying = isPlaying)
         } else {
             Text(
                 text = text,
@@ -2033,12 +2042,13 @@ private fun ShimmerText(
         fontSize = (MaterialTheme.typography.labelMedium.fontSize.value + BADGE_SIZE_BUMP).sp,
     ),
     baseAlpha: Float = 0.55f,
+    isPlaying: Boolean = true,
 ) {
     val foreground = com.music.bitchord.ui.rememberIsForeground()
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val tint = Color.White.copy(alpha = if (LocalPlayerChrome.current) CHROME_FULL_ALPHA else 1f)
     val baseColor = chromeWhite(baseAlpha)
-    if (!foreground || reduceAnimation) {
+    if (!isPlaying || !foreground || reduceAnimation) {
         Text(
             text = text,
             style = style,

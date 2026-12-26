@@ -9,8 +9,10 @@ import android.net.Uri
 import com.music.bitchord.data.DebugLog as Log
 import androidx.core.content.ContextCompat
 import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -269,10 +271,17 @@ object Downloads {
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
                     .build(),
             )
+            val recoveryConstraints = Constraints.Builder()
+                .setRequiredNetworkType(
+                    if (AppSettings.wifiOnlyDownloads.value) NetworkType.UNMETERED else NetworkType.CONNECTED,
+                )
+                .build()
             work.enqueueUniquePeriodicWork(
                 RECOVERY_PERIODIC_WORK,
                 ExistingPeriodicWorkPolicy.KEEP,
-                PeriodicWorkRequestBuilder<DownloadRecoveryWorker>(15, TimeUnit.MINUTES).build(),
+                PeriodicWorkRequestBuilder<DownloadRecoveryWorker>(15, TimeUnit.MINUTES)
+                    .setConstraints(recoveryConstraints)
+                    .build(),
             )
         }.onFailure { Log.w(TAG, "could not schedule download recovery: ${it.message}") }
     }

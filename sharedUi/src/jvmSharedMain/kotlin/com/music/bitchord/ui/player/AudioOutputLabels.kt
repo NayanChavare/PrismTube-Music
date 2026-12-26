@@ -12,9 +12,11 @@ import org.jetbrains.compose.resources.stringResource
  * *phone's* model for both, which is why the caption used to read "SM-S911B"
  * — so those get a label from here instead.
  */
+private val WHITESPACE = Regex("\\s+")
+
 @Composable
 internal fun outputLabel(device: AudioOutputDevice, accountName: String?): String {
-    val firstName = accountName?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.takeIf { it.isNotBlank() }
+    val firstName = accountName?.trim()?.split(WHITESPACE)?.firstOrNull()?.takeIf { it.isNotBlank() }
     return when {
         device.name.isNotBlank() -> device.name
         device.kind == AudioOutputKind.WIRED -> stringResource(Res.string.wired_headphones)
@@ -41,7 +43,7 @@ internal fun rememberAudioOutputName(accountName: String?): String {
         } else {
             stringResource(
                 Res.string.personal_phone,
-                accountName.trim().split(Regex("\\s+")).first(),
+                accountName.trim().split(WHITESPACE).first(),
             )
         }
     return outputLabel(active, accountName)

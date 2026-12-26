@@ -576,7 +576,7 @@ private fun CardMotion(
  * How long a card waits, once nothing stands in its clip's way, to build its
  * player: long enough for a player closing or a page settling to be finished.
  */
-private const val CLIP_START_DELAY_MS = 850L
+private const val CLIP_START_DELAY_MS = 2_000L
 
 /**
  * How long a clip stays paused and mounted once the page stops being looked at
@@ -656,7 +656,7 @@ private fun String?.whenArtworkReady(): String? = if (LocalArtworkImages.current
 
 /** One full breath of the stations' motion. Slow on purpose: it is a cover, not a spinner. */
 private const val STATION_PERIOD_MS = 9_000
-private const val STATION_FRAME_GAP_MS = 100L
+private const val STATION_FRAME_GAP_MS = 250L
 
 /**
  * Shared monotonic elapsed clock (ms) for all animated cards in a [TopPicksShelf].
@@ -1223,7 +1223,7 @@ private fun DrawScope.drawEmblem(
             scale(beat, beat, f.center) { drawPath(path, color, style = stroke) }
         }
         TopPickMood.AFTER_HOURS -> {
-            drawPath(cache.outline(size) { crescent(it, f, 0.42f, 0.52f, 0.34f) }, color, style = stroke)
+            drawPath(cache.outline(size) { crescent(it, f, 0.42f, 0.52f, 0.34f, cache.scratch, cache.segment) }, color, style = stroke)
             listOf(Triple(0.80f, 0.22f, 0.07f), Triple(0.86f, 0.58f, 0.05f), Triple(0.68f, 0.82f, 0.04f))
                 .forEachIndexed { index, (x, y, r) ->
                     val twinkle = 0.25f + 0.75f * (0.5f + 0.5f * wave(phase, index / 3f))
@@ -1564,9 +1564,11 @@ private fun fivePointStar(path: Path, center: Offset, r: Float) {
 }
 
 /** A crescent: a disc with a bite taken out of its upper right. */
-private fun crescent(path: Path, f: Frame, cx: Float, cy: Float, r: Float) {
-    val disc = Path().apply { addOval(Rect(f.at(cx, cy), f.side * r)) }
-    val bite = Path().apply { addOval(Rect(f.at(cx + r * 0.5f, cy - r * 0.3f), f.side * r * 0.88f)) }
+private fun crescent(path: Path, f: Frame, cx: Float, cy: Float, r: Float, disc: Path, bite: Path) {
+    disc.reset()
+    disc.addOval(Rect(f.at(cx, cy), f.side * r))
+    bite.reset()
+    bite.addOval(Rect(f.at(cx + r * 0.5f, cy - r * 0.3f), f.side * r * 0.88f))
     path.reset()
     path.op(disc, bite, PathOperation.Difference)
 }

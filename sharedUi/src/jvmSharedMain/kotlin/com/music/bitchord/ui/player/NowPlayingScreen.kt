@@ -1677,6 +1677,7 @@ fun NowPlayingScreen(
                 OutputCaption(
                     accountName = accountName,
                     onOpenOutput = openAudioOutput,
+                    isPlaying = isPlaying,
                 )
             }
         }
@@ -1794,10 +1795,45 @@ fun NowPlayingScreen(
     // The rest of the player gets out of the way a little ahead of the artwork,
     // so the cover lands on the bar rather than on a ghost of the player.
     val dockFade: () -> Float = {
-        val start = if (dock?.containerMorph == true) 0.06f else DOCK_FADE_LEAD
+        val start = if (dock?.containerMorph == true) 0.14f else DOCK_FADE_LEAD
         val t = ((dockT() - start) / (1f - start)).coerceIn(0f, 1f)
         t * t * (3f - 2f * t)
     }
+
+    // Subtle M3E spatial entrance for artwork, scrubber, transport, and volume
+    // using official Expressive damping (~0.82–0.86) and tiny lifts so elements
+    // feel grounded and cohesive with the outer sheet rather than rubbery.
+    val animateOpenBounce = dock != null && !PlayerSettings.reduceAnimation.value
+    val artBounce = remember { Animatable(if (animateOpenBounce) 0.97f else 1f) }
+    val scrubberBounce = remember { Animatable(if (animateOpenBounce) 0f else 1f) }
+    val transportBounce = remember { Animatable(if (animateOpenBounce) 0f else 1f) }
+    val volumeBounce = remember { Animatable(if (animateOpenBounce) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (!animateOpenBounce) return@LaunchedEffect
+        launch {
+            artBounce.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f))
+        }
+        launch {
+            delay(20L)
+            scrubberBounce.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 400f))
+        }
+        launch {
+            delay(35L)
+            transportBounce.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 420f))
+        }
+        launch {
+            delay(50L)
+            volumeBounce.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 400f))
+        }
+    }
+    fun Modifier.openBounceItem(progress: () -> Float, minScale: Float, rise: Dp): Modifier =
+        this.graphicsLayer {
+            val v = progress()
+            val scale = minScale + (1f - minScale) * v
+            scaleX = scale
+            scaleY = scale
+            translationY = (1f - v) * rise.toPx()
+        }
     val clipTransitionAlpha: () -> Float = { (1f - 2f * p()).coerceIn(0f, 1f) * dockFade() }
 
     // The clip's own frame, standing in for it while the sleeve moves — so
@@ -1958,6 +1994,7 @@ fun NowPlayingScreen(
                             PlaybackQualityLabel(
                                 song = song,
                                 isLoading = isLoading,
+                                isPlaying = isPlaying,
                                 modifier = Modifier
                                     .align(Alignment.Center)
                                     .padding(horizontal = 8.dp),
@@ -2111,7 +2148,9 @@ fun NowPlayingScreen(
                                     // let go of on the way, as the portrait
                                     // sleeve's are: the cover does neither.
                                     val t = dockT()
-                                    val scale = if (t >= 1f) landscapeArtScale else 1f + (landscapeArtScale - 1f) * t
+                                    val pop = artBounce.value
+                                    val base = if (t >= 1f) landscapeArtScale else 1f + (landscapeArtScale - 1f) * t
+                                    val scale = base * pop
                                     scaleX = scale
                                     scaleY = scale
                                     translationX = if (t >= 1f) swipeSettle.value else swipeSettle.value * t
@@ -2218,45 +2257,52 @@ fun NowPlayingScreen(
                                 null
                             },
                             scrubber = {
-                                PlayerScrubber(
-                                    shown = shown,
-                                    durationMs = durationMs,
-                                    loading = versionAligning || audioVersionSwitching,
-                                    onScrub = onScrub,
-                                    onScrubFinished = onScrubFinished,
-                                ) {
-                                    PlaybackQualityLabel(
-                                        song = song,
-                                        isLoading = isLoading,
-                                        modifier = Modifier
-                                            .align(Alignment.Center)
-                                            .padding(horizontal = 8.dp),
-                                    )
+                                Box(Modifier.openBounceItem(scrubberBounce::value, minScale = 0.99f, rise = 6.dp)) {
+                                    PlayerScrubber(
+                                        shown = shown,
+                                        durationMs = durationMs,
+                                        loading = versionAligning || audioVersionSwitching,
+                                        onScrub = onScrub,
+                                        onScrubFinished = onScrubFinished,
+                                    ) {
+                                        PlaybackQualityLabel(
+                                            song = song,
+                                            isLoading = isLoading,
+                                            isPlaying = isPlaying,
+                                            modifier = Modifier
+                                                .align(Alignment.Center)
+                                                .padding(horizontal = 8.dp),
+                                        )
+                                    }
                                 }
                             },
                             transport = {
-                                TransportRow(
-                                    isPlaying = isPlaying,
-                                    isLoading = isLoading || audioVersionSwitching,
-                                    previousEnabled =
-                                        (hasPrevious || pastRestartPoint),
-                                    nextEnabled = hasNext,
-                                    onPrevious = onPrevious,
-                                    onPlayPause = onPlayPause,
-                                    onNext = onNext,
-                                    compact = compact,
-                                    animationsActive = !panelOpen,
-                                )
+                                Box(Modifier.openBounceItem(transportBounce::value, minScale = 0.96f, rise = 8.dp)) {
+                                    TransportRow(
+                                        isPlaying = isPlaying,
+                                        isLoading = isLoading || audioVersionSwitching,
+                                        previousEnabled =
+                                            (hasPrevious || pastRestartPoint),
+                                        nextEnabled = hasNext,
+                                        onPrevious = onPrevious,
+                                        onPlayPause = onPlayPause,
+                                        onNext = onNext,
+                                        compact = compact,
+                                        animationsActive = !panelOpen,
+                                    )
+                                }
                             },
                             volume = if (hideVolumeBar) {
                                 null
                             } else {
                                 {
-                                    VolumeRow(
-                                        value = { volume.level.value },
-                                        onValueChange = onVolumeChange,
-                                        onValueChangeFinished = onVolumeChangeFinished,
-                                    )
+                                    Box(Modifier.openBounceItem(volumeBounce::value, minScale = 0.99f, rise = 6.dp)) {
+                                        VolumeRow(
+                                            value = { volume.level.value },
+                                            onValueChange = onVolumeChange,
+                                            onValueChangeFinished = onVolumeChangeFinished,
+                                        )
+                                    }
                                 }
                             },
                         )
@@ -3104,7 +3150,8 @@ fun NowPlayingScreen(
                                     val idle = cardScale()
                                     val t = dockT()
                                     val open = idle + (1f - idle) * share
-                                    val scale = if (t >= 1f) open else 1f + (open - 1f) * t
+                                    val pop = 1f + (artBounce.value - 1f) * (1f - share) * (1f - p())
+                                    val scale = (if (t >= 1f) open else 1f + (open - 1f) * t) * pop
                                     scaleX = scale
                                     scaleY = scale
                                     translationX = swipeSettle.value * (1f - p()) * (1f - share) * t
@@ -3942,52 +3989,53 @@ fun NowPlayingScreen(
                         )
                     }
                     }
-                    PlayerScrubber(
-                        shown = shown,
-                        durationMs = durationMs,
-                        loading = versionSwitching,
-                        onScrub = onScrub,
-                        onScrubFinished = onScrubFinished,
-                    ) {
-                        PlaybackQualityLabel(
-                            song = song,
-                            isLoading = isLoading,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 8.dp),
-                        )
+                    Box(Modifier.openBounceItem(scrubberBounce::value, minScale = 0.99f, rise = 6.dp)) {
+                        PlayerScrubber(
+                            shown = shown,
+                            durationMs = durationMs,
+                            loading = versionSwitching,
+                            onScrub = onScrub,
+                            onScrubFinished = onScrubFinished,
+                        ) {
+                            PlaybackQualityLabel(
+                                song = song,
+                                isLoading = isLoading,
+                                isPlaying = isPlaying,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(horizontal = 8.dp),
+                            )
+                        }
                     }
 
                     val transport: @Composable () -> Unit = {
-                        TransportRow(
-                            isPlaying = isPlaying,
-                            isLoading = isLoading || audioVersionSwitching,
-                            previousEnabled =
-                                (hasPrevious || pastRestartPoint),
-                            nextEnabled = hasNext,
-                            onPrevious = onPrevious,
-                            onPlayPause = onPlayPause,
-                            onNext = onNext,
-                            animationsActive = !lyricPicker.picking &&
-                                (!lyricsOpen || lyricsControlsOpen) &&
-                                (!queueOpen || queueControlsOpen),
-                        )
+                        Box(Modifier.openBounceItem(transportBounce::value, minScale = 0.96f, rise = 8.dp)) {
+                            TransportRow(
+                                isPlaying = isPlaying,
+                                isLoading = isLoading || audioVersionSwitching,
+                                previousEnabled =
+                                    (hasPrevious || pastRestartPoint),
+                                nextEnabled = hasNext,
+                                onPrevious = onPrevious,
+                                onPlayPause = onPlayPause,
+                                onNext = onNext,
+                                animationsActive = !lyricPicker.picking &&
+                                    (!lyricsOpen || lyricsControlsOpen) &&
+                                    (!queueOpen || queueControlsOpen),
+                            )
+                        }
                     }
                     if (!hideVolumeBar) {
-                        // The transport rides midway between the two blocks it
-                        // separates: the scrubber above it, and the volume bar and
-                        // toggle row below, which sit close enough together to read
-                        // as one. Both of its own gaps take half the spread, so on a
-                        // tall screen it holds the centre rather than drifting up
-                        // under the seek bar.
                         Spacer(Modifier.height(8.dp + controlSpread / 2))
                         transport()
                         Spacer(Modifier.height(12.dp + controlSpread / 2))
-                        VolumeRow(
-                            value = { volume.level.value },
-                            onValueChange = onVolumeChange,
-                            onValueChangeFinished = onVolumeChangeFinished,
-                        )
+                        Box(Modifier.openBounceItem(volumeBounce::value, minScale = 0.99f, rise = 6.dp)) {
+                            VolumeRow(
+                                value = { volume.level.value },
+                                onValueChange = onVolumeChange,
+                                onValueChangeFinished = onVolumeChangeFinished,
+                            )
+                        }
                         // The volume slider already has 13dp below its drawn track.
                         // Balance that invisible inset with the caption gap below the icons.
                         Spacer(Modifier.height(6.dp))

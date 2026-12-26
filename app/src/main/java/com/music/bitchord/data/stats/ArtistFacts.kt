@@ -307,12 +307,15 @@ object ArtistFacts {
      * "rnb" — because splitting one genre across two rows is the same failure as
      * admitting "seen live", just less obvious on the page.
      */
+    private val NON_ALNUM_SPACE = Regex("[^a-z0-9 ]")
+    private val WHITESPACE = Regex("\\s+")
+
     private fun canonical(tag: String): String? {
         val cleaned = tag.trim().lowercase(Locale.ROOT)
             .replace('-', ' ')
             .replace("&", "and")
-            .replace(Regex("[^a-z0-9 ]"), "")
-            .replace(Regex("\\s+"), " ")
+            .replace(NON_ALNUM_SPACE, "")
+            .replace(WHITESPACE, " ")
             .trim()
         if (cleaned.isEmpty()) return null
         return VOCABULARY[cleaned] ?: VOCABULARY[ALIASES[cleaned] ?: return null]

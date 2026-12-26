@@ -53,8 +53,10 @@ fun QueueActionNoticeHost(
             if (reduceAnimation) {
                 EnterTransition.None togetherWith ExitTransition.None
             } else {
-                (fadeIn() + slideInVertically { height -> height / 2 }) togetherWith
-                    (fadeOut() + slideOutVertically { height -> height / 2 })
+                (fadeIn(ExpressiveMotion.fastEffects()) +
+                    slideInVertically(ExpressiveMotion.defaultSpatial()) { height -> height / 2 }) togetherWith
+                    (fadeOut(ExpressiveMotion.fastEffects()) +
+                        slideOutVertically(ExpressiveMotion.fastEffects()) { height -> height / 2 })
             }
         },
         contentKey = { it?.id },

@@ -7,13 +7,17 @@ import com.music.bitchord.R
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -570,11 +574,21 @@ fun DetailScreen(
     AnimatedContent(
         targetState = artistSubPage,
         transitionSpec = {
-            fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
+            val forward = targetState != null
+            val slideSpec = spring<IntOffset>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 320f,
+            )
+            slideInHorizontally(animationSpec = slideSpec) { width ->
+                if (forward) width else -width
+            } togetherWith slideOutHorizontally(animationSpec = slideSpec) { width ->
+                if (forward) -width else width
+            }
         },
         label = "artist_shelf_transition",
         modifier = modifier
             .fillMaxSize()
+            .clipToBounds()
             .background(if (isArtist) palette.wash else palette.background),
     ) { subPage ->
         when (subPage) {
@@ -2012,6 +2026,7 @@ private fun PlayCircle(
         label = "playCircleScale",
     )
     val playShape = RoundedCornerShape(corner)
+    val trianglePath = remember { androidx.compose.ui.graphics.Path() }
     Box(
         modifier = Modifier
             .size(size)
@@ -2035,16 +2050,17 @@ private fun PlayCircle(
                 val box = this.size.minDimension * iconScale
                 val unit = box / 24f
                 val origin = Offset((this.size.width - box) / 2f, (this.size.height - box) / 2f)
-                val triangle = androidx.compose.ui.graphics.Path().apply {
+                trianglePath.apply {
+                    reset()
                     moveTo(origin.x + 6.8f * unit, origin.y + 4.8f * unit)
                     lineTo(origin.x + 19.2f * unit, origin.y + 12f * unit)
                     lineTo(origin.x + 6.8f * unit, origin.y + 19.2f * unit)
                     close()
                 }
-                drawPath(triangle, Color.Black, blendMode = BlendMode.Clear)
+                drawPath(trianglePath, Color.Black, blendMode = BlendMode.Clear)
                 // The same round-joined pen the icon is drawn with.
                 drawPath(
-                    triangle,
+                    trianglePath,
                     Color.Black,
                     style = androidx.compose.ui.graphics.drawscope.Stroke(
                         width = 2f * unit,

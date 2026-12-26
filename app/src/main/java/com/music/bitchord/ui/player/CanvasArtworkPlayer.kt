@@ -883,6 +883,7 @@ private class FadingBottomFrame(context: Context) : FrameLayout(context) {
     var bottomEffect: RenderEffect? = null
         private set
     private var textureOpacity = 0
+    private val texturePaint = Paint()
 
     @RequiresApi(Build.VERSION_CODES.S)
     fun updateBottomFade(fraction: Float, bounds: IntSize, endPx: Float?) {
@@ -900,7 +901,12 @@ private class FadingBottomFrame(context: Context) : FrameLayout(context) {
         val alpha = (opacity.coerceIn(0f, 1f) * 255).roundToInt()
         if (alpha == textureOpacity) return
         textureOpacity = alpha
-        view.setLayerPaint(if (alpha == 255) null else Paint().apply { this.alpha = alpha })
+        if (alpha == 255) {
+            view.setLayerPaint(null)
+        } else {
+            texturePaint.alpha = alpha
+            view.setLayerPaint(texturePaint)
+        }
     }
 
     /** Share of the height, from the bottom, over which the child dissolves. */

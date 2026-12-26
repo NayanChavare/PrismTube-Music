@@ -31,8 +31,8 @@ import kotlin.math.roundToInt
  */
 private const val SLIDE_STIFFNESS = 190f
 
-/** Close enough to stop, in pixels — rather than a spring's whole long tail. */
-private const val SLIDE_SETTLED_PX = 0.5f
+/** Close enough to stop, in pixels — avoids a long invisible tail past rest. */
+private const val SLIDE_SETTLED_PX = 2f
 
 /** How old the sheet's last movement can be and still count as its speed. */
 private const val SHEET_VELOCITY_FRESH_MS = 80f
@@ -353,24 +353,18 @@ class PlayerSheetMotion(
             initialValue = from,
             targetValue = to,
             initialVelocity = velocity,
-            animationSpec = if (opening) {
-                spring(
-                    dampingRatio = 0.62f,
-                    stiffness = 280f,
-                    visibilityThreshold = SLIDE_SETTLED_PX,
-                )
-            } else {
-                spring(
-                    dampingRatio = 0.72f,
-                    stiffness = 340f,
-                    visibilityThreshold = SLIDE_SETTLED_PX,
-                )
-            },
+            animationSpec = spring(
+                // Critically damped: fast, silky edge motion with zero overshoot
+                // (never rebounds below 1f or flashes a black bar at the top).
+                // Tactile bounce lives on the inner artwork, play/pause, and
+                // sliders inside [NowPlayingScreen].
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = if (opening) 260f else 320f,
+                visibilityThreshold = SLIDE_SETTLED_PX,
+            ),
         ) { value, velocityNow ->
             lastVelocity = velocityNow
-            // Allow a small negative overshoot while opening so M3E spring
-            // settle feels alive; [PlayerDock.openFraction] stays clamped to 0..1.
-            held = value.coerceIn(-travel * 0.08f, travel)
+            held = value.coerceIn(0f, travel)
         }
         lastVelocity = 0f
     }

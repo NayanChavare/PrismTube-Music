@@ -24,7 +24,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -570,10 +575,32 @@ private fun BitChordApp(
     // has its own bar for that, so the HUD stays out of its way.
     androidx.compose.runtime.SideEffect { VolumeHud.suppressed = showNowPlaying }
     // The Top Picks and mood artwork loop forever; nobody sees it with the
-    // app in the background, Now Playing pulled up, or reduced motion enabled.
+    // app in the background, Now Playing pulled up, reduced motion, or battery saver.
     val appForeground = com.music.bitchord.ui.rememberIsForeground()
     val reducePlayerMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val artworkMotion = appForeground && !showNowPlaying && !reducePlayerMotion
+    val powerSaveContext = androidx.compose.ui.platform.LocalContext.current
+    var powerSaveMode by remember(powerSaveContext) {
+        mutableStateOf(
+            powerSaveContext.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true,
+        )
+    }
+    DisposableEffect(powerSaveContext) {
+        val pm = powerSaveContext.getSystemService(android.os.PowerManager::class.java)
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context?, intent: Intent?) {
+                powerSaveMode = pm?.isPowerSaveMode == true
+            }
+        }
+        val filter = android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        androidx.core.content.ContextCompat.registerReceiver(
+            powerSaveContext,
+            receiver,
+            filter,
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose { powerSaveContext.unregisterReceiver(receiver) }
+    }
+    val artworkMotion = appForeground && !showNowPlaying && !reducePlayerMotion && !powerSaveMode
     // Top Picks turns over each hour; coming back to the app after a
     // turn-over is an open too. Leaving the foreground records the tab the
     // user left on so back navigation treats that tab as the root page.
@@ -2770,8 +2797,36 @@ private fun BitChordApp(
                             (this as? AppDestination.Route)?.entry?.route is AppRoute.LibraryShowAll
                         val libraryShowAllSwap = (initial.isShowAll() && target == libraryTab) ||
                             (target.isShowAll() && initial == libraryTab)
-                        if (tabSwap || libraryShowAllSwap) {
-                            EnterTransition.None togetherWith ExitTransition.None
+                        if (tabSwap) {
+                            if (reducePlayerMotion) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                val forward = target.index > initial.index
+                                val slideSpec = spring<IntOffset>(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = 300f,
+                                )
+                                slideInHorizontally(animationSpec = slideSpec) { width ->
+                                    if (forward) width else -width
+                                } togetherWith slideOutHorizontally(animationSpec = slideSpec) { width ->
+                                    if (forward) -width else width
+                                }
+                            }
+                        } else if (libraryShowAllSwap) {
+                            if (reducePlayerMotion) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                val forward = target.isShowAll()
+                                val slideSpec = spring<IntOffset>(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = 320f,
+                                )
+                                slideInHorizontally(animationSpec = slideSpec) { width ->
+                                    if (forward) width else -width
+                                } togetherWith slideOutHorizontally(animationSpec = slideSpec) { width ->
+                                    if (forward) -width else width
+                                }
+                            }
                         } else if (reducePlayerMotion) {
                             fadeIn(tween(140)) togetherWith fadeOut(tween(140))
                         } else {
@@ -2788,6 +2843,7 @@ private fun BitChordApp(
                         }
                     },
                     modifier = Modifier
+                        .clipToBounds()
                         .then(if (attachPageHaze) Modifier.hazeSource(hazeState) else Modifier)
                         .then(
                             if (glassActive) {
@@ -4900,12 +4956,9 @@ private fun NowPlayingSheetHost(
                 }
                 .graphicsLayer {
                     if (!reducePlayerMotion) {
-                        val open = playerDock.openFraction()
-                        val unclamped = playerDock.openFractionUnclamped()
-                        val over = (unclamped - 1f).coerceAtLeast(0f)
-                        val popScale = 1f + over * 0.38f
-                        scaleX = popScale
-                        scaleY = popScale
+                        val open = playerDock.openFraction().coerceIn(0f, 1f)
+                        scaleX = 1f
+                        scaleY = 1f
                         if (open < 1f) {
                             val miniOnScreen = if (useContainerMorph) playerDock.miniBarOnScreen() else null
                             if (miniOnScreen != null) {
@@ -4932,7 +4985,7 @@ private fun NowPlayingSheetHost(
                     if (useContainerMorph) {
                         val open = playerDock.openFraction()
                         if (open < 1f) {
-                            val t = ((open - 0.06f) / 0.66f).coerceIn(0f, 1f)
+                            val t = (open / 0.28f).coerceIn(0f, 1f)
                             val colorAlpha = t * t * (3f - 2f * t)
                             drawRect(color = morphBgColor.copy(alpha = colorAlpha))
                         }

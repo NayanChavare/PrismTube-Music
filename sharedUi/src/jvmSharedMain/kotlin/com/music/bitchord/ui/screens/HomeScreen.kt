@@ -949,6 +949,7 @@ private fun ServiceCard(colors: List<Color>, trackKey: String, icon: ImageVector
             palette = palette,
             trackKey = trackKey,
             blurRadius = 24.dp,
+            animated = false,
         )
         Icon(
             imageVector = icon,
@@ -990,6 +991,7 @@ internal fun ShelfCard(
                         palette = palette,
                         trackKey = "local:downloads",
                         blurRadius = 24.dp,
+                        animated = false,
                     )
                     Icon(
                         imageVector = BitChordIcons.Download,

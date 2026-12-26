@@ -194,7 +194,9 @@ fun PlayerDrawer(
     ) {
         AnimatedVisibility(
             visible = shown,
-            enter = slideInVertically(ExpressiveMotion.defaultSpatial()) { it },
+            enter = slideInVertically(
+                spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 360f),
+            ) { it },
             exit = slideOutVertically(ExpressiveMotion.fastEffects()) { it },
         ) {
         Column(

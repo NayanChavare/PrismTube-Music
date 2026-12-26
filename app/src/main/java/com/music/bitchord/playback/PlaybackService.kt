@@ -1575,9 +1575,8 @@ class PlaybackService : MediaLibraryService() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
 
-        // Last, so a receiver that outlived the app is adopted by a service
-        // whose queue is already restored.
-        CastController.ensureStarted(this)
+        // Defer Cast framework initialization until Cast UI is opened/collected,
+        // avoiding eager Play Services startup on headless playback boots.
         CastController.attach(castPlayback)
     }
 

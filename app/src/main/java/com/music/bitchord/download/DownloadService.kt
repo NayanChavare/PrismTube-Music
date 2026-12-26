@@ -272,7 +272,7 @@ class DownloadService : Service() {
         const val ACTION_CANCEL_ALL = "com.music.bitchord.download.CANCEL_ALL"
 
         /** Four updates a second is smooth; the shade coalesces anything faster anyway. */
-        const val PROGRESS_REFRESH_MS = 250L
+        const val PROGRESS_REFRESH_MS = 650L
 
         /**
          * How many tracks are fetched at once.
@@ -299,6 +299,6 @@ class DownloadService : Service() {
          */
         const val IDLE_GRACE_MS = 2_000L
 
-        const val IDLE_POLL_MS = 100L
+        const val IDLE_POLL_MS = 250L
     }
 }

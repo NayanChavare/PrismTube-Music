@@ -65,6 +65,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.platform.LocalConfiguration
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -445,11 +446,15 @@ private fun CardPreview(
     }
     var elapsedMs by remember(painter, timeline) { mutableLongStateOf(0L) }
     val foreground = com.music.bitchord.ui.rememberIsForeground()
-    LaunchedEffect(painter, timeline, foreground) {
-        if (!foreground) return@LaunchedEffect
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    LaunchedEffect(painter, timeline, foreground, reduceAnimation) {
+        if (!foreground || reduceAnimation) return@LaunchedEffect
         val start = withFrameMillis { it }
         val length = (timeline.durationMs + PREVIEW_REST_MS).coerceAtLeast(1L)
-        while (true) withFrameMillis { elapsedMs = (it - start) % length }
+        while (true) {
+            withFrameMillis { elapsedMs = (it - start) % length }
+            delay(33L)
+        }
     }
     Canvas(modifier.semantics { contentDescription = description }) {
         val at = timeline.trackMsAt(elapsedMs * 1000)

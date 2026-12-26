@@ -97,8 +97,8 @@ fun ThinSlider(
     val height by animateDpAsState(
         targetValue = if (dragging) activeHeight else idleHeight,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
+            dampingRatio = 0.8f,
+            stiffness = 480f,
         ),
         label = "sliderHeight",
     )

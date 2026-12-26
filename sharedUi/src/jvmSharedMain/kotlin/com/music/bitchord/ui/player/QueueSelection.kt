@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.remember
+import com.music.bitchord.ui.components.ExpressiveMotion
 import com.music.bitchord.ui.components.expressivePressScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -144,9 +145,13 @@ internal fun QueueSelectionBar(
     AnimatedVisibility(
         visible = selection.active,
         enter = if (reduceAnimation) EnterTransition.None else
-            slideInVertically { it } + expandVertically() + fadeIn(),
+            slideInVertically(ExpressiveMotion.defaultSpatial()) { it } +
+                expandVertically(ExpressiveMotion.defaultSpatial()) +
+                fadeIn(ExpressiveMotion.fastEffects()),
         exit = if (reduceAnimation) ExitTransition.None else
-            slideOutVertically { it } + shrinkVertically() + fadeOut(),
+            slideOutVertically(ExpressiveMotion.fastEffects()) { it } +
+                shrinkVertically(ExpressiveMotion.fastEffects()) +
+                fadeOut(ExpressiveMotion.fastEffects()),
         label = "queue-selection-bar",
     ) {
         val selected = selection.selected(rows)

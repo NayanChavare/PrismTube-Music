@@ -104,6 +104,6 @@ object WebDavUploadNotifications {
 
     private const val CHANNEL_ID = "webdav_uploads"
 
-    /** Distinct from downloads', which [DownloadService][com.music.bitchord.download.DownloadService] owns. */
-    private const val NOTIFICATION_ID = 0x8176
+    /** Distinct from downloads' (0x8175) and recovery's (0x8176). */
+    private const val NOTIFICATION_ID = 0x8177
 }

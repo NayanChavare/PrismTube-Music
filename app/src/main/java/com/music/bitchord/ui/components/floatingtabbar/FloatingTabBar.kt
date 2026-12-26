@@ -227,7 +227,10 @@ fun FloatingTabBar(
     SharedTransitionLayout(modifier = modifier) {
         AnimatedContent(
             targetState = scrollConnection.isInline,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                fadeIn(com.music.bitchord.ui.components.ExpressiveMotion.fastEffects()) togetherWith
+                    fadeOut(com.music.bitchord.ui.components.ExpressiveMotion.fastEffects())
+            },
             contentAlignment = Alignment.BottomCenter
         ) { isInline ->
             if (isInline) {

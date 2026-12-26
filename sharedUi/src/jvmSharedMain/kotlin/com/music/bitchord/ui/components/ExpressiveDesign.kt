@@ -55,9 +55,9 @@ import kotlin.math.sin
  * - **Effects** springs animate color, alpha, and elevation (critically damped, zero overshoot).
  */
 object ExpressiveMotion {
-    fun <T> fastSpatial(): SpringSpec<T> = spring(dampingRatio = 0.50f, stiffness = 700f)
-    fun <T> defaultSpatial(): SpringSpec<T> = spring(dampingRatio = 0.65f, stiffness = 360f)
-    fun <T> slowSpatial(): SpringSpec<T> = spring(dampingRatio = 0.70f, stiffness = 200f)
+    fun <T> fastSpatial(): SpringSpec<T> = spring(dampingRatio = 0.6f, stiffness = 800f)
+    fun <T> defaultSpatial(): SpringSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)
+    fun <T> slowSpatial(): SpringSpec<T> = spring(dampingRatio = 0.8f, stiffness = 200f)
 
     fun <T> fastEffects(): SpringSpec<T> = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 3800f)
     fun <T> defaultEffects(): SpringSpec<T> = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1600f)
