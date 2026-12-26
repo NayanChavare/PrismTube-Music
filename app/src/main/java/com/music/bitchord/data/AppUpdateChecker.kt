@@ -280,7 +280,7 @@ object AppUpdateChecker {
             // Drop anything left over from an earlier attempt, and write into
             // a `.part` temp file so an interrupted stream never appears ready.
             dir.listFiles()?.forEach { it.delete() }
-            val target = File(dir, "bitchord-${info.version}.apk")
+            val target = File(dir, "ptmusic-${info.version}.apk")
             val partFile = File(dir, "${target.name}.part")
 
             val request = Request.Builder().url(url).build()

@@ -344,6 +344,10 @@ object ArtistFacts {
                     .take(MAX_ARTISTS),
             )
             file.writeText(json.encodeToString(Stored.serializer(), stored))
+            if (known.size > MAX_ARTISTS * 2) {
+                val keep = stored.artists.mapTo(HashSet(stored.artists.size)) { it.key }
+                known.keys.removeIf { it !in keep }
+            }
         }.onFailure { Log.w(TAG, "Could not write artist cache", it) }
     }
 

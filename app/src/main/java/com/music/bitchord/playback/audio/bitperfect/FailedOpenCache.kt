@@ -36,7 +36,12 @@ internal class FailedOpenCache(
     @Synchronized
     fun mark(scope: String, key: String) {
         switch(scope)
-        failedAt[key] = clock()
+        val now = clock()
+        if (failedAt.size >= 128 && key !in failedAt) {
+            failedAt.entries.removeIf { now - it.value >= ttlMs }
+            if (failedAt.size >= 128) failedAt.entries.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
+        }
+        failedAt[key] = now
     }
 
     private fun switch(scope: String) {

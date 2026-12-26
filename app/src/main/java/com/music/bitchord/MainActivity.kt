@@ -2105,7 +2105,7 @@ private fun BitChordApp(
                 viewModel.loadHistory()
                 return@let
             }
-            if ((id == "local:all" || id == "local:downloads") && !LocalMediaRepository.hasStoragePermission(context)) {
+            if (id == "local:all" && !LocalMediaRepository.hasStoragePermission(context)) {
                 mediaPermissionLauncher.launch(mediaPermission)
             }
             // Opened from a shelf's "Show all" page, it stacks over the grid
@@ -3023,7 +3023,11 @@ private fun BitChordApp(
                                         null
                                     },
                                     onDownload = if (isCache) downloadFromCache else null,
-                                    tabs = if (isDevice) LocalFolderTab.DEVICE else LocalFolderTab.BASIC,
+                                    tabs = when {
+                                        isDevice -> LocalFolderTab.DEVICE
+                                        isDownloads -> listOf(LocalFolderTab.SONGS)
+                                        else -> LocalFolderTab.BASIC
+                                    },
                                     playlists = if (isDevice) offlinePlaylistGroups else emptyList(),
                                     onCreatePlaylist = if (isDevice) ({ creatingOfflinePlaylist = true }) else null,
                                 )
@@ -4343,250 +4347,31 @@ private fun BitChordApp(
         }
         // ---- Now Playing ----
         if (playerRaised) {
-            // What rememberModalBottomSheetState builds, but able to start open,
-            // and with every hide routed through [playerSheetMotion] — a drag
-            // released low, a back press, a tap on the scrim. Refused here and
-            // carried out there, on a curve slow enough to watch the artwork
-            // fly home on, rather than on the sheet's own.
-            val sheetDensity = LocalDensity.current
-            val confirmSheetValue: (SheetValue) -> Boolean = { value ->
-                // Read when asked, not when the sheet was made: the setting
-                // can change while the player is up.
-                if (value == SheetValue.Hidden && !reducePlayerMotion) {
-                    playerSheetMotion.close()
-                    false
-                } else {
-                    true
-                }
-            }
-            val nowPlayingSheetState = rememberSaveable(
-                saver = SheetState.Saver(
-                    skipPartiallyExpanded = true,
-                    confirmValueChange = confirmSheetValue,
-                    density = sheetDensity,
-                    skipHiddenState = false,
-                ),
-            ) {
-                SheetState(
-                    skipPartiallyExpanded = true,
-                    density = sheetDensity,
-                    // Already open when the app is the one raising it: its
-                    // content is held down, and slid up, by the motion.
-                    initialValue = if (playerSheetMotion.holding) SheetValue.Expanded else SheetValue.Hidden,
-                    confirmValueChange = confirmSheetValue,
-                )
-            }
-            val useContainerMorph = !reducePlayerMotion && playerDock.hasMiniBar()
-            DisposableEffect(nowPlayingSheetState, useContainerMorph) {
-                playerDock.containerMorph = useContainerMorph
-                playerSheetMotion.sheet = nowPlayingSheetState
-                playerDock.sheetOffset = playerSheetMotion::position
-                onDispose {
-                    playerDock.containerMorph = false
-                    playerDock.sheetOffset = null
-                    playerSheetMotion.onSheetGone()
-                }
-            }
-            ModalBottomSheet(
-                onDismissRequest = { showNowPlaying = false },
-                sheetState = nowPlayingSheetState,
-                // None of M3's: it follows the sheet's own animation, which is
-                // no longer what moves the player. The player draws its own,
-                // off where the player actually is — see the content below.
-                scrimColor = if (reducePlayerMotion) BottomSheetDefaults.ScrimColor else Color.Transparent,
-                // The player fills the screen and paints its own background to
-                // the very top, so the sheet's default 28.dp top corners would
-                // only cut two notches out of the artwork behind the status bar.
-                // Square, and not clipped along its top — see [PlayerSheetShape].
-                shape = PlayerSheetShape,
-                containerColor = Color.Transparent,
-                dragHandle = null,
-                contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-                // M3 caps a bottom sheet at [BottomSheetDefaults.SheetMaxWidth]
-                // (640.dp) and centres it once the window is wider than that —
-                // built for a sheet that's meant to look like a sheet next to
-                // visible content either side. This one is the whole player;
-                // capped at 640dp on a tablet it renders as a narrow card with
-                // the page it's supposed to be covering visible down both
-                // sides. Unspecified opts out of the cap entirely, so the
-                // sheet always spans the full window this app draws it for.
-                sheetMaxWidth = Dp.Unspecified,
-                // Back is the app's to carry out, like every other close — see
-                // the handler below. Left to M3, a back press is the one close
-                // that never asks `confirmValueChange`: the sheet hides itself
-                // straight away on its own curve, then the window leaves on its
-                // exit animation with the artwork still drawn in it.
-                properties = ModalBottomSheetProperties(shouldDismissOnBackPress = reducePlayerMotion),
-            ) {
-                // With M3's own back off, the dialog's dispatcher ends here.
-                // Composed ahead of the player, so the player's own handlers —
-                // the lyrics and the queue putting themselves away first — are
-                // newer and are asked before this one.
-                BackHandler(enabled = !reducePlayerMotion) { playerSheetMotion.close() }
-                // Keeps a sheet still "settling" after a lyrics or queue
-                // scroll from taking the next touch meant for that list.
-                // See [PlayerSheetMotion.attachWindow].
-                val sheetWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
-                // The player's window holds focus while it is up, so the volume
-                // keys reach it rather than the activity.
-                DacVolumeKeys()
-                DisposableEffect(sheetWindow, reducePlayerMotion) {
-                    if (!reducePlayerMotion) playerSheetMotion.attachWindow(sheetWindow)
-                    onDispose { }
-                }
-                val playerMenuHaze = remember { HazeState() }
-                val sheetOriginRef = remember { arrayOf(Offset.Zero) }
-                val morphPalette = rememberArtworkPalette(playerSong.thumbnailUrl)
-                val morphBgColor = morphPalette.background
-                val playerGlassTint = rememberSeamlessGlassTint(
-                    palette = morphPalette,
-                    reduceMotion = reducePlayerMotion,
-                )
-                Box(
-                    Modifier
-                        // When container-morphing directly out of the mini player
-                        // pill, cancel M3's own sheet slide so the player stays
-                        // pinned at origin while its clipped outline expands and
-                        // shrinks directly between the mini player and full screen.
-                        .offset {
-                            IntOffset(
-                                0,
-                                if (useContainerMorph) {
-                                    playerSheetMotion.cancelSheetOffsetPx()
-                                } else {
-                                    playerSheetMotion.contentOffsetPx()
-                                },
-                            )
-                        }
-                        // The dim behind the player, from the window's top to
-                        // its bottom, smoothly following open progress.
-                        .drawBehind {
-                            val open = playerDock.openFraction()
-                            if (!reducePlayerMotion && open > 0f && !(open >= 1f && playerDock.attached)) {
-                                val eased = open * open * (3f - 2f * open)
-                                val top = if (useContainerMorph) {
-                                    0f
-                                } else {
-                                    playerSheetMotion.position().takeUnless { it.isNaN() } ?: 0f
-                                }
-                                drawRect(
-                                    color = Color.Black.copy(alpha = PLAYER_SCRIM_ALPHA * eased),
-                                    topLeft = Offset(0f, -top.roundToInt().toFloat()),
-                                    size = Size(size.width, size.height),
-                                )
-                            }
-                        }
-                        .onGloballyPositioned { coords ->
-                            val rawOffset = if (useContainerMorph) 0f else (playerSheetMotion.position().takeUnless { it.isNaN() } ?: 0f)
-                            sheetOriginRef[0] = coords.positionOnScreen() - Offset(0f, rawOffset)
-                        }
-                        .onSizeChanged {
-                            playerDock.sheetTravel = it.height.toFloat()
-                            playerSheetMotion.laidOut = true
-                        }
-                        .graphicsLayer {
-                            if (!reducePlayerMotion) {
-                                val open = playerDock.openFraction()
-                                val unclamped = playerDock.openFractionUnclamped()
-                                val over = (unclamped - 1f).coerceAtLeast(0f)
-                                val popScale = 1f + over * 0.38f
-                                scaleX = popScale
-                                scaleY = popScale
-                                if (open < 1f) {
-                                    val miniOnScreen = if (useContainerMorph) playerDock.miniBarOnScreen() else null
-                                    if (miniOnScreen != null) {
-                                        val origin = sheetOriginRef[0]
-                                        val localMini = miniOnScreen.translate(-origin.x, -origin.y)
-                                        val full = Rect(0f, 0f, size.width, size.height)
-                                        val morphed = lerpRect(localMini, full, open)
-                                        val miniRadius = (localMini.height / 2f).coerceAtLeast(0f)
-                                        val radius = miniRadius * (1f - open)
-                                        shape = MorphRectShape(morphed, radius)
-                                        clip = true
-                                    } else {
-                                        val cornerProgress = ((open - 0.55f) / 0.45f).coerceIn(0f, 1f)
-                                        val radius = 32.dp * (1f - cornerProgress)
-                                        shape = RoundedCornerShape(topStart = radius, topEnd = radius)
-                                        clip = radius > 0.dp
-                                    }
-                                } else {
-                                    clip = false
-                                }
-                            }
-                        }
-                        .drawBehind {
-                            if (useContainerMorph) {
-                                val open = playerDock.openFraction()
-                                if (open < 1f) {
-                                    // Smoothly blend the song's real color in mid-transition
-                                    // instead of snapping to a solid opaque slab on frame 0.
-                                    val t = ((open - 0.06f) / 0.66f).coerceIn(0f, 1f)
-                                    val colorAlpha = t * t * (3f - 2f * t)
-                                    drawRect(color = morphBgColor.copy(alpha = colorAlpha))
-                                }
-                            }
-                        }
-                        .guardSheetFromContentTouches(nowPlayingSheetState),
-                ) {
-                    // The still the ⋯ menu below blurs under its panel — taken
-                    // by the tap that opens it (see onOpenMenu), not the player
-                    // live, which re-rendered all of it under the panel on every
-                    // frame anything in it moved (see [SnapshotBackdrop]). Let
-                    // go once the menu has played its way out. Drawn in this
-                    // sheet's own window, as the menu has to be to sit above
-                    // the player. Not under "reduce dynamic blur": the panel
-                    // is opaque then.
-                    val playerMenuUp = songActions != null && songMenuOrigin == null && menuFromPlayer
-                    LaunchedEffect(playerMenuUp, reduceDynamicBlur) {
-                        if (!playerMenuUp || reduceDynamicBlur) {
-                            delay(SNAPSHOT_RELEASE_DELAY_MS)
-                            playerBackdrop.release()
-                        }
-                    }
-                    Box(
-                        when {
-                            reduceDynamicBlur -> Modifier
-                            playerLiveCanvas -> Modifier.layerBackdrop(livePlayerBackdrop)
-                            else -> Modifier.snapshotBackdropSource(playerBackdrop)
-                        }.then(
-                            if (reduceDynamicBlur) Modifier else Modifier.hazeSource(playerMenuHaze),
-                        ),
-                    ) {
-                        CompositionLocalProvider(LocalPlayerDock provides activeDock) {
-                            nowPlaying(playerSong)
-                        }
-                    }
-                    CompositionLocalProvider(LocalGlassTintOverride provides playerGlassTint) {
-                        IosMenuPopover(
-                            item = songActions?.takeIf { songMenuOrigin == null && menuFromPlayer },
-                            anchor = songMenuAnchor,
-                            onDismiss = { songActions = null },
-                            backdrop = if (playerLiveCanvas) livePlayerBackdrop else playerBackdrop,
-                        ) { song ->
-                            songMenuBody(song)
-                        }
-                    }
-                    HeldContextMenu(
-                        item = songActions?.takeIf { menuFromPlayer },
-                        held = songMenuOrigin,
-                        hazeState = playerMenuHaze,
-                        inPlayerSheet = true,
-                        preview = if (menuFromQueue) {
-                            { song -> com.music.bitchord.ui.player.QueueSongPreview(song) }
-                        } else null,
-                        onDismiss = { songActions = null },
-                        onPreviewClick = { song ->
-                            song.albumId?.let { id ->
-                                songActions = null
-                                dismissPlayer()
-                                viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
-                            }
-                        },
-                    ) { song ->
-                        songMenuBody(song)
-                    }
-                }
-            }
+            NowPlayingSheetHost(
+                playerSong = playerSong,
+                playerDock = playerDock,
+                activeDock = activeDock,
+                playerSheetMotion = playerSheetMotion,
+                reducePlayerMotion = reducePlayerMotion,
+                reduceDynamicBlur = reduceDynamicBlur,
+                playerLiveCanvas = playerLiveCanvas,
+                livePlayerBackdrop = livePlayerBackdrop,
+                playerBackdrop = playerBackdrop,
+                songActions = songActions,
+                songMenuOrigin = songMenuOrigin,
+                songMenuAnchor = songMenuAnchor,
+                menuFromPlayer = menuFromPlayer,
+                menuFromQueue = menuFromQueue,
+                onDismissNowPlaying = { showNowPlaying = false },
+                onDismissSongActions = { songActions = null },
+                onOpenAlbumFromPreview = { id, title, artist, thumb ->
+                    songActions = null
+                    dismissPlayer()
+                    viewModel.openDetail(id, title, artist, thumb, BrowseType.ALBUM)
+                },
+                nowPlaying = nowPlaying,
+                songMenuBody = songMenuBody,
+            )
         }
 
         // ---- Track menu ----
@@ -4990,6 +4775,219 @@ private fun WelcomeAndSignInOverlays(
             onDismiss = { onSetWebSession(null) },
             onCaptured = { session, onDone -> onCapturedSession(session, mode, onDone) },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NowPlayingSheetHost(
+    playerSong: Song,
+    playerDock: PlayerDock,
+    activeDock: PlayerDock?,
+    playerSheetMotion: PlayerSheetMotion,
+    reducePlayerMotion: Boolean,
+    reduceDynamicBlur: Boolean,
+    playerLiveCanvas: Boolean,
+    livePlayerBackdrop: LayerBackdrop,
+    playerBackdrop: SnapshotBackdrop,
+    songActions: Song?,
+    songMenuOrigin: HeldItem?,
+    songMenuAnchor: Rect?,
+    menuFromPlayer: Boolean,
+    menuFromQueue: Boolean,
+    onDismissNowPlaying: () -> Unit,
+    onDismissSongActions: () -> Unit,
+    onOpenAlbumFromPreview: (String, String, String, String?) -> Unit,
+    nowPlaying: @Composable (Song) -> Unit,
+    songMenuBody: @Composable (Song) -> Unit,
+) {
+    val sheetDensity = LocalDensity.current
+    val confirmSheetValue: (SheetValue) -> Boolean = { value ->
+        if (value == SheetValue.Hidden && !reducePlayerMotion) {
+            playerSheetMotion.close()
+            false
+        } else {
+            true
+        }
+    }
+    val nowPlayingSheetState = rememberSaveable(
+        saver = SheetState.Saver(
+            skipPartiallyExpanded = true,
+            confirmValueChange = confirmSheetValue,
+            density = sheetDensity,
+            skipHiddenState = false,
+        ),
+    ) {
+        SheetState(
+            skipPartiallyExpanded = true,
+            density = sheetDensity,
+            initialValue = if (playerSheetMotion.holding) SheetValue.Expanded else SheetValue.Hidden,
+            confirmValueChange = confirmSheetValue,
+        )
+    }
+    val useContainerMorph = !reducePlayerMotion && playerDock.hasMiniBar()
+    DisposableEffect(nowPlayingSheetState, useContainerMorph) {
+        playerDock.containerMorph = useContainerMorph
+        playerSheetMotion.sheet = nowPlayingSheetState
+        playerDock.sheetOffset = playerSheetMotion::position
+        onDispose {
+            playerDock.containerMorph = false
+            playerDock.sheetOffset = null
+            playerSheetMotion.onSheetGone()
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismissNowPlaying,
+        sheetState = nowPlayingSheetState,
+        scrimColor = if (reducePlayerMotion) BottomSheetDefaults.ScrimColor else Color.Transparent,
+        shape = PlayerSheetShape,
+        containerColor = Color.Transparent,
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        sheetMaxWidth = Dp.Unspecified,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = reducePlayerMotion),
+    ) {
+        BackHandler(enabled = !reducePlayerMotion) { playerSheetMotion.close() }
+        val sheetWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        DacVolumeKeys()
+        DisposableEffect(sheetWindow, reducePlayerMotion) {
+            if (!reducePlayerMotion) playerSheetMotion.attachWindow(sheetWindow)
+            onDispose { }
+        }
+        val playerMenuHaze = remember { HazeState() }
+        val sheetOriginRef = remember { arrayOf(Offset.Zero) }
+        val morphPalette = rememberArtworkPalette(playerSong.thumbnailUrl)
+        val morphBgColor = morphPalette.background
+        val playerGlassTint = rememberSeamlessGlassTint(
+            palette = morphPalette,
+            reduceMotion = reducePlayerMotion,
+        )
+        Box(
+            Modifier
+                .offset {
+                    IntOffset(
+                        0,
+                        if (useContainerMorph) {
+                            playerSheetMotion.cancelSheetOffsetPx()
+                        } else {
+                            playerSheetMotion.contentOffsetPx()
+                        },
+                    )
+                }
+                .drawBehind {
+                    val open = playerDock.openFraction()
+                    if (!reducePlayerMotion && open > 0f && !(open >= 1f && playerDock.attached)) {
+                        val eased = open * open * (3f - 2f * open)
+                        val top = if (useContainerMorph) {
+                            0f
+                        } else {
+                            playerSheetMotion.position().takeUnless { it.isNaN() } ?: 0f
+                        }
+                        drawRect(
+                            color = Color.Black.copy(alpha = PLAYER_SCRIM_ALPHA * eased),
+                            topLeft = Offset(0f, -top.roundToInt().toFloat()),
+                            size = Size(size.width, size.height),
+                        )
+                    }
+                }
+                .onGloballyPositioned { coords ->
+                    val rawOffset = if (useContainerMorph) 0f else (playerSheetMotion.position().takeUnless { it.isNaN() } ?: 0f)
+                    sheetOriginRef[0] = coords.positionOnScreen() - Offset(0f, rawOffset)
+                }
+                .onSizeChanged {
+                    playerDock.sheetTravel = it.height.toFloat()
+                    playerSheetMotion.laidOut = true
+                }
+                .graphicsLayer {
+                    if (!reducePlayerMotion) {
+                        val open = playerDock.openFraction()
+                        val unclamped = playerDock.openFractionUnclamped()
+                        val over = (unclamped - 1f).coerceAtLeast(0f)
+                        val popScale = 1f + over * 0.38f
+                        scaleX = popScale
+                        scaleY = popScale
+                        if (open < 1f) {
+                            val miniOnScreen = if (useContainerMorph) playerDock.miniBarOnScreen() else null
+                            if (miniOnScreen != null) {
+                                val origin = sheetOriginRef[0]
+                                val localMini = miniOnScreen.translate(-origin.x, -origin.y)
+                                val full = Rect(0f, 0f, size.width, size.height)
+                                val morphed = lerpRect(localMini, full, open)
+                                val miniRadius = (localMini.height / 2f).coerceAtLeast(0f)
+                                val radius = miniRadius * (1f - open)
+                                shape = MorphRectShape(morphed, radius)
+                                clip = true
+                            } else {
+                                val cornerProgress = ((open - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                val radius = 32.dp * (1f - cornerProgress)
+                                shape = RoundedCornerShape(topStart = radius, topEnd = radius)
+                                clip = radius > 0.dp
+                            }
+                        } else {
+                            clip = false
+                        }
+                    }
+                }
+                .drawBehind {
+                    if (useContainerMorph) {
+                        val open = playerDock.openFraction()
+                        if (open < 1f) {
+                            val t = ((open - 0.06f) / 0.66f).coerceIn(0f, 1f)
+                            val colorAlpha = t * t * (3f - 2f * t)
+                            drawRect(color = morphBgColor.copy(alpha = colorAlpha))
+                        }
+                    }
+                }
+                .guardSheetFromContentTouches(nowPlayingSheetState),
+        ) {
+            val playerMenuUp = songActions != null && songMenuOrigin == null && menuFromPlayer
+            LaunchedEffect(playerMenuUp, reduceDynamicBlur) {
+                if (!playerMenuUp || reduceDynamicBlur) {
+                    delay(SNAPSHOT_RELEASE_DELAY_MS)
+                    playerBackdrop.release()
+                }
+            }
+            Box(
+                when {
+                    reduceDynamicBlur -> Modifier
+                    playerLiveCanvas -> Modifier.layerBackdrop(livePlayerBackdrop)
+                    else -> Modifier.snapshotBackdropSource(playerBackdrop)
+                }.then(
+                    if (reduceDynamicBlur) Modifier else Modifier.hazeSource(playerMenuHaze),
+                ),
+            ) {
+                CompositionLocalProvider(LocalPlayerDock provides activeDock) {
+                    nowPlaying(playerSong)
+                }
+            }
+            CompositionLocalProvider(LocalGlassTintOverride provides playerGlassTint) {
+                IosMenuPopover(
+                    item = songActions?.takeIf { songMenuOrigin == null && menuFromPlayer },
+                    anchor = songMenuAnchor,
+                    onDismiss = onDismissSongActions,
+                    backdrop = if (playerLiveCanvas) livePlayerBackdrop else playerBackdrop,
+                ) { song ->
+                    songMenuBody(song)
+                }
+            }
+            HeldContextMenu(
+                item = songActions?.takeIf { menuFromPlayer },
+                held = songMenuOrigin,
+                hazeState = playerMenuHaze,
+                inPlayerSheet = true,
+                preview = if (menuFromQueue) {
+                    { song -> com.music.bitchord.ui.player.QueueSongPreview(song) }
+                } else null,
+                onDismiss = onDismissSongActions,
+                onPreviewClick = { song ->
+                    song.albumId?.let { id ->
+                        onOpenAlbumFromPreview(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl)
+                    }
+                },
+            ) { song ->
+                songMenuBody(song)
+            }
+        }
     }
 }
 

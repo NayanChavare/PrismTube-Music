@@ -71,7 +71,10 @@ object BestParts {
         val lines = syncedLines(context, song, durationMs).orEmpty()
         val result = BestPart.pick(heat, lines, durationMs)
         // A fallback is not remembered: the network may be back next time.
-        if (result.source != BestPartStart.Source.FALLBACK) starts[song.videoId] = result
+        if (result.source != BestPartStart.Source.FALLBACK) {
+            if (starts.size >= 512 && !starts.containsKey(song.videoId)) starts.clear()
+            starts[song.videoId] = result
+        }
         return result
     }
 
@@ -100,6 +103,10 @@ object BestParts {
             }
         } ?: return stored[id]?.heatmap() // Stale beats nothing when the network won't answer.
         val heat = BestPart.parseHeatmap(answer)
+        if (stored.size >= 1024 && !stored.containsKey(id)) {
+            val keep = stored.entries.sortedByDescending { it.value.fetchedAt }.take(768).mapTo(HashSet()) { it.key }
+            stored.keys.removeIf { it !in keep }
+        }
         stored[id] = StoredHeat(heat?.segmentMs ?: 0L, heat?.intensity.orEmpty(), now)
         save()
         return heat

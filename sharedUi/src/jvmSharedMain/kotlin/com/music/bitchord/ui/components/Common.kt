@@ -569,10 +569,7 @@ private fun SongRowContent(
                 color = resolvedTitleColor,
             )
             Spacer(Modifier.height(2.dp))
-            val subtitle = listOfNotNull(
-                song.artist.takeIf { it.isNotBlank() },
-                song.downloadFormat,
-            ).joinToString(" · ")
+            val subtitle = song.artist.takeIf { it.isNotBlank() }.orEmpty()
             val quality = if (showSourceQuality) song.sourceQualityBadge() else null
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (quality != null) {

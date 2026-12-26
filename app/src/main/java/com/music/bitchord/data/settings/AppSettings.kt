@@ -822,7 +822,8 @@ object AppSettings {
         migrateDownloadQuality()
         downloadQuality.value = readDownloadQuality()
         wifiOnlyDownloads.value = prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, true)
-        exportDownloads.value = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false)
+        exportDownloads.value = false
+        prefs.edit().putBoolean(KEY_EXPORT_DOWNLOADS, false).apply()
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
@@ -1605,8 +1606,8 @@ object AppSettings {
     }
 
     fun setExportDownloads(value: Boolean) {
-        exportDownloads.value = value
-        prefs.edit().putBoolean(KEY_EXPORT_DOWNLOADS, value).apply()
+        exportDownloads.value = false
+        prefs.edit().putBoolean(KEY_EXPORT_DOWNLOADS, false).apply()
     }
 
     fun setSyncDownloadedPlaylists(value: Boolean) {

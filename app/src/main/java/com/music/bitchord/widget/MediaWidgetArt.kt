@@ -106,7 +106,7 @@ internal object MediaWidgetArt {
         // process lives and no amount of reconnecting would shift it. See the
         // `put` at the end.
         val failed = cover == null && !artworkUrl.isNullOrBlank()
-        if (failed && key != null) failures[key] = SystemClock.elapsedRealtime()
+        if (failed && key != null) markFailure(key)
         val composed = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(composed)
         if (cover != null) canvas.fillCentreCropped(cover) else canvas.fillPlaceholder()
@@ -152,7 +152,7 @@ internal object MediaWidgetArt {
         if (isCoolingOff(key)) return null
         val cover = loadArtwork(context, artworkUrl, sizePx)
         if (cover == null) {
-            if (!artworkUrl.isNullOrBlank()) failures[key] = SystemClock.elapsedRealtime()
+            if (!artworkUrl.isNullOrBlank()) markFailure(key)
             return null
         }
         val square = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -186,7 +186,7 @@ internal object MediaWidgetArt {
         key?.let { peekPill(it, widthPx, heightPx) }?.let { return it }
         val cover = if (key == null || isCoolingOff(key)) null else loadArtwork(context, artworkUrl, ROW_ART_PX)
         val failed = cover == null && !artworkUrl.isNullOrBlank()
-        if (failed && key != null) failures[key] = SystemClock.elapsedRealtime()
+        if (failed && key != null) markFailure(key)
 
         val composed = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(composed)
@@ -730,6 +730,15 @@ internal object MediaWidgetArt {
     }
 
     /** When each cover last failed to load. @see isCoolingOff */
+    private fun markFailure(key: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (failures.size >= 256 && !failures.containsKey(key)) {
+            failures.entries.removeIf { now - it.value >= FAILURE_COOLDOWN_MS }
+            if (failures.size >= 256) failures.clear()
+        }
+        failures[key] = now
+    }
+
     private val failures = ConcurrentHashMap<String, Long>()
 
     /** @see isCoolingOff */

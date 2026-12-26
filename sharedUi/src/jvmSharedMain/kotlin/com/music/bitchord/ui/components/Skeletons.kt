@@ -24,7 +24,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.ui.player.PlayerSettings
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,8 +69,9 @@ fun ShimmerBox(modifier: Modifier = Modifier, shape: Shape = BlockShape) {
         .copy(alpha = 0.16f)
         .compositeOver(base)
     val foreground = rememberIsForeground()
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val colors = remember(base, highlight) { listOf(base, highlight, base) }
-    val sweep = if (foreground) {
+    val sweep = if (foreground && !reduceAnimation) {
         rememberInfiniteTransition(label = "skeleton").animateFloat(
             initialValue = 0f,
             targetValue = 1f,

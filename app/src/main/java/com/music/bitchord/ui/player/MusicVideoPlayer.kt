@@ -130,7 +130,10 @@ object MusicVideoEngine {
     private var awaitingFirstFrameForId: String? = null
 
     /** Resolved streams by video: the stream, the height it was asked at, and when. */
-    private val streams = LinkedHashMap<String, Triple<MorpheStreamResolver.VideoStream, Int, Long>>()
+    private val streams = object : LinkedHashMap<String, Triple<MorpheStreamResolver.VideoStream, Int, Long>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Triple<MorpheStreamResolver.VideoStream, Int, Long>>?): Boolean =
+            size > 32
+    }
 
     /**
      * Tracks with no picture to show, so a track change back to one doesn't ask
@@ -321,6 +324,7 @@ object MusicVideoEngine {
             // InnerTubeX's catalog gets a turn, as the audio's probe does.
             val profile = loadedProfile
             if (profile != null && isRefusal(error)) {
+                if (refused.size > 64 && id !in refused) refused.clear()
                 val skip = refused.getOrPut(id) { HashSet() }
                 if (skip.add(profile) && skip.size <= MAX_REFUSED_CLIENTS) {
                     TrackLog.w(TAG, "video: $profile refused; asking the next client", about = id)
@@ -336,6 +340,7 @@ object MusicVideoEngine {
             }
             val retries = transientRetries[id] ?: 0
             if (retries < MAX_TRANSIENT_RETRIES) {
+                if (transientRetries.size > 64 && id !in transientRetries) transientRetries.clear()
                 transientRetries[id] = retries + 1
                 TrackLog.w(
                     TAG,
@@ -849,7 +854,7 @@ internal fun AndroidMusicVideo(
 
     // A video being watched keeps the screen awake, as any video player does —
     // only while foregrounded, playing, and reaching its active surface.
-    val awake = rendered && playing && activeOnScreen
+    val awake = rendered && playing && activeOnScreen && priority > 0
     DisposableEffect(view, awake) {
         view?.keepScreenOn = awake
         onDispose { view?.keepScreenOn = false }

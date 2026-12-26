@@ -30,8 +30,22 @@ import kotlinx.coroutines.withContext
 object RemoteArtworkStore {
 
     private const val MAX_DIR_BYTES = 100L * 1024 * 1024
+    private const val MAX_MEMORY_ENTRIES = 512
 
     private val memory = ConcurrentHashMap<String, String>()
+
+    private fun rememberUri(key: String, uri: String) {
+        if (memory.size >= MAX_MEMORY_ENTRIES && !memory.containsKey(key)) {
+            val it = memory.entries.iterator()
+            var removed = 0
+            while (it.hasNext() && removed < MAX_MEMORY_ENTRIES / 4) {
+                it.next()
+                it.remove()
+                removed++
+            }
+        }
+        memory[key] = uri
+    }
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<String?>>()
     private val claimed = ConcurrentHashMap.newKeySet<String>()
     private val inFlightLock = Mutex()
@@ -46,7 +60,7 @@ object RemoteArtworkStore {
         memory[key]?.let { return it }
         val appContext = context.applicationContext
         diskHit(appContext, key)?.let {
-            memory[key] = it
+            rememberUri(key, it)
             return it
         }
         val job = inFlightLock.withLock {
@@ -65,7 +79,7 @@ object RemoteArtworkStore {
                 }
             }
         }
-        return runCatching { job.await() }.getOrNull()?.also { memory[key] = it }
+        return runCatching { job.await() }.getOrNull()?.also { rememberUri(key, it) }
     }
 
     private suspend fun extractAndStore(context: Context, song: Song, key: String): String? =

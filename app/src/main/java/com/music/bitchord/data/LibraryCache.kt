@@ -98,6 +98,10 @@ object LibraryCache {
             Log.w(TAG, "failed reading library cache: ${it.message}")
             runCatching { file.delete() }
         }.getOrNull() ?: return null
+        if (memory.size >= 16 && !memory.containsKey(scopeKey)) {
+            val oldest = memory.entries.minByOrNull { it.value.cachedAtMs }?.key
+            if (oldest != null) memory.remove(oldest)
+        }
         memory[scopeKey] = parsed
         return parsed
     }
@@ -123,6 +127,10 @@ object LibraryCache {
             likedIds = resolvedLikedIds,
         )
         val seq = opSeq.incrementAndGet()
+        if (memory.size >= 16 && !memory.containsKey(scopeKey)) {
+            val oldest = memory.entries.minByOrNull { it.value.cachedAtMs }?.key
+            if (oldest != null) memory.remove(oldest)
+        }
         memory[scopeKey] = entry
         persistAsync(scopeKey, entry, seq)
     }

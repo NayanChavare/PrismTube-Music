@@ -269,13 +269,15 @@ internal fun LazyListScope.localFolderItems(
     onSongSwipe: (Song) -> Unit,
 ) {
     val tabs = folder.tabs
-    item(key = "folder-tabs") {
-        SegmentedControl(
-            options = tabs.map { it.label() },
-            selectedIndex = tabs.indexOf(state.tab).coerceAtLeast(0),
-            onSelect = { state.tab = tabs[it] },
-            modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 14.dp),
-        )
+    if (tabs.size > 1) {
+        item(key = "folder-tabs") {
+            SegmentedControl(
+                options = tabs.map { it.label() },
+                selectedIndex = tabs.indexOf(state.tab).coerceAtLeast(0),
+                onSelect = { state.tab = tabs[it] },
+                modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 14.dp),
+            )
+        }
     }
 
     // Ahead of the list rather than in the top bar: making a playlist is the

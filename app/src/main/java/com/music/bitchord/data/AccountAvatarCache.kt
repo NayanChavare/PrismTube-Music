@@ -51,7 +51,10 @@ object AccountAvatarCache {
         if (!file.isFile) return null
         return runCatching { file.readText(Charsets.UTF_8).trim().ifBlank { null } }
             .getOrNull()
-            ?.also { urlMemory[key] = it }
+            ?.also {
+                if (urlMemory.size >= 32 && !urlMemory.containsKey(key)) urlMemory.clear()
+                urlMemory[key] = it
+            }
     }
 
     /**
