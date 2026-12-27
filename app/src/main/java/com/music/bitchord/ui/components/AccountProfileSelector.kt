@@ -75,7 +75,7 @@ fun AccountProfileSelector(
     val shape = MaterialTheme.shapes.extraLarge
     val expressive = LocalMaterialExpressive.current
     val surface = when {
-        LocalGlassTintOverride.current != null -> LocalGlassTintOverride.current!!.tint
+        LocalGlassTintOverride.current != null -> LocalGlassTintOverride.current?.tint ?: MaterialTheme.colorScheme.surface
         expressive -> expressiveGlassTint()
         else -> MaterialTheme.colorScheme.surface
     }

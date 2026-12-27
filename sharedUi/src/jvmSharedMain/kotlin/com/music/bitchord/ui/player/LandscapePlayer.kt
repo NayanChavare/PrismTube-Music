@@ -456,12 +456,12 @@ internal fun LandscapeCredits(
         SlidingSongInfo(
             song = song,
             transition = infoTransition,
-            modifier = Modifier.weight(1f).vibrantChrome(chrome),
+            modifier = Modifier.weight(1f).vibrantChrome(chrome, floorAlpha = VIBRANT_PRIMARY_FLOOR),
         ) { infoSong ->
             val song = infoSong
             Column {
                 var titleOverflowing by remember { mutableStateOf(false) }
-                val artistColor = if (chrome) brightRowInk().copy(alpha = 0.72f) else chromeWhite(0.55f)
+                val artistColor = if (chrome) brightRowInk().copy(alpha = 0.85f) else chromeWhite(0.55f)
                 MarqueeText(
                     text = song.title,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.W700),

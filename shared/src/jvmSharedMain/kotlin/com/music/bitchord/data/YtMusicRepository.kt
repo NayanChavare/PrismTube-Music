@@ -45,6 +45,7 @@ object YtMusicRepository {
 
     private const val TAG = "BitChord"
     private val moodGenreShelfCache = ConcurrentHashMap<String, List<HomeShelf>>()
+    private val moodGenreArtCache = ConcurrentHashMap<String, String>()
     // Includes unchanged video fallbacks as well as successful matches. The
     // queue prefetcher asks before a track becomes current; remembering its
     // answer makes the eventual player switch use the exact rendition whose
@@ -357,19 +358,33 @@ object YtMusicRepository {
             InnertubeParser.parseHome(Innertube.browse(browseId, params))
         }.also { result ->
             result.getOrNull()?.let {
-                if (moodGenreShelfCache.size >= 64) moodGenreShelfCache.clear()
+                if (moodGenreShelfCache.size >= 16) moodGenreShelfCache.clear()
                 moodGenreShelfCache.putIfAbsent(key, it)
+                it.asSequence().flatMap { s -> s.items.asSequence() }
+                    .mapNotNull(ShelfItem::thumbnailUrl)
+                    .firstOrNull()
+                    ?.let { url ->
+                        if (moodGenreArtCache.size >= 128) moodGenreArtCache.clear()
+                        moodGenreArtCache.putIfAbsent(key, url)
+                    }
             }
         }
     }
 
     /** A category card borrows the first real cover from the playlists it opens. */
-    suspend fun moodGenreArtwork(browseId: String, params: String?): Result<String?> =
-        moodGenreShelves(browseId, params).map { shelves ->
+    suspend fun moodGenreArtwork(browseId: String, params: String?): Result<String?> {
+        val key = "$browseId:${params.orEmpty()}"
+        moodGenreArtCache[key]?.let { return Result.success(it) }
+        return moodGenreShelves(browseId, params).map { shelves ->
             shelves.asSequence().flatMap { it.items.asSequence() }
                 .mapNotNull(ShelfItem::thumbnailUrl)
                 .firstOrNull()
+                ?.also { url ->
+                    if (moodGenreArtCache.size >= 128) moodGenreArtCache.clear()
+                    moodGenreArtCache.putIfAbsent(key, url)
+                }
         }
+    }
 
     /** One page of a search response, with the token for its next page if present. */
     data class SearchPage(

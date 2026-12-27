@@ -350,12 +350,14 @@ object ListeningStats {
         when {
             period.needsDayFilter() -> {
                 // Week may span two months: read both, filter by day.
-                val range = period.range(today)!!
-                allMonths().filter { month ->
-                    val start = month.atDay(1)
-                    val end = month.atEndOfMonth()
-                    !(end < range.first || start > range.second)
-                }.forEach { month -> monthBuckets(month).forEach { bucket -> merged.add(bucket, range) } }
+                val range = period.range(today)
+                if (range != null) {
+                    allMonths().filter { month ->
+                        val start = month.atDay(1)
+                        val end = month.atEndOfMonth()
+                        !(end < range.first || start > range.second)
+                    }.forEach { month -> monthBuckets(month).forEach { bucket -> merged.add(bucket, range) } }
+                }
             }
             else -> {
                 allMonths().filter { period.covers(it, today) }
@@ -650,7 +652,8 @@ object ListeningStats {
                 val date = "${bucket.month}-%02d".format(day)
                 days[date] = (days[date] ?: 0L) + ms
             }
-            if (earliest == null || bucket.month < earliest!!) earliest = bucket.month
+            val prevEarliest = earliest
+            if (prevEarliest == null || bucket.month < prevEarliest) earliest = bucket.month
         }
 
         /** Add all day-level sub-buckets for weekly queries. */

@@ -1565,7 +1565,7 @@ object Downloads {
      */
     private fun Exception.friendly(): String = storageFailureMessage(this) ?: when {
         (this is IllegalStateException || this is IllegalArgumentException) &&
-            !message.isNullOrBlank() -> message!!
+            !message.isNullOrBlank() -> message.orEmpty()
         else -> "Download failed — check your connection"
     }
 

@@ -22,9 +22,10 @@ internal class CallPlaybackTracker(
 
     private var transientFocusLossAtMs: Long = 0L
     private var permanentFocusLossAtMs: Long = 0L
+    private var lastKnownPlaying: Boolean = false
 
     fun onTransientSuppressionChanged(suppressed: Boolean) {
-        transientFocusLossAtMs = if (suppressed) clockMs() else 0L
+        transientFocusLossAtMs = if (suppressed && (lastKnownPlaying || pausedForCall)) clockMs() else 0L
     }
 
     /**
@@ -32,6 +33,8 @@ internal class CallPlaybackTracker(
      * should cancel any in-flight post-call resume job.
      */
     fun onPlaybackStopped(reason: Int, inCallMode: Boolean): Boolean {
+        val wasPlaying = lastKnownPlaying
+        lastKnownPlaying = false
         if (pausingForCall && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
             pausingForCall = false
             return false
@@ -48,7 +51,11 @@ internal class CallPlaybackTracker(
             }
             Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> {
                 if (inCallMode) {
-                    pausedForCall = true
+                    // Never arm post-call auto-resume if playback was already paused
+                    // before the call's Telecom focus loss arrived.
+                    if (pausedForCall || wasPlaying) {
+                        pausedForCall = true
+                    }
                 } else {
                     permanentFocusLossAtMs = clockMs()
                 }
@@ -63,6 +70,7 @@ internal class CallPlaybackTracker(
      * an in-flight post-call resume job should be cancelled because playback already started.
      */
     fun onPlaybackStartedOutsideCall(): Boolean {
+        lastKnownPlaying = true
         transientFocusLossAtMs = 0L
         permanentFocusLossAtMs = 0L
         if (!resumingFromCall) {
@@ -103,7 +111,7 @@ internal class CallPlaybackTracker(
     }
 
     companion object {
-        const val CALL_TRANSIENT_FOCUS_WINDOW_MS = 15_000L
-        const val CALL_PERMANENT_FOCUS_PRECURSOR_MS = 3_000L
+        const val CALL_TRANSIENT_FOCUS_WINDOW_MS = 4_000L
+        const val CALL_PERMANENT_FOCUS_PRECURSOR_MS = 1_500L
     }
 }

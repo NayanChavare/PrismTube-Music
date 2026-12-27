@@ -59,8 +59,8 @@ internal fun SongInfoDialog(song: Song, onDismiss: () -> Unit) {
             Modifier
                 .width(ALERT_WIDTH)
                 .expressiveDialogPopIn()
-                .clip(RoundedCornerShape(ALERT_CORNER))
-                .background(MaterialTheme.colorScheme.surface),
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             Column(
                 Modifier
@@ -167,13 +167,22 @@ private fun SongInfoStandardRows(info: SongInfo?, song: Song) {
         R.string.song_info_likes to info?.likes,
         R.string.song_info_comments to info?.comments,
     )
-    Column {
+    Column(
+        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         rows.forEachIndexed { index, (label, value) ->
-            if (index > 0) AlertRule(Modifier.padding(start = 16.dp))
-            SongInfoRow(
-                label = stringResource(label),
-                value = value ?: unavailable.takeIf { info != null },
-            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(expressiveSegmentShape(index = index, count = rows.size))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                SongInfoRow(
+                    label = stringResource(label),
+                    value = value ?: unavailable.takeIf { info != null },
+                )
+            }
         }
     }
 }

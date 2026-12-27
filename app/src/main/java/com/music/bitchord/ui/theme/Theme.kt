@@ -23,15 +23,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.music.bitchord.R
-import com.music.bitchord.data.settings.AppFont
 
 // Apple Music's signature red. No longer the primary accent, but kept for the
 // spots (Replay's rank badge) that want that specific red regardless of theme.
@@ -96,61 +90,8 @@ private val LightColors = lightColorScheme(
  * Compose synthesises nothing, so a weight outside these falls back to the
  * nearest one listed.
  */
-/**
- * Material 3 Expressive variable typeface (**Roboto Flex**), loaded once from
- * `res/font/roboto_flex.ttf` with explicit `wght` and `opsz` axes per weight
- * so every step from Regular (400) to ExtraBold (800) renders natively on API 26+.
- */
-@OptIn(ExperimentalTextApi::class)
-val RobotoFlexExpressive = FontFamily(
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.W400,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(400),
-            FontVariation.width(100f),
-            FontVariation.opticalSizing(14.sp),
-        ),
-    ),
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.W500,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(500),
-            FontVariation.width(100f),
-            FontVariation.opticalSizing(16.sp),
-        ),
-    ),
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.W600,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(600),
-            FontVariation.width(100f),
-            FontVariation.opticalSizing(18.sp),
-        ),
-    ),
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.W700,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(700),
-            FontVariation.width(100f),
-            FontVariation.opticalSizing(22.sp),
-        ),
-    ),
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.W800,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(800),
-            FontVariation.width(100f),
-            FontVariation.opticalSizing(28.sp),
-        ),
-    ),
-)
-
-// Official Material 3 Expressive baseline 15-style scale set in Roboto Flex.
+// Official Material 3 Expressive baseline 15-style scale using the device's
+// default system font family (e.g. ColorOS Sans, Google Sans, One UI Sans, Roboto).
 private val ExpressiveTypography = Typography(
     displayLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 57.sp, lineHeight = 64.sp, letterSpacing = (-0.25).sp),
     displayMedium = TextStyle(fontWeight = FontWeight.W500, fontSize = 45.sp, lineHeight = 52.sp, letterSpacing = 0.sp),
@@ -167,44 +108,6 @@ private val ExpressiveTypography = Typography(
     labelLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
     labelMedium = TextStyle(fontWeight = FontWeight.W500, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
     labelSmall = TextStyle(fontWeight = FontWeight.W500, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
-).withFamily(RobotoFlexExpressive)
-
-// Official Material 3 Expressive emphasized 15-style scale kept for [AppFont.LEGACY].
-private val LegacyTypography = Typography(
-    displayLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 57.sp, lineHeight = 64.sp, letterSpacing = (-0.25).sp),
-    displayMedium = TextStyle(fontWeight = FontWeight.W500, fontSize = 45.sp, lineHeight = 52.sp, letterSpacing = 0.sp),
-    displaySmall = TextStyle(fontWeight = FontWeight.W500, fontSize = 36.sp, lineHeight = 44.sp, letterSpacing = 0.sp),
-    headlineLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 32.sp, lineHeight = 40.sp, letterSpacing = 0.sp),
-    headlineMedium = TextStyle(fontWeight = FontWeight.W500, fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = 0.sp),
-    headlineSmall = TextStyle(fontWeight = FontWeight.W500, fontSize = 24.sp, lineHeight = 32.sp, letterSpacing = 0.sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = 0.sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.W700, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp),
-    titleSmall = TextStyle(fontWeight = FontWeight.W700, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
-    bodyLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp),
-    bodyMedium = TextStyle(fontWeight = FontWeight.W500, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.25.sp),
-    bodySmall = TextStyle(fontWeight = FontWeight.W500, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
-    labelLarge = TextStyle(fontWeight = FontWeight.W700, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
-    labelMedium = TextStyle(fontWeight = FontWeight.W700, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
-    labelSmall = TextStyle(fontWeight = FontWeight.W700, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
-).withFamily(RobotoFlexExpressive)
-
-/** Applies [family] to every style in the scale, so nothing is left on Roboto. */
-private fun Typography.withFamily(family: FontFamily) = Typography(
-    displayLarge = displayLarge.copy(fontFamily = family),
-    displayMedium = displayMedium.copy(fontFamily = family),
-    displaySmall = displaySmall.copy(fontFamily = family),
-    headlineLarge = headlineLarge.copy(fontFamily = family),
-    headlineMedium = headlineMedium.copy(fontFamily = family),
-    headlineSmall = headlineSmall.copy(fontFamily = family),
-    titleLarge = titleLarge.copy(fontFamily = family),
-    titleMedium = titleMedium.copy(fontFamily = family),
-    titleSmall = titleSmall.copy(fontFamily = family),
-    bodyLarge = bodyLarge.copy(fontFamily = family),
-    bodyMedium = bodyMedium.copy(fontFamily = family),
-    bodySmall = bodySmall.copy(fontFamily = family),
-    labelLarge = labelLarge.copy(fontFamily = family),
-    labelMedium = labelMedium.copy(fontFamily = family),
-    labelSmall = labelSmall.copy(fontFamily = family),
 )
 
 /**
@@ -313,7 +216,6 @@ private fun materialExpressiveColorScheme(context: Context, darkTheme: Boolean):
 @Composable
 fun BitChordTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    font: AppFont = AppFont.DEFAULT,
     expressive: Boolean = false,
     content: @Composable () -> Unit,
 ) {
@@ -328,10 +230,7 @@ fun BitChordTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             shapes = if (useExpressive) ExpressiveShapes else MaterialTheme.shapes,
-            typography = when (font) {
-                AppFont.DEFAULT -> ExpressiveTypography
-                AppFont.LEGACY -> LegacyTypography
-            },
+            typography = ExpressiveTypography,
             content = content,
         )
     }

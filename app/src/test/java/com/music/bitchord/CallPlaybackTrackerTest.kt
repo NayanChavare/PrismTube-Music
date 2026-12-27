@@ -94,4 +94,32 @@ class CallPlaybackTrackerTest {
         assertTrue(tracker.onPlaybackStopped(Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE, inCallMode = true))
         assertFalse(tracker.pausedForCall)
     }
+
+    @Test
+    fun `paused before call receiving audio focus loss in call mode never auto resumes`() {
+        var now = 1_000L
+        val tracker = CallPlaybackTracker(clockMs = { now })
+
+        // User explicitly paused before the call arrived.
+        tracker.onPlaybackStopped(Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST, inCallMode = false)
+        now += 5_000L
+
+        // Call is answered; Telecom grabs focus and ExoPlayer reports AUDIO_FOCUS_LOSS in call mode.
+        tracker.onPlaybackStopped(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS, inCallMode = true)
+        assertFalse(tracker.pausedForCall)
+        assertFalse(tracker.shouldPauseForCall(playWhenReady = false, crossfadeTransitioning = false, transientSuppressed = false))
+    }
+
+    @Test
+    fun `stale transient focus loss before call never auto resumes`() {
+        var now = 1_000L
+        val tracker = CallPlaybackTracker(clockMs = { now })
+
+        tracker.onPlaybackStartedOutsideCall()
+        tracker.onTransientSuppressionChanged(true)
+        now += 6_000L
+
+        assertFalse(tracker.shouldPauseForCall(playWhenReady = false, crossfadeTransitioning = false, transientSuppressed = false))
+        assertFalse(tracker.pausedForCall)
+    }
 }

@@ -389,12 +389,18 @@ fun LocalPlaylistArtworkSheet(
                     )
                 }
                 val active = style == selectedStyle
+                val styleCorner by animateDpAsState(
+                    targetValue = if (active) 18.dp else 12.dp,
+                    animationSpec = ExpressiveMotion.fastSpatial(),
+                    label = "artworkStyleCorner",
+                )
+                val styleShape = RoundedCornerShape(styleCorner)
                 val styleInteraction = remember { MutableInteractionSource() }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .expressivePressScale(styleInteraction, targetScale = 0.93f)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .clickable(
                             interactionSource = styleInteraction,
                             indication = androidx.compose.foundation.LocalIndication.current,
@@ -404,13 +410,13 @@ fun LocalPlaylistArtworkSheet(
                     Box(
                         modifier = Modifier
                             .size(64.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(styleShape)
                             .then(
                                 if (active) {
                                     Modifier.border(
                                         2.5.dp,
                                         MaterialTheme.colorScheme.primary,
-                                        RoundedCornerShape(12.dp),
+                                        styleShape,
                                     )
                                 } else {
                                     Modifier

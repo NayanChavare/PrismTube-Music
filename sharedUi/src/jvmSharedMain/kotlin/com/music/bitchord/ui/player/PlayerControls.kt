@@ -561,7 +561,7 @@ internal fun TransportRow(
             // would shunt everything below it on every load.
             val chrome = LocalPlayerChrome.current
             Box(
-                Modifier.size(playTouch).vibrantChrome(chrome),
+                Modifier.size(playTouch).vibrantChrome(chrome, floorAlpha = VIBRANT_PRIMARY_FLOOR),
                 contentAlignment = Alignment.Center,
             ) {
                 ExpressiveLoadingIndicator(
@@ -1031,7 +1031,7 @@ private fun TransportGlyph(
                     scaleY = skipPressScale
                 } else Modifier,
             )
-            .vibrantChrome(chrome)
+            .vibrantChrome(chrome, floorAlpha = VIBRANT_PRIMARY_FLOOR)
             .then(
                 if (skipMotion != null) Modifier.playerSkipPressCircle(
                     motion = skipMotion,

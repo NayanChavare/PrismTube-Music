@@ -3594,13 +3594,13 @@ fun NowPlayingScreen(
                                 SlidingSongInfo(
                                     song = song,
                                     transition = infoTransition,
-                                    modifier = Modifier.vibrantChrome(chrome),
+                                    modifier = Modifier.vibrantChrome(chrome, floorAlpha = VIBRANT_PRIMARY_FLOOR),
                                 ) { infoSong ->
                                     val song = infoSong
                                     // Stagger each block's artist only if its own title crawls.
                                     var titleOverflowing by remember { mutableStateOf(false) }
                                     val scrolling = scrolls()
-                                    val artistColor = if (chrome) brightRowInk().copy(alpha = 0.72f) else chromeWhite(0.55f)
+                                    val artistColor = if (chrome) brightRowInk().copy(alpha = 0.85f) else chromeWhite(0.55f)
                                     Column {
                                         MarqueeText(
                                             text = song.title,
@@ -3642,72 +3642,84 @@ fun NowPlayingScreen(
                                     }
                                 }
                             }
-                            Spacer(Modifier.width(10.dp))
-                            // Beside the credits rather than down in the toggle row:
-                            // liking is about *this song*, and the row below is about
-                            // how the queue plays. Guests get nothing to tap, since
-                            // there's no account to record it against — except on a
-                            // song using the device's Liked playlist. YouTube downloads
-                            // retain their account identity.
-                            // One frost behind both discs — see [GlassDiscPair].
-                            GlassDiscPair(
-                                hazeState = playerHaze,
-                                overlayOpen = { overlayOpen.value },
-                            ) {
-                                if (signedIn || song.usesDeviceLikes()) {
-                                    val liked = likeStatus == LikeStatus.LIKE
-                                    CircleGlyph(
-                                        icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,
-                                        contentDescription = stringResource(
-                                            if (liked) Res.string.remove_from_liked else Res.string.like,
-                                        ),
-                                        onClick = onToggleLike,
-                                        active = liked,
-                                        haptic = if (liked) Haptic.ToggleOff else Haptic.ToggleOn,
-                                    )
-                                    Spacer(Modifier.width(8.dp))
+                            val lyricsShareGlyphVisible = lyricsOpen && collapseDone && lyricsShareEnabled &&
+                                !lyrics.isNullOrEmpty() && (!lyricsControlsOpen || lyricPicker.picking)
+                            // On mobile portrait layouts, keep the share button out of the
+                            // collapsed lyrics header so long titles have room to breathe;
+                            // users can still enter share pick mode by long-pressing a line.
+                            val hideMobileLyricsShareGlyph = !tabletSizedPlayer(windowWidth) &&
+                                lyricsShareGlyphVisible && !lyricPicker.picking && !showRevertCue
+                            val showStarGlyph = signedIn || song.usesDeviceLikes()
+                            val showTrailingGlyph = !hideMobileLyricsShareGlyph
+                            if (showStarGlyph || showTrailingGlyph) {
+                                Spacer(Modifier.width(10.dp))
+                                // Beside the credits rather than down in the toggle row:
+                                // liking is about *this song*, and the row below is about
+                                // how the queue plays. Guests get nothing to tap, since
+                                // there's no account to record it against — except on a
+                                // song using the device's Liked playlist. YouTube downloads
+                                // retain their account identity.
+                                // One frost behind both discs — see [GlassDiscPair].
+                                GlassDiscPair(
+                                    hazeState = playerHaze,
+                                    overlayOpen = { overlayOpen.value },
+                                ) {
+                                    if (showStarGlyph) {
+                                        val liked = likeStatus == LikeStatus.LIKE
+                                        CircleGlyph(
+                                            icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,
+                                            contentDescription = stringResource(
+                                                if (liked) Res.string.remove_from_liked else Res.string.like,
+                                            ),
+                                            onClick = onToggleLike,
+                                            active = liked,
+                                            haptic = if (liked) Haptic.ToggleOff else Haptic.ToggleOn,
+                                        )
+                                        if (showTrailingGlyph) {
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                    }
+                                    if (showTrailingGlyph) {
+                                        // While the lyrics are up on tablets the menu glyph becomes
+                                        // the share entry: the same pick mode a long-press on a line
+                                        // opens, where a card can actually be made. While picking it
+                                        // is the way back out again — the bar below already holds
+                                        // Share. Only once the sleeve has fully collapsed: the moment
+                                        // it starts coming back the glyph is the menu again. And only
+                                        // while the half player under the lyrics is tucked away: with
+                                        // it up, the screen is the player again and the glyph is its
+                                        // menu. A pick in progress keeps its Close whichever way the
+                                        // controls are.
+                                        CircleGlyph(
+                                            icon = when {
+                                                showRevertCue -> Icons.AutoMirrored.Rounded.Undo
+                                                lyricsShareGlyphVisible && lyricPicker.picking -> Icons.Rounded.Close
+                                                lyricsShareGlyphVisible -> Icons.Rounded.IosShare
+                                                else -> Icons.Rounded.MoreHoriz
+                                            },
+                                            contentDescription = stringResource(
+                                                when {
+                                                    showRevertCue -> Res.string.more
+                                                    lyricsShareGlyphVisible && lyricPicker.picking -> Res.string.cancel
+                                                    lyricsShareGlyphVisible -> Res.string.share
+                                                    else -> Res.string.more
+                                                },
+                                            ),
+                                            onClick = when {
+                                                showRevertCue -> onOpenMenu
+                                                lyricsShareGlyphVisible && lyricPicker.picking -> lyricPicker.cancel
+                                                lyricsShareGlyphVisible -> lyricPicker.beginPicking
+                                                else -> onOpenMenu
+                                            },
+                                            haptic = if (lyricsShareGlyphVisible && !showRevertCue) {
+                                                Haptic.Select
+                                            } else {
+                                                Haptic.Tap
+                                            },
+                                            modifier = Modifier.menuAnchor(),
+                                        )
+                                    }
                                 }
-                                // While the lyrics are up the menu glyph becomes the share
-                                // entry: the same pick mode a long-press on a line opens,
-                                // only on phones where a card can actually be made. While
-                                // picking it is the way back out again — the bar below
-                                // already holds Share.
-                                // Only once the sleeve has fully collapsed: the moment it starts
-                                // coming back the glyph is the menu again.
-                                // And only while the half player under the lyrics is tucked
-                                // away: with it up, the screen is the player again and the
-                                // glyph is its menu. A pick in progress keeps its Close
-                                // whichever way the controls are.
-                                val lyricsShareGlyphVisible = lyricsOpen && collapseDone && lyricsShareEnabled &&
-                                    !lyrics.isNullOrEmpty() && (!lyricsControlsOpen || lyricPicker.picking)
-                                CircleGlyph(
-                                    icon = when {
-                                        showRevertCue -> Icons.AutoMirrored.Rounded.Undo
-                                        lyricsShareGlyphVisible && lyricPicker.picking -> Icons.Rounded.Close
-                                        lyricsShareGlyphVisible -> Icons.Rounded.IosShare
-                                        else -> Icons.Rounded.MoreHoriz
-                                    },
-                                    contentDescription = stringResource(
-                                        when {
-                                            showRevertCue -> Res.string.more
-                                            lyricsShareGlyphVisible && lyricPicker.picking -> Res.string.cancel
-                                            lyricsShareGlyphVisible -> Res.string.share
-                                            else -> Res.string.more
-                                        },
-                                    ),
-                                    onClick = when {
-                                        showRevertCue -> onOpenMenu
-                                        lyricsShareGlyphVisible && lyricPicker.picking -> lyricPicker.cancel
-                                        lyricsShareGlyphVisible -> lyricPicker.beginPicking
-                                        else -> onOpenMenu
-                                    },
-                                    haptic = if (lyricsShareGlyphVisible && !showRevertCue) {
-                                        Haptic.Select
-                                    } else {
-                                        Haptic.Tap
-                                    },
-                                    modifier = Modifier.menuAnchor(),
-                                )
                             }
                         }
 

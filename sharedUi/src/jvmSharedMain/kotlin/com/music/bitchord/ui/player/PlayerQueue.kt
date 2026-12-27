@@ -1,6 +1,8 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import com.music.bitchord.ui.components.expressivePressScale
 
 import com.music.bitchord.ui.components.trackArtSize
@@ -1413,12 +1415,36 @@ private fun InlineQueueRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selectionChecked != null) {
-            Checkbox(
-                checked = selectionChecked,
-                onCheckedChange = { onClick() },
-                enabled = !locked,
-                modifier = Modifier.size(32.dp).graphicsLayer { alpha = panelAlpha() },
+            val checkScale by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (selectionChecked) 1f else 0.88f,
+                animationSpec = com.music.bitchord.ui.components.ExpressiveMotion.fastSpatial(),
+                label = "queueCheckScale",
             )
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .graphicsLayer {
+                        scaleX = checkScale
+                        scaleY = checkScale
+                        alpha = panelAlpha() * if (locked) 0.4f else 1f
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (selectionChecked) {
+                        androidx.compose.material.icons.Icons.Rounded.CheckCircle
+                    } else {
+                        androidx.compose.material.icons.Icons.Rounded.RadioButtonUnchecked
+                    },
+                    contentDescription = null,
+                    tint = if (selectionChecked) {
+                        if (chrome) sliderChromeInk() else MaterialTheme.colorScheme.primary
+                    } else {
+                        if (chrome) brightRowInk().copy(alpha = 0.65f) else Color.White.copy(alpha = 0.55f)
+                    },
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         } else if (!preview && !ltr) {
             handle()
         }

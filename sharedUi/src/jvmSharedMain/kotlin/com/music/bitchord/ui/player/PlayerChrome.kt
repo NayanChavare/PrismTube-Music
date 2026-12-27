@@ -64,6 +64,12 @@ internal val VibrantChromeInk = Color(0xFF999999).copy(alpha = 1f - CHROME_ALPHA
 private const val VIBRANT_CHROME_FLOOR = 0.12f
 
 /**
+ * Stronger floor for primary player foreground chrome (title/artist credits and
+ * transport glyphs) so they stay crisp over dark/black regions of artwork.
+ */
+internal const val VIBRANT_PRIMARY_FLOOR = 0.30f
+
+/**
  * Adds the content onto the backdrop, so the artwork's colour comes through the
  * glyph as a tinted white instead of the glyph covering it.
  *
@@ -95,7 +101,10 @@ fun Modifier.additiveChrome(enabled: Boolean): Modifier =
  * Where the platform has no dodge the ink is added instead, as [additiveChrome].
  */
 @Composable
-internal fun Modifier.vibrantChrome(enabled: Boolean): Modifier =
+internal fun Modifier.vibrantChrome(
+    enabled: Boolean,
+    floorAlpha: Float = VIBRANT_CHROME_FLOOR,
+): Modifier =
     if (!enabled || !BlendMode.ColorDodge.isSupported()) {
         additiveChrome(enabled)
     } else {
@@ -103,13 +112,13 @@ internal fun Modifier.vibrantChrome(enabled: Boolean): Modifier =
         drawWithCache {
             val floor = obtainGraphicsLayer().apply {
                 blendMode = BlendMode.Plus
-                alpha = VIBRANT_CHROME_FLOOR
+                alpha = floorAlpha
             }
             val dodge = obtainGraphicsLayer().apply { blendMode = BlendMode.ColorDodge }
             onDrawWithContent {
                 val a = alphaProvider().coerceIn(0f, 1f)
                 if (a <= 0.005f) return@onDrawWithContent
-                floor.alpha = VIBRANT_CHROME_FLOOR * a
+                floor.alpha = floorAlpha * a
                 dodge.alpha = a
                 floor.record { this@onDrawWithContent.drawContent() }
                 dodge.record { this@onDrawWithContent.drawContent() }

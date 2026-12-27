@@ -246,10 +246,10 @@ internal fun ellipsised(text: String, paint: Paint, width: Float): String {
     return text.take(end).trimEnd() + "…"
 }
 
-internal class Fonts(context: Context) {
-    private val heavy = font(context, R.font.roboto_flex)?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.DEFAULT_BOLD
-    private val semibold = font(context, R.font.roboto_flex)?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.DEFAULT_BOLD
-    private val regular = font(context, R.font.roboto_flex) ?: Typeface.DEFAULT
+internal class Fonts(@Suppress("UNUSED_PARAMETER") context: Context) {
+    private val heavy = Typeface.DEFAULT_BOLD
+    private val semibold = Typeface.DEFAULT_BOLD
+    private val regular = Typeface.DEFAULT
 
     fun heading(size: Float, color: Int) = paint(heavy, size, color)
 

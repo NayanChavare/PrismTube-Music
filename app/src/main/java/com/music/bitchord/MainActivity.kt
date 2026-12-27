@@ -182,10 +182,6 @@ import com.music.bitchord.ui.navigation.AppDestination
 import com.music.bitchord.ui.navigation.AppRoute
 import com.music.bitchord.ui.screens.EqualizerPresetPage
 import com.music.bitchord.ui.screens.SettingsChoicePage
-import com.music.bitchord.ui.screens.DriveBackupScreen
-import com.music.bitchord.ui.screens.DriveDevicesScreen
-import com.music.bitchord.ui.screens.DriveBackupAlerts
-import com.music.bitchord.ui.screens.DriveBackupAlertsHost
 import com.music.bitchord.ui.screens.AccountAndScrobblingScreen
 import com.music.bitchord.ui.screens.EqualizerScreen
 import com.music.bitchord.ui.screens.HistoryScreen
@@ -435,7 +431,6 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val amoledMode by AppSettings.amoledMode.collectAsStateWithLifecycle()
-            val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val darkTheme = when (theme) {
@@ -443,7 +438,7 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            BitChordTheme(darkTheme = darkTheme, font = appFont, expressive = !amoledMode) {
+            BitChordTheme(darkTheme = darkTheme, expressive = !amoledMode) {
                 // The glass surfaces sample this layer, and a layer records only
                 // what is drawn into it — which, for BitChord, is a page that
                 // paints no background of its own. Everywhere a page is not
@@ -681,8 +676,6 @@ private fun BitChordApp(
     // and the mini player, like every other alert in the app.
     var confirmBitPerfect by remember { mutableStateOf<BitPerfectMode?>(null) }
     var confirmFixedVolume by remember { mutableStateOf(false) }
-    // Google Drive backup's questions, asked in the frosted alert like the rest.
-    val driveAlerts = remember { DriveBackupAlerts() }
     var editingSignatureApi by remember { mutableStateOf(false) }
     var librarySortMenuOpen by remember { mutableStateOf(false) }
     var showLyricsSources by remember { mutableStateOf(false) }
@@ -1097,10 +1090,6 @@ private fun BitChordApp(
             editingSignatureApi ||
             confirmBitPerfect != null ||
             confirmFixedVolume ||
-            driveAlerts.disconnect ||
-            driveAlerts.remove != null ||
-            driveAlerts.restore != null ||
-            driveAlerts.renaming != null ||
             dacVolumeLevel != null
     var pageHazeLinger by remember { mutableStateOf(false) }
     LaunchedEffect(pageHazeRequested) {
@@ -2961,20 +2950,6 @@ private fun BitChordApp(
                                 onCleared = { navigator.pop() },
                                 contentPadding = listPadding,
                             )
-                        } else if (pageRoute == AppRoute.DriveBackup) {
-                            DriveBackupScreen(
-                                contentPadding = listPadding,
-                                onOpenDevices = { navigator.push(AppRoute.DriveDevices) },
-                                onConfirmDisconnect = { driveAlerts.disconnect = true },
-                                onConfirmRemove = { driveAlerts.remove = it },
-                                onRename = { driveAlerts.renaming = it },
-                            )
-                        } else if (pageRoute == AppRoute.DriveDevices) {
-                            DriveDevicesScreen(
-                                contentPadding = listPadding,
-                                onConfirmRestore = { driveAlerts.restore = it },
-                                onDone = { navigator.pop() },
-                            )
                         } else if (pageRoute == AppRoute.Equalizer) {
                             EqualizerScreen(
                                 contentPadding = listPadding,
@@ -3009,7 +2984,6 @@ private fun BitChordApp(
                                 onSignOut = { viewModel.signOut() },
                                 onAccountScrobbling = { navigator.push(AppRoute.AccountScrobbling) },
                                 onEqualizer = { navigator.push(AppRoute.Equalizer) },
-                                onDriveBackup = { navigator.push(AppRoute.DriveBackup) },
                                 onLyricsSources = { showLyricsSources = true },
                                 onTranslationLanguage = { showTranslationLanguage = true },
                                 onEditWebDav = { showWebDavEditor = true },
@@ -3754,8 +3728,6 @@ private fun BitChordApp(
                         is AppRoute.ArtistTopSongs -> route.title
                         AppRoute.Moods -> stringResource(R.string.find_your_mood)
                         AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
-                        AppRoute.DriveBackup -> stringResource(R.string.drive_backup_title)
-                        AppRoute.DriveDevices -> stringResource(R.string.drive_devices_title)
                         AppRoute.Equalizer -> stringResource(R.string.equalizer)
                         AppRoute.Settings -> stringResource(R.string.settings)
                         is AppRoute.SettingsSection -> stringResource(route.category.title)
@@ -4289,7 +4261,7 @@ private fun BitChordApp(
                 ?.takeIf { !fromPlayer && song.setVideoId != null }
             SongActionsMenu(
                 song = song,
-                fromQueue = fromQueue,
+                fromQueue = fromQueue || fromPlayer,
                 signedIn = signedIn,
                 likeStatus = likeStatusOf(song),
                 onPlayNext = { playNext(song); songActions = null },
@@ -4580,7 +4552,9 @@ private fun BitChordApp(
             browseActions?.takeIf { browseRenameInSheet }?.let { target ->
                 ModalBottomSheet(
                     onDismissRequest = { browseActions = null },
-                    containerColor = MaterialTheme.colorScheme.background,
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    dragHandle = { BottomSheetDefaults.DragHandle(width = 36.dp, height = 4.dp) },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     browseMenuBody(target)
                 }
@@ -4588,7 +4562,9 @@ private fun BitChordApp(
             artworkCustomizeTarget?.let { artTarget ->
                 ModalBottomSheet(
                     onDismissRequest = { artworkCustomizeTarget = null },
-                    containerColor = MaterialTheme.colorScheme.background,
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    dragHandle = { BottomSheetDefaults.DragHandle(width = 36.dp, height = 4.dp) },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     LocalPlaylistArtworkSheet(
                         target = artTarget,
@@ -4743,8 +4719,6 @@ private fun BitChordApp(
             onDismissSignatureApi = { editingSignatureApi = false },
             confirmBitPerfect = confirmBitPerfect,
             onDismissBitPerfect = { confirmBitPerfect = null },
-            driveAlerts = driveAlerts,
-            onDriveRestoreStarted = { if (navigator.visibleRoute() == AppRoute.DriveDevices) navigator.pop() },
             confirmFixedVolume = confirmFixedVolume,
             onDismissFixedVolume = { confirmFixedVolume = false },
         )
@@ -4782,8 +4756,8 @@ private fun LocalSourceReloadEffects(
     }
     LaunchedEffect(localMusicFolderUri, filterNonMusicAudio) {
         val open = topDetail?.browseId
-        if (open == "local:all" || LocalGroups.folderOf(open) == "local:all") {
-            viewModel.reloadLocalDetail(open!!)
+        if (open != null && (open == "local:all" || LocalGroups.folderOf(open) == "local:all")) {
+            viewModel.reloadLocalDetail(open)
         }
     }
     LaunchedEffect(webdavUrl) {
@@ -5464,8 +5438,6 @@ private fun AppDialogsHost(
     onDismissSignatureApi: () -> Unit,
     confirmBitPerfect: BitPerfectMode?,
     onDismissBitPerfect: () -> Unit,
-    driveAlerts: DriveBackupAlerts,
-    onDriveRestoreStarted: () -> Unit,
     confirmFixedVolume: Boolean,
     onDismissFixedVolume: () -> Unit,
 ) {
@@ -5676,12 +5648,6 @@ private fun AppDialogsHost(
             onDismiss = onDismissBitPerfect,
         )
     }
-
-    DriveBackupAlertsHost(
-        alerts = driveAlerts,
-        hazeState = hazeState,
-        onRestoreStarted = onDriveRestoreStarted,
-    )
 
     if (confirmFixedVolume) {
         ConfirmationAlert(

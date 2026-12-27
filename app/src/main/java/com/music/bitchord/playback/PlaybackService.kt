@@ -5382,11 +5382,9 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
-        val sourceEncoding = if (inputFormat.sampleMimeType != null && inputFormat.sampleMimeType != "audio/raw") {
-            inputFormat.sampleMimeType!!
-        } else {
-            format.sampleMimeType ?: "audio/raw"
-        }
+        val sourceEncoding = inputFormat.sampleMimeType?.takeIf { it != "audio/raw" }
+            ?: format.sampleMimeType
+            ?: "audio/raw"
 
         val source = SourceDescriptor(
             encoding = sourceEncoding,
@@ -5797,6 +5795,9 @@ class PlaybackService : MediaLibraryService() {
             AppSettings.spatialAudio.collect { applySpatialAudioEnabled() }
         }
         scope.launch {
+            AppSettings.dolbyAtmos.collect { applySpatialAudioEnabled() }
+        }
+        scope.launch {
             AudioOutputStatus.current
                 .map { it.routeKind == AudioRouting.Kind.PHONE }
                 .distinctUntilChanged()
@@ -5871,12 +5872,12 @@ class PlaybackService : MediaLibraryService() {
      * arrives so a stale Atmos claim never disables [SpatialAudioProcessor] on
      * a track that actually decoded as stereo.
      */
-    private fun resolveIsDolbyAtmos(decodedMime: String?, mediaId: String?): Boolean =
-        if (!decodedMime.isNullOrBlank()) {
-            NerdStats.isDolbyAtmosMime(decodedMime)
-        } else {
-            NerdStats.declaredFormat(mediaId)?.isDolbyAtmos == true
-        }
+    private fun resolveIsDolbyAtmos(decodedMime: String?, @Suppress("UNUSED_PARAMETER") mediaId: String?): Boolean =
+        // Trust only the decoder's actual reported MIME rather than a source's
+        // declared claim, so tracks that fall back to stereo AAC/Opus/FLAC
+        // still receive Spatial Audio when both Dolby Atmos and Spatial Audio
+        // are turned on.
+        !decodedMime.isNullOrBlank() && NerdStats.isDolbyAtmosMime(decodedMime)
 
     /**
      * The effective spatial-audio state: the user's toggle, unless the
@@ -7477,13 +7478,13 @@ class PlaybackService : MediaLibraryService() {
                         resolved.addAll(local.map { it.toMediaItem() })
                     }
                     songCache.containsKey(id) -> {
-                        resolved.add(songCache[id]!!.toMediaItem())
+                        songCache[id]?.let { resolved.add(it.toMediaItem()) }
                     }
                     item.localConfiguration != null -> {
                         resolved.add(item)
                     }
                     item.requestMetadata.mediaUri != null -> {
-                        val uri = item.requestMetadata.mediaUri!!
+                        val uri = item.requestMetadata.mediaUri ?: continue
                         val videoId = uri.getQueryParameter("v") ?: uri.lastPathSegment.orEmpty()
                         if (videoId.isNotEmpty() && !videoId.startsWith("http")) {
                             val cached = songCache[videoId]
