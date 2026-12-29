@@ -28,11 +28,6 @@ import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.cast.CastController
-import android.os.Build
-import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.snapshotBackdropSource
-import com.music.bitchord.ui.components.menuBackdropFrost
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -195,15 +190,9 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override fun CastDialog(hazeState: HazeState, onDismiss: () -> Unit) =
         com.music.bitchord.ui.components.CastDialog(hazeState = hazeState, onDismiss = onDismiss)
 
-    // The ⋯ menu's own material: a still of the player, blurred under each
-    // panel exactly as [menuBackdropFrost] blurs it under the menu. Below
-    // Android 12 there is no RenderEffect to blur it with.
+    // Player drawers and popups use pure Android 17 QPR2 Haze blur (via liveMenuFrost).
     @Composable
-    override fun rememberPlayerFrost(): PlayerFrost? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
-        val backdrop = rememberSnapshotBackdrop()
-        return remember(backdrop) { BackdropPlayerFrost(backdrop) }
-    }
+    override fun rememberPlayerFrost(): PlayerFrost? = null
 
     // The phone is the platform that can turn picked lyrics into a picture: a
     // bitmap, a canvas, the gallery and the chooser are all Android's here. The
@@ -319,15 +308,4 @@ private class MusicStreamVolume(private val context: Context) : SystemVolume {
     override fun refresh() {
         _level.value = read()
     }
-}
-
-private class BackdropPlayerFrost(private val backdrop: SnapshotBackdrop) : PlayerFrost {
-    @Composable
-    override fun Modifier.frostSource(): Modifier = snapshotBackdropSource(backdrop)
-
-    override fun capture() = backdrop.capture()
-
-    override fun release() = backdrop.release()
-
-    override fun Modifier.frostPanel(shape: Shape, fill: Color): Modifier = menuBackdropFrost(backdrop, shape, fill)
 }

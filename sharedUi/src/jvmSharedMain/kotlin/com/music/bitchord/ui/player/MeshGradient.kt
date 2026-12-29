@@ -202,8 +202,9 @@ fun MeshGradientBackground(
 
         animatedColors.forEachIndexed { index, colorState ->
             val color = colorState.value
-            val stops = if (cachedStopColors[index] == color && cachedStops[index] != null) {
-                cachedStops[index]!!
+            val cached = cachedStops[index]
+            val stops = if (cachedStopColors[index] == color && cached != null) {
+                cached
             } else {
                 Array(FADE_CURVE_STOPS + 1) { i ->
                     (i / FADE_CURVE_STOPS.toFloat()) to color.copy(alpha = falloffStops[i])

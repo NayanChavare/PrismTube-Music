@@ -895,12 +895,6 @@
 
     <string name="player_theme_legacy_subtitle">Restaure les formes colorées animées de la v1.5</string>
 
-    <string name="liquid_glass">Verre liquide</string>
-
-    <string name="liquid_glass_subtitle">Effet de verre réfracté sur la barre flottante. Android 12+ uniquement.</string>
-
-    <string name="liquid_glass_unavailable">Nécessite Android 12 ou plus récent</string>
-
     <string name="listen_as">Écouter en tant que</string>
 
     <string name="lyrics_debug_logs">Journaux de débogage des paroles</string>
@@ -1432,7 +1426,6 @@
     <string name="direct_source_stream">Flux direct depuis la source</string>
     <string name="find_your_mood">Trouvez votre humeur</string>
     <string name="progressive_blur">Flou progressif</string>
-    <string name="glass_performance">Meilleures performances du verre</string>
     <string name="remove_from_history">Retirer de l\'historique</string>
     <string name="remove_from_history_failed">Impossible de retirer de l\'historique</string>
     <string name="addon_blocked_title">Impossible de lire ce titre</string>

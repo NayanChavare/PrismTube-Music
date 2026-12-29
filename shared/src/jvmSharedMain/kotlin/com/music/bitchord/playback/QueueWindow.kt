@@ -201,8 +201,8 @@ class QueueWindow(
             require((restored.logicalCursor == -1) == (restored.currentIndex == null)) {
                 "snapshot cursor and current item disagree"
             }
-            if (restored.currentIndex != null) {
-                val current = restored.currentIndex!!
+            val current = restored.currentIndex
+            if (current != null) {
                 require(restored.logicalCursor in restored.logicalOrder.indices) {
                     "started snapshots need a valid cursor"
                 }
@@ -549,7 +549,7 @@ class QueueWindow(
         val nextCycle = followingCycleId(activeCycleId)
         val nextOrder = plannedOrder(nextCycle)
         selectPlannedCycle(nextCycle, nextOrder, 0)
-        return current!!
+        return checkNotNull(current) { "transitionToNextCycle left current entry unset" }
     }
 
     private fun selectPlannedCycle(cycle: Long, permutation: IntArray, position: Int) {

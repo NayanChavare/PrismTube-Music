@@ -894,12 +894,6 @@
 
     <string name="player_theme_legacy_subtitle">Bringt die sanft fließenden Farbflecken aus v1.5 zurück</string>
 
-    <string name="liquid_glass">Flüssiges Glas</string>
-
-    <string name="liquid_glass_subtitle">Echtes brechendes Glas auf der Navigationsleiste. Nur Android 12+.</string>
-
-    <string name="liquid_glass_unavailable">Erfordert Android 12 oder neuer</string>
-
     <string name="listen_as">Hören als</string>
 
     <string name="lyrics_debug_logs">Songtext-Debug-Protokolle</string>
@@ -1431,7 +1425,6 @@
     <string name="direct_source_stream">Direkter Quell-Stream</string>
     <string name="find_your_mood">Finde deine Stimmung</string>
     <string name="progressive_blur">Progressive Unschärfe</string>
-    <string name="glass_performance">Bessere Leistung für Glas</string>
     <string name="remove_from_history">Aus dem Verlauf entfernen</string>
     <string name="remove_from_history_failed">Konnte nicht aus dem Verlauf entfernt werden</string>
     <string name="addon_blocked_title">Dieser Song kann nicht abgespielt werden</string>

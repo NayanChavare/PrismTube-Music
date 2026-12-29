@@ -989,12 +989,6 @@
 
     <string name="player_theme_legacy_subtitle">v1.5 のプレーヤー背面の流れるカラー アニメーションを復元します</string>
 
-    <string name="liquid_glass">リキッド グラス</string>
-
-    <string name="liquid_glass_subtitle">フローティング ナビゲーション バーの屈折ガラス効果。Android 12 以降のみ。</string>
-
-    <string name="liquid_glass_unavailable">Android 12 以降が必要です</string>
-
 
     <string name="playlist_action">プレイリスト</string>
 
@@ -1409,7 +1403,6 @@
     <string name="direct_source_stream">ソースから直接ストリーミング</string>
     <string name="find_your_mood">気分で探す</string>
     <string name="progressive_blur">段階的なぼかし</string>
-    <string name="glass_performance">ガラスのパフォーマンス向上</string>
     <string name="remove_from_history">履歴から削除</string>
     <string name="remove_from_history_failed">履歴から削除できませんでした</string>
     <string name="addon_blocked_title">この曲は再生できません</string>

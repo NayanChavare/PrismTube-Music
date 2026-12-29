@@ -145,7 +145,7 @@ class ContextRegistry(
         val snapshot = synchronized(lock) {
             val token = continuationToken.normalizedToken()
             val version = newVersionLocked()
-            active = MutableContext(
+            val created = MutableContext(
                 contextToken = contextToken,
                 sourceKey = sourceKey,
                 browseId = browseId,
@@ -161,7 +161,8 @@ class ContextRegistry(
                 seenContinuationTokens = token?.let { linkedSetOf(it) } ?: linkedSetOf<String>(),
                 request = null,
             )
-            active!!.snapshot()
+            active = created
+            created.snapshot()
         }
         return snapshot
     }
@@ -205,7 +206,7 @@ class ContextRegistry(
                 else -> snapshot.continuationState
             }
             val version = newVersionLocked()
-            active = MutableContext(
+            val created = MutableContext(
                 contextToken = snapshot.contextToken,
                 sourceKey = snapshot.sourceKey,
                 browseId = snapshot.browseId,
@@ -217,7 +218,8 @@ class ContextRegistry(
                 seenContinuationTokens = seenTokens,
                 request = null,
             )
-            active!!.snapshot()
+            active = created
+            created.snapshot()
         }
         return restored
     }
@@ -314,13 +316,14 @@ class ContextRegistry(
                 return@synchronized null
             }
 
+            val token = state.continuationToken ?: return@synchronized null
             val request = ContinuationRequest(
                 requestId = nextRequestId++,
                 contextToken = state.contextToken,
                 sourceKey = state.sourceKey,
                 browseId = state.browseId,
                 version = state.version,
-                continuationToken = state.continuationToken!!,
+                continuationToken = token,
             )
             state.request = request
             state.continuationState = ContinuationState.IN_FLIGHT

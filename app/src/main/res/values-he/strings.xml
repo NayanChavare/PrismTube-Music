@@ -903,12 +903,6 @@
 
     <string name="player_theme_legacy_subtitle">מחזיר את כתמי הצבע הנעים מגרסה v1.5</string>
 
-    <string name="liquid_glass">זכוכית נוזלית</string>
-
-    <string name="liquid_glass_subtitle">אפקט זכוכית בסרגל הניווט. Android 12+ בלבד.</string>
-
-    <string name="liquid_glass_unavailable">דורש Android 12 ומעלה</string>
-
     <string name="listen_as">האזן כ-</string>
 
     <string name="lyrics_debug_logs">יומני ניפוי שגיאות של מילים</string>
@@ -1440,7 +1434,6 @@
     <string name="direct_source_stream">הזרמה ישירה מהמקור</string>
     <string name="find_your_mood">מצא את מצב הרוח שלך</string>
     <string name="progressive_blur">טשטוש הדרגתי</string>
-    <string name="glass_performance">ביצועים טובים יותר לזכוכית</string>
     <string name="remove_from_history">הסרה מההיסטוריה</string>
     <string name="remove_from_history_failed">לא ניתן להסיר מההיסטוריה</string>
     <string name="addon_blocked_title">לא ניתן לנגן את השיר הזה</string>

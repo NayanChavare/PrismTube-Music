@@ -147,7 +147,7 @@ fun topBarContentPadding(): Dp = topBarHeight() + TopBarContentGap
  *
  * The app mounts it with [transparentBackdrop] and [artworkPageChrome] on every
  * page, in either material: no full-width pane, just floating circles over the
- * shared top gradient — liquid glass when that is on, the navbar's blur when it
+ * shared top gradient using pure Android 17 QPR2 Haze blur.
  * is not. The bounded-pane path ([TopBarBlur] underneath, lower hairline, solid
  * fill under Reduce dynamic blur) is kept for previews only.
  *
@@ -166,7 +166,7 @@ fun FrostedTopBar(
     transparentBackdrop: Boolean = false,
     /** Circular back surface and no collapsing title, for artwork-led pages. */
     artworkPageChrome: Boolean = false,
-    /** Source sampled by floating top-bar surfaces when liquid glass is off. */
+    /** Haze source sampled by floating top-bar surfaces. */
     backButtonHazeState: HazeState? = null,
     trailingTitle: String? = null,
     onBack: (() -> Unit)? = null,
@@ -366,7 +366,7 @@ private fun topControlContentColor(): Color {
     }
 }
 
-/** PT Music liquid-glass brand pill shown at the top-left of the Home tab. */
+/** PT Music frosted brand pill shown at the top-left of the Home tab. */
 @Composable
 fun TopBarBrandPill(
     hazeState: HazeState?,

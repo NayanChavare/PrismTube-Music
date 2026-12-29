@@ -1,15 +1,9 @@
 package com.music.bitchord.ui.components
 
-import android.os.Build
-
 import android.provider.Settings
 import com.music.bitchord.ui.player.PlayerBackHandler
 import com.music.bitchord.ui.player.additiveChrome
 import com.music.bitchord.ui.utils.containSheetGestures
-import com.music.bitchord.ui.components.backdrop.Backdrop
-import com.music.bitchord.ui.components.backdrop.drawBackdrop
-import com.music.bitchord.ui.components.backdrop.effects.blur
-import com.music.bitchord.ui.components.backdrop.effects.colorControls
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -52,7 +46,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,10 +76,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /**
@@ -189,12 +179,9 @@ val IosMenuWidth = 256.dp
 /**
  * Shadow, slab and rim — the menu's material, without its contents.
  *
- * [translucent] lets what is behind show through the slab, as iOS menus do.
- * Something behind has to be blurred for that to read as frost rather than as
- * a page seen through tinted glass, so it is only translucent when it can blur
- * what is under it, under the slab only and for as long as the panel is up:
- * [backdrop] — the player recorded live, blurred with the page's hue drawn up —
- * or else [hazeState], the page's own haze, which every page is a source of.
+ * [translucent] lets what is behind show through the slab using pure Android 17
+ * QPR2 Haze blur from [hazeState], under the slab only for as long as the panel
+ * is up.
  *
  * "Reduce dynamic blur" turns the frost off and the slab opaque: an unblurred
  * page seen through it is exactly what the frost was there to prevent.
@@ -203,7 +190,6 @@ val IosMenuWidth = 256.dp
 fun Modifier.iosMenuPanel(
     colors: IosMenuColors = iosMenuColors(),
     translucent: Boolean = false,
-    backdrop: Backdrop? = null,
     hazeState: HazeState? = null,
     /** Paints the slab in this instead, as the held-item menu does to match its item's plate. */
     fillOverride: Color? = null,
@@ -213,10 +199,8 @@ fun Modifier.iosMenuPanel(
 ): Modifier {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    val blurs = translucent && !reduceDynamicBlur
-    val backdropFrost = blurs && backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val hazeFrost = blurs && !backdropFrost && hazeState != null
-    val fill = fillOverride ?: if (backdropFrost || hazeFrost) {
+    val hazeFrost = translucent && !reduceDynamicBlur && hazeState != null
+    val fill = fillOverride ?: if (hazeFrost) {
         // Thinner on a dark panel while its rows are blended, which takes them
         // further into the colour behind; plain rows want the denser slab back.
         colors.fill.copy(alpha = if (!colors.dark) 0.72f else if (plain) 0.80f else 0.60f)
@@ -227,8 +211,6 @@ fun Modifier.iosMenuPanel(
     val surface = if (hazeFrost) {
         val style = remember(colors, fill) { menuFrost(colors.fill, alpha = fill.alpha) }
         shadowed.clip(IosMenuShape).optimizedHazeEffect(state = hazeState, style = style)
-    } else if (backdropFrost) {
-        shadowed.menuBackdropFrost(backdrop, IosMenuShape, fill)
     } else {
         shadowed.clip(IosMenuShape).background(fill)
     }
@@ -244,34 +226,6 @@ fun Modifier.iosMenuShadow(shape: Shape = IosMenuShape): Modifier = shadow(
     ambientColor = Color.Black.copy(alpha = 0.30f),
     spotColor = Color.Black.copy(alpha = 0.30f),
 )
-
-/**
- * The menu panel's frost drawn from a recorded [backdrop], in [shape] under
- * [fill] — the panel's own, and the player's drawers' and popups', so the two
- * are one material (see [com.music.bitchord.ui.player.PlayerFrost]).
- */
-fun Modifier.menuBackdropFrost(backdrop: Backdrop, shape: Shape, fill: Color): Modifier = drawBackdrop(
-    backdrop = backdrop,
-    shape = { shape },
-    effects = {
-        // iOS menus carry the page's hue through more strongly than the page
-        // has it.
-        colorControls(saturation = 1.35f)
-        blur(MENU_BLUR.toPx() * MENU_BACKDROP_SCALE)
-    },
-    highlight = null,
-    shadow = null,
-    onDrawSurface = { drawRect(fill) },
-    // Sampled small: the blur hides the upscale, and the effect then runs over
-    // a fraction of the pixels.
-    backdropScale = MENU_BACKDROP_SCALE,
-)
-
-private val MENU_BLUR = 34.dp
-private const val MENU_BACKDROP_SCALE = 0.25f
-
-/** The longest a menu waits for its frost's still before growing without it. */
-private const val STILL_WAIT_MS = 60L
 
 /** The break between menu groups: M3E compact gap + subtle hairline. */
 @Composable
@@ -502,7 +456,6 @@ fun <T : Any> IosMenuPopover(
     item: T?,
     anchor: Rect?,
     onDismiss: () -> Unit,
-    backdrop: Backdrop? = null,
     hazeState: HazeState? = null,
     content: @Composable (T) -> Unit,
 ) {
@@ -537,11 +490,6 @@ fun <T : Any> IosMenuPopover(
             // blur reduced, none is taken.
             if (progress.value == 0f) {
                 withFrameNanos { }
-                (backdrop as? SnapshotBackdrop)?.takeIf {
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !AppSettings.reduceDynamicBlur.value
-                }?.let { still ->
-                    withTimeoutOrNull(STILL_WAIT_MS) { snapshotFlow { still.hasStill }.first { it } }
-                }
             }
             progress.animateTo(
                 1f,
@@ -610,7 +558,6 @@ fun <T : Any> IosMenuPopover(
                     .pointerInput(Unit) {}
                     .iosMenuPanel(
                         translucent = true,
-                        backdrop = backdrop,
                         hazeState = hazeState,
                         castsShadow = false,
                     ),

@@ -273,12 +273,6 @@ import com.music.bitchord.ui.components.LocalGlassTintOverride
 import com.music.bitchord.ui.components.rememberSeamlessGlassTint
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.ui.theme.ArtworkPalette
-import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.snapshotBackdropSource
 import com.music.bitchord.ui.components.MiniPlayer
 import com.music.bitchord.ui.components.QueueActionNotice
 import com.music.bitchord.ui.components.QueueActionNoticeHost
@@ -675,27 +669,6 @@ private fun BitChordApp(
     var songMenuOrigin by remember { mutableStateOf<HeldItem?>(null) }
     /** The ⋮ or ⋯ the track menu was opened from, for [IosMenuPopover] to hang off. */
     var songMenuAnchor by remember { mutableStateOf<Rect?>(null) }
-    /**
-     * A still of the player for its ⋯ menu to blur — see the player's sheet
-     * below. Up here so the tap that opens the menu can ask for it: asked any
-     * later, the picture is read back on a frame of the menu's spring.
-     */
-    val playerBackdrop = rememberSnapshotBackdrop()
-    /**
-     * The player live instead, while it is a full-screen Spotify Canvas: that
-     * keeps playing under the ⋯ menu, and a still of it would freeze under the
-     * panel. Recorded only while that is the case — see the player's sheet.
-     */
-    val livePlayerBackdrop = rememberLayerBackdrop()
-    var playerLiveCanvas by remember { mutableStateOf(false) }
-    /**
-     * The same for a ⋮ or ⋯ menu over a page: a still of everything under it —
-     * the page, its bars, the mini player — blurred under the panel. The
-     * page's live haze, under a panel growing on a spring, was re-cut and
-     * rescaled with it on every frame: the blur swam against the panel's
-     * growth, and the whole page was rendered again for it each time.
-     */
-    val pageBackdrop = rememberSnapshotBackdrop()
     /** Holding a row anywhere but the player — the menu without the player's rows. */
     val openSongMenu: (Song) -> Unit = { song ->
         menuFromPlayer = false
@@ -1066,8 +1039,8 @@ private fun BitChordApp(
             pageHazeLinger = false
         }
     }
-    // Always attach Haze when dynamic blur is enabled so the floating top/bottom
-    // bars use pure Android 17 QPR2 Haze blur without a duplicate LayerBackdrop pass.
+    // Always attach Haze when dynamic blur is enabled so floating bars and menus
+    // use pure Android 17 QPR2 Haze blur.
     val attachPageHaze = !reduceDynamicBlur || pageHazeRequested || pageHazeLinger
     val queueUndo by QueueScreenUndo.notice.collectAsStateWithLifecycle()
     // A music video's picture follows this controller's clock — see [MusicVideoEngine].
@@ -2383,7 +2356,7 @@ private fun BitChordApp(
             // A canvas under the ⋯ menu holds still. Asked, not passed — see
             // the parameter.
             menuOpen = { songActions != null && menuFromPlayer && songMenuOrigin == null },
-            onLiveCanvasChanged = { playerLiveCanvas = it },
+            onLiveCanvasChanged = {},
             onLyricsOpenChange = { nowPlayingLyricsOpen = it },
             isPlaying = player.isPlaying,
             isLoading = playPauseBusy,
@@ -2536,7 +2509,6 @@ private fun BitChordApp(
                 songMenuOrigin = LongPressOrigin.consume()
                 songMenuAnchor = MenuAnchor.consume()
                 songActions = queueSong
-                if (!AppSettings.reduceDynamicBlur.value && !playerLiveCanvas) playerBackdrop.capture()
             },
             // The enriched copy, not player.song — otherwise the menu
             // hides the album and artist rows even once their browse
@@ -2547,9 +2519,6 @@ private fun BitChordApp(
                 songMenuOrigin = null
                 songMenuAnchor = MenuAnchor.consume()
                 songActions = song
-                // Taken on the frame the menu opens on, which is long anyway,
-                // rather than on one of its spring's.
-                if (!AppSettings.reduceDynamicBlur.value && !playerLiveCanvas) playerBackdrop.capture()
             },
             // Pushed over whatever page is under the player, so back from it
             // returns there.
@@ -2704,13 +2673,8 @@ private fun BitChordApp(
         // a row, and the player is the right. Off a tablet the row has the
         // one child it always had and changes nothing.
         //
-        // Everything a page's menu floats over, and so what [pageBackdrop]
-        // takes its still of; the menus themselves are drawn outside it. On the
-        // window's background, which the pages don't paint: see `paintBackdrop`.
         Row(
-            Modifier
-                .fillMaxSize()
-                .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
+            Modifier.fillMaxSize(),
         ) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 AnimatedContent(
@@ -4018,27 +3982,6 @@ private fun BitChordApp(
 
         val playerRaised = showNowPlaying && playerSong != null
 
-        // ---- The page's still, for a menu hung over it ----
-        // Taken as a ⋮ or ⋯ menu opens over a page, let go once it has played
-        // its way out — see [pageBackdrop]. Read in a scope of its own, as
-        // the menus are below, so a menu opening recomposes only this.
-        Isolated {
-            val pageMenuUp =
-                (songActions != null && songMenuOrigin == null && !(menuFromPlayer && playerRaised)) ||
-                    (browseActions != null && browseMenuOrigin == null && !browseRenameInSheet) ||
-                    songSortMenuOpen ||
-                    folderMenuOpen ||
-                    librarySortMenuOpen
-            LaunchedEffect(pageMenuUp, reduceDynamicBlur) {
-                if (pageMenuUp && !reduceDynamicBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    pageBackdrop.capture()
-                } else {
-                    delay(SNAPSHOT_RELEASE_DELAY_MS)
-                    pageBackdrop.release()
-                }
-            }
-        }
-
         // ---- Long-press track actions ----
         // One body for every frame the track menu comes in: the panel hung off
         // a ⋮ or the player's ⋯, and the one a held row lifts into. Every
@@ -4280,9 +4223,6 @@ private fun BitChordApp(
                 playerSheetMotion = playerSheetMotion,
                 reducePlayerMotion = reducePlayerMotion,
                 reduceDynamicBlur = reduceDynamicBlur,
-                playerLiveCanvas = playerLiveCanvas,
-                livePlayerBackdrop = livePlayerBackdrop,
-                playerBackdrop = playerBackdrop,
                 songActions = songActions,
                 songMenuOrigin = songMenuOrigin,
                 songMenuAnchor = songMenuAnchor,
@@ -4350,7 +4290,6 @@ private fun BitChordApp(
                     item = songActions?.takeIf { songMenuOrigin == null && !(menuFromPlayer && playerRaised) },
                     anchor = songMenuAnchor,
                     onDismiss = { songActions = null },
-                    backdrop = pageBackdrop,
                     hazeState = hazeState,
                 ) { song ->
                     songMenuBody(song)
@@ -4517,7 +4456,6 @@ private fun BitChordApp(
                     item = browseActions?.takeIf { browseMenuOrigin == null && !browseRenameInSheet },
                     anchor = browseMenuAnchor,
                     onDismiss = { browseActions = null },
-                    backdrop = pageBackdrop,
                     hazeState = hazeState,
                 ) { target ->
                     browseMenuBody(target)
@@ -4565,7 +4503,6 @@ private fun BitChordApp(
             songSort = songSort,
             folderMenuOpen = folderMenuOpen,
             sortMenuAnchor = sortMenuAnchor,
-            pageBackdrop = pageBackdrop,
             hazeState = hazeState,
             playlistSyncing = playlistSyncing,
             editablePlaylist = { id -> viewModel.editablePlaylist(id) },
@@ -4715,9 +4652,6 @@ private fun NowPlayingSheetHost(
     playerSheetMotion: PlayerSheetMotion,
     reducePlayerMotion: Boolean,
     reduceDynamicBlur: Boolean,
-    playerLiveCanvas: Boolean,
-    livePlayerBackdrop: LayerBackdrop,
-    playerBackdrop: SnapshotBackdrop,
     songActions: Song?,
     songMenuOrigin: HeldItem?,
     songMenuAnchor: Rect?,
@@ -4865,21 +4799,8 @@ private fun NowPlayingSheetHost(
                 }
                 .guardSheetFromContentTouches(nowPlayingSheetState),
         ) {
-            val playerMenuUp = songActions != null && songMenuOrigin == null && menuFromPlayer
-            LaunchedEffect(playerMenuUp, reduceDynamicBlur) {
-                if (!playerMenuUp || reduceDynamicBlur) {
-                    delay(SNAPSHOT_RELEASE_DELAY_MS)
-                    playerBackdrop.release()
-                }
-            }
             Box(
-                when {
-                    reduceDynamicBlur -> Modifier
-                    playerLiveCanvas -> Modifier.layerBackdrop(livePlayerBackdrop)
-                    else -> Modifier.snapshotBackdropSource(playerBackdrop)
-                }.then(
-                    if (reduceDynamicBlur) Modifier else Modifier.hazeSource(playerMenuHaze),
-                ),
+                if (reduceDynamicBlur) Modifier else Modifier.hazeSource(playerMenuHaze),
             ) {
                 CompositionLocalProvider(LocalPlayerDock provides activeDock) {
                     nowPlaying(playerSong)
@@ -4890,7 +4811,7 @@ private fun NowPlayingSheetHost(
                     item = songActions?.takeIf { songMenuOrigin == null && menuFromPlayer },
                     anchor = songMenuAnchor,
                     onDismiss = onDismissSongActions,
-                    backdrop = if (playerLiveCanvas) livePlayerBackdrop else playerBackdrop,
+                    hazeState = playerMenuHaze,
                 ) { song ->
                     songMenuBody(song)
                 }
@@ -5682,7 +5603,6 @@ private fun SortMenuPopovers(
     songSort: SongSort,
     folderMenuOpen: Boolean,
     sortMenuAnchor: Rect?,
-    pageBackdrop: SnapshotBackdrop,
     hazeState: HazeState,
     playlistSyncing: Boolean,
     editablePlaylist: (String) -> com.music.bitchord.data.model.UserPlaylist?,
@@ -5707,7 +5627,6 @@ private fun SortMenuPopovers(
             item = if (librarySortMenuOpen) Unit else null,
             anchor = sortMenuAnchor,
             onDismiss = onDismissLibrarySort,
-            backdrop = pageBackdrop,
             hazeState = hazeState,
         ) {
             LibrarySort.entries.forEach { option ->
@@ -5725,7 +5644,6 @@ private fun SortMenuPopovers(
             item = if (songSortMenuOpen) Unit else null,
             anchor = sortMenuAnchor,
             onDismiss = onDismissSongSort,
-            backdrop = pageBackdrop,
             hazeState = hazeState,
         ) {
             val editable = detail?.browseId?.let(editablePlaylist)
@@ -5765,7 +5683,6 @@ private fun SortMenuPopovers(
             item = if (folderMenuOpen && menuFolder != null) menuFolder else null,
             anchor = sortMenuAnchor,
             onDismiss = onDismissFolderSort,
-            backdrop = pageBackdrop,
             hazeState = hazeState,
         ) { folderId ->
             val downloadsFolder = folderId == "local:downloads"

@@ -26,17 +26,15 @@
  * - `tabBarContentModifier` is a `@Composable () -> Modifier` factory rather
  *   than a single Modifier value. It is applied to three surfaces of three
  *   different sizes (the tab pill, the circular standalone tab, the accessory),
- *   and a liquid glass Modifier carries a shape-outline cache keyed on the size
+ *   and a frosted surface Modifier carries a shape-outline cache keyed on the size
  *   it last saw — so one shared instance is invalidated by whichever surface
  *   drew last and re-creates all three outlines every frame. A factory gives
  *   each surface its own.
  * - `mergeStandaloneWhenExpanded` folds the standalone tab into the expanded
  *   tab pill as its last tab, with its title, so the two share one surface;
  *   collapsed, it is still the separate circle at the end of the row.
- * - The expanded tab group's selection pill is a lifted glass lens in motion
- *   (see [GlassSelectionPill]): a tap inflates it past the bar, carries it to
- *   the tab on a spring, squashes it with its acceleration, and sheds the glass
- *   back into a flat fill on landing. Horizontal drags pick it up the same way,
+ * - The expanded tab group's selection pill travels under the tab icons on a
+ *   spring, squashes with its acceleration, and settles into place. Horizontal drags pick it up the same way,
  *   resist at the ends, tick across tab boundaries, and settle on release.
  */
 

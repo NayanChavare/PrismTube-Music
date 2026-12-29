@@ -894,12 +894,6 @@
 
     <string name="player_theme_legacy_subtitle">v1.5 से प्लेयर के पीछे बहने वाले रंग लौटाएं</string>
 
-    <string name="liquid_glass">लिक्विड ग्लास</string>
-
-    <string name="liquid_glass_subtitle">नेविगेशन बार पर ग्लास प्रभाव। केवल Android 12+।</string>
-
-    <string name="liquid_glass_unavailable">Android 12 या नए की आवश्यकता है</string>
-
     <string name="listen_as">इस रूप में सुनें</string>
 
     <string name="lyrics_debug_logs">बोल डीबग लॉग</string>
@@ -1431,7 +1425,6 @@
     <string name="direct_source_stream">स्रोत से सीधी स्ट्रीम</string>
     <string name="find_your_mood">अपना मूड खोजें</string>
     <string name="progressive_blur">क्रमिक ब्लर</string>
-    <string name="glass_performance">ग्लास के लिए बेहतर परफ़ॉर्मेंस</string>
     <string name="remove_from_history">इतिहास से हटाएँ</string>
     <string name="remove_from_history_failed">इतिहास से नहीं हटाया जा सका</string>
     <string name="addon_blocked_title">यह गाना नहीं चल सकता</string>

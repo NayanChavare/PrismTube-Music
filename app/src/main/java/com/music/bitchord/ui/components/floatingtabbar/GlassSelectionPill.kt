@@ -1,13 +1,7 @@
 /*
- * The selection pill's motion — the travel spring, the held lift, the
- * acceleration squash and the glass-to-flat hand-off, with their constants —
- * is ported from liquid_glass_easy's LiquidGlassAnimatedNavBar and
- * LiquidGlassLensMotion (pub.dev/packages/liquid_glass_easy, 4.3.4).
- * Copyright (c) 2025 Ahmed Gamil, MIT License.
- *
- * The rendering is BitChord's own, on the vendored backdrop library: the lens
- * refracts the tab bar's exported glass and its recorded tab row rather than a
- * screen capture.
+ * The selection pill's motion — the travel spring, the held lift, and the
+ * acceleration squash — ported from liquid_glass_easy's LiquidGlassLensMotion
+ * (MIT License). Rendered as a plain flat pill under the tab icons.
  */
 package com.music.bitchord.ui.components.floatingtabbar
 
@@ -496,27 +490,4 @@ internal fun FlatSelectionPill(
 ) {
     val shape = remember { RoundedCornerShape(percent = 50) }
     Box(modifier.background(color, shape))
-}
-
-/**
- * The lifted pill: a lens over the tab bar that refracts the bar's own glass
- * and its tab row, drawn above both and free to stand past the bar's edges.
- *
- * Clear while it is lifted — the selection fill fades out as the material
- * comes on and back in as it goes — with a rim and a contact shadow that are
- * the first things shed on landing, and refraction that eases out behind them.
- * At the end of that it is drawing the bar, the fill and the tabs with no lens,
- * which is exactly what [FlatSelectionPill] under the tabs draws.
- *
- * Under [AppSettings.glassPerformance] it makes the same moves with no lens. The
- * fill stays on throughout, because with nothing bending behind it, a clear pill
- * would be a rim around nothing.
- */
-@Composable
-internal fun GlassSelectionPill(
-    fillColor: Color,
-    modifier: Modifier,
-) {
-    val shape = remember { RoundedCornerShape(percent = 50) }
-    Box(modifier.background(fillColor, shape))
 }

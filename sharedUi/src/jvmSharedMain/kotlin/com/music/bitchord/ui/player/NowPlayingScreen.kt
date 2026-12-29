@@ -84,7 +84,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -1737,14 +1736,12 @@ fun NowPlayingScreen(
             lyricsOpen || queueOpen || playerPrewarmStage >= 1,
     )
     val blurAvailable = fullArtworkBlurImage != null
-    // One movable Image node, not two backdrop call sites. Compose carries it
-    // between the portrait and landscape players; only the cached bitmap
-    // changes when the artwork preparation above completes for another song.
-    val currentFullArtworkBlurImage = rememberUpdatedState(fullArtworkBlurImage)
-    val fullArtworkBlurContent = remember {
-        movableContentOf<Modifier> { backdropModifier ->
-            FullArtworkBlurBackdrop(currentFullArtworkBlurImage.value, backdropModifier)
-        }
+    // Render the cached blurred bitmap directly in whichever layout branch is
+    // active. Using movableContentOf here crashed Compose's SlotWriter
+    // (DetermineMovableContentNodeIndex ArrayIndexOutOfBoundsException) when
+    // rotating between landscape and portrait with the player open.
+    val fullArtworkBlurContent: @Composable (Modifier) -> Unit = { backdropModifier ->
+        FullArtworkBlurBackdrop(fullArtworkBlurImage, backdropModifier)
     }
 
     // Docking into the mini player — see [PlayerDock]. Both shapes of the

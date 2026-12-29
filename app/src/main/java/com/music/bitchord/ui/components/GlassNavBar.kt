@@ -71,7 +71,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.fillMaxSize
 
 /**
- * The liquid glass navigation bar: the iOS 26 shape where the now playing
+ * The frosted navigation bar: the iOS 26 shape where the now playing
  * controls and the tabs are one component rather than two stacked bars.
  *
  * Expanded, it is a full width now playing pill sitting over the tab pill, with
@@ -82,9 +82,7 @@ import androidx.compose.foundation.layout.fillMaxSize
  * [scrollConnection], which the page's scroll has to be dispatched into for any
  * of this to move; see MainActivity's `nestedScroll`.
  *
- * Every surface here samples the app backdrop through [Modifier.liquidGlass], so
- * this is only ever used where that is supported and switched on — off either,
- * MainActivity draws [MiniPlayer] and [FloatingBottomBar] instead.
+ * Every surface here uses Android 17 QPR2 Haze blur through [Modifier.frostedBarSurface].
  *
  * [song] null means nothing is playing, and the accessory is simply absent: the
  * bar is then the tab pill and Search alone, and the collapse still works.
@@ -138,7 +136,7 @@ fun GlassNavBar(
     val standaloneIndex = tabs.lastIndex
 
     // A factory, not a value — see the note in FloatingTabBar's header.
-    // Uses pure Android 17 QPR2 Haze blur (no liquid glass backdrop/lens).
+    // Uses pure Android 17 QPR2 Haze blur.
     val glassSurface: @Composable () -> Modifier = remember(pillShape, hazeState) {
         { Modifier.frostedBarSurface(shape = pillShape, hazeState = hazeState) }
     }
