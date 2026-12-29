@@ -1515,4 +1515,13 @@
     <string name="artwork_theme_neon">네온</string>
     <string name="amoled_mode">AMOLED</string>
     <string name="amoled_mode_subtitle">Use pure black monochrome theme instead of Material 3 Expressive</string>
+    <string name="audio_quality_wifi_subtitle">Wi-Fi 스트리밍 음질</string>
+    <string name="audio_quality_cellular_subtitle">모바일 데이터 스트리밍 음질</string>
+    <string name="settings_downloads_subtitle">음질, Wi-Fi 전용, 재생목록 및 좋아요</string>
+    <string name="settings_playback_subtitle">출력, 이퀄라이저, 크로스페이드 및 음량</string>
+    <string name="settings_content_subtitle">음악 전용, 홈 섹션 및 지역</string>
+    <string name="settings_appearance_subtitle">테마, 아트워크, 효과 및 가사</string>
+    <string name="settings_local_music_subtitle">로컬 폴더, WebDAV 및 SMB</string>
+    <string name="settings_misc_subtitle">플레이어 UI, 대기열, 스푸핑 및 아이콘</string>
+    <string name="settings_language_subtitle">앱 표시 언어</string>
 </resources>

@@ -1648,4 +1648,13 @@
     <string name="artwork_theme_neon">Neon</string>
     <string name="amoled_mode">AMOLED</string>
     <string name="amoled_mode_subtitle">Use pure black monochrome theme instead of Material 3 Expressive</string>
+    <string name="audio_quality_wifi_subtitle">Kualitas streaming di Wi-Fi</string>
+    <string name="audio_quality_cellular_subtitle">Kualitas streaming di data seluler</string>
+    <string name="settings_downloads_subtitle">Kualitas, khusus Wi-Fi, playlist, dan disukai</string>
+    <string name="settings_playback_subtitle">Output, equalizer, crossfade, dan loudness</string>
+    <string name="settings_content_subtitle">Hanya musik, beranda, dan wilayah</string>
+    <string name="settings_appearance_subtitle">Tema, sampul, efek, dan lirik</string>
+    <string name="settings_local_music_subtitle">Folder lokal, WebDAV, dan SMB</string>
+    <string name="settings_misc_subtitle">UI pemutar, antrean, spoofing, dan ikon</string>
+    <string name="settings_language_subtitle">Bahasa tampilan aplikasi</string>
 </resources>

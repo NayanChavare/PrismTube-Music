@@ -1657,4 +1657,13 @@
     <string name="artwork_theme_neon">นีออน</string>
     <string name="amoled_mode">AMOLED</string>
     <string name="amoled_mode_subtitle">Use pure black monochrome theme instead of Material 3 Expressive</string>
+    <string name="audio_quality_wifi_subtitle">คุณภาพการสตรีมผ่าน Wi-Fi</string>
+    <string name="audio_quality_cellular_subtitle">คุณภาพการสตรีมผ่านข้อมูลมือถือ</string>
+    <string name="settings_downloads_subtitle">คุณภาพ เฉพาะ Wi-Fi เพลย์ลิสต์ และที่ถูกใจ</string>
+    <string name="settings_playback_subtitle">เอาต์พุต อีควอไลเซอร์ ครอสเฟด และความดัง</string>
+    <string name="settings_content_subtitle">เฉพาะเพลง หน้าแรก และภูมิภาค</string>
+    <string name="settings_appearance_subtitle">ธีม ปก เอฟเฟกต์ และเนื้อเพลง</string>
+    <string name="settings_local_music_subtitle">โฟลเดอร์ในเครื่อง WebDAV และ SMB</string>
+    <string name="settings_misc_subtitle">UI เครื่องเล่น คิว การปลอมตัว และไอคอน</string>
+    <string name="settings_language_subtitle">ภาษาที่ใช้แสดงในแอป</string>
 </resources>

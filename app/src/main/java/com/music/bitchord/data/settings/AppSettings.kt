@@ -329,6 +329,12 @@ object AppSettings {
      * that cannot honour it (a restored backup, a swapped device) without
      * quietly rewriting itself.
      */
+    /**
+     * Mirrors [spatialAudio] so the unified "Spatial audio" toggle controls
+     * both pure Dolby Atmos (`audio/eac3-joc`) stream selection and the
+     * in-app [com.music.bitchord.playback.SpatialAudioProcessor] fallback for
+     * every non-Atmos track.
+     */
     val dolbyAtmos = MutableStateFlow(true)
 
     /**
@@ -345,12 +351,13 @@ object AppSettings {
     val youtubePremiumAudio = MutableStateFlow(false)
 
     /**
-     * Widens stereo output via [com.music.bitchord.playback.SpatialAudioProcessor],
-     * a stereo widening + cross-feed effect running inside ExoPlayer's own
-     * pipeline. Not true object-based spatial audio — YouTube only ever hands
-     * us a stereo stream, so there's no Atmos-style source to render.
+     * Unified Spatial Audio toggle:
+     * - When ON: allows pure Dolby Atmos (`audio/eac3-joc`) streams when the
+     *   device can decode them, and runs [com.music.bitchord.playback.SpatialAudioProcessor]
+     *   for all non-Atmos tracks (including plain E-AC-3, Opus, AAC, FLAC).
+     * - When OFF: disables both Dolby Atmos selection and in-app spatial DSP.
      */
-    val spatialAudio = MutableStateFlow(false)
+    val spatialAudio = MutableStateFlow(true)
 
     /**
      * The app's own equaliser, master switch.
@@ -832,9 +839,9 @@ object AppSettings {
         convertForLimitedDac.value = prefs.getBoolean(KEY_CONVERT_FOR_LIMITED_DAC, false)
         loudnessNormalization.value = prefs.getBoolean(KEY_LOUDNESS_NORMALIZATION, true)
         loudnessOffOnSpeaker.value = prefs.getBoolean(KEY_LOUDNESS_OFF_ON_SPEAKER, true)
-        dolbyAtmos.value = prefs.getBoolean(KEY_DOLBY_ATMOS, true)
         youtubePremiumAudio.value = prefs.getBoolean(KEY_YOUTUBE_PREMIUM_AUDIO, false)
-        spatialAudio.value = prefs.getBoolean(KEY_SPATIAL_AUDIO, false)
+        spatialAudio.value = prefs.getBoolean(KEY_SPATIAL_AUDIO, true)
+        dolbyAtmos.value = spatialAudio.value
         equalizerEnabled.value = prefs.getBoolean(KEY_EQ_ENABLED, false)
         equalizerMode.value = runCatching {
             EqualizerMode.valueOf(prefs.getString(KEY_EQ_MODE, null) ?: EqualizerMode.DYNAMIC.name)
@@ -1107,10 +1114,7 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_HAPTIC_FEEDBACK, value).apply()
     }
 
-    fun setDolbyAtmos(value: Boolean) {
-        dolbyAtmos.value = value
-        prefs.edit().putBoolean(KEY_DOLBY_ATMOS, value).apply()
-    }
+    fun setDolbyAtmos(value: Boolean) = setSpatialAudio(value)
 
     fun setYoutubePremiumAudio(value: Boolean) {
         youtubePremiumAudio.value = value
@@ -1121,7 +1125,11 @@ object AppSettings {
 
     fun setSpatialAudio(value: Boolean) {
         spatialAudio.value = value
-        prefs.edit().putBoolean(KEY_SPATIAL_AUDIO, value).apply()
+        dolbyAtmos.value = value
+        prefs.edit()
+            .putBoolean(KEY_SPATIAL_AUDIO, value)
+            .putBoolean(KEY_DOLBY_ATMOS, value)
+            .apply()
     }
 
     fun setEqualizerEnabled(value: Boolean) {

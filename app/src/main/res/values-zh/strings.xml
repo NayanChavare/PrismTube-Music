@@ -1648,4 +1648,13 @@
     <string name="artwork_theme_neon">霓虹</string>
     <string name="amoled_mode">AMOLED</string>
     <string name="amoled_mode_subtitle">Use pure black monochrome theme instead of Material 3 Expressive</string>
+    <string name="audio_quality_wifi_subtitle">Wi-Fi 下的流媒体音质</string>
+    <string name="audio_quality_cellular_subtitle">移动数据下的流媒体音质</string>
+    <string name="settings_downloads_subtitle">音质、仅限 Wi-Fi、播放列表和赞</string>
+    <string name="settings_playback_subtitle">输出、均衡器、交叉淡入淡出和响度</string>
+    <string name="settings_content_subtitle">仅音乐、首页栏目和地区</string>
+    <string name="settings_appearance_subtitle">主题、封面、效果和歌词</string>
+    <string name="settings_local_music_subtitle">本地文件夹、WebDAV 和 SMB</string>
+    <string name="settings_misc_subtitle">播放器界面、队列、伪装和图标</string>
+    <string name="settings_language_subtitle">应用显示语言</string>
 </resources>

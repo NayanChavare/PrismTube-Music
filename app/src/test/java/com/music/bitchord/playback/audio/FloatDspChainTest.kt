@@ -312,6 +312,278 @@ class FloatDspChainTest {
         assertTrue("Center vocal punch must remain >= 90% of bypass (ratio=${outEnergy / inEnergy})", outEnergy >= inEnergy * 0.90)
     }
 
+    @Test
+    fun `spatial tightens sub-bass side energy and handles headphone speaker switch cleanly`() {
+        val frames = 2000
+        val spatial = SpatialAudioProcessor()
+        spatial.configure(sampleRate, 2)
+        spatial.enabled = true
+        spatial.speakerMode = false
+
+        // Feed pure anti-phase 70 Hz sub-bass (100% Side energy)
+        val bassBlock = AudioBlock(channelCount = 2, capacityFrames = frames)
+        var inSide = 0.0
+        for (f in 0 until frames) {
+            val s = (0.4 * sin(2.0 * PI * 70.0 * f / sampleRate)).toFloat()
+            bassBlock.samples[f * 2] = s
+            bassBlock.samples[f * 2 + 1] = -s
+            if (f >= 800) inSide += abs(s.toDouble())
+        }
+        bassBlock.reset(frames)
+        spatial.process(bassBlock)
+
+        var outSide = 0.0
+        for (f in 800 until frames) {
+            outSide += abs((bassBlock.samples[f * 2] - bassBlock.samples[f * 2 + 1]) * 0.5).toDouble()
+        }
+        assertTrue(
+            "Sub-bass side energy must be tightened below input (ratio=${outSide / inSide})",
+            outSide < inSide * 0.85,
+        )
+
+        // Switching speakerMode -> headphone mid-stream must stay finite and smooth
+        spatial.speakerMode = true
+        val switchBlock = AudioBlock(channelCount = 2, capacityFrames = 256)
+        for (f in 0 until 256) {
+            switchBlock.samples[f * 2] = (0.3 * sin(2.0 * PI * 1000.0 * f / sampleRate)).toFloat()
+            switchBlock.samples[f * 2 + 1] = (0.1 * sin(2.0 * PI * 1000.0 * f / sampleRate)).toFloat()
+        }
+        switchBlock.reset(256)
+        spatial.process(switchBlock)
+        spatial.speakerMode = false
+        switchBlock.reset(256)
+        spatial.process(switchBlock)
+        for (i in 0 until 512) {
+            assertTrue("Spatial output must be finite", switchBlock.samples[i].isFinite())
+        }
+    }
+
+    @Test
+    fun `spatial headphone externalization tail persists past 50ms and speaker XTC preserves bass`() {
+        val sr = 48_000
+        val spatial = SpatialAudioProcessor()
+        spatial.configure(sr, 2)
+        spatial.enabled = true
+        spatial.speakerMode = false
+
+        // Single center impulse -> headphone tail must still carry decorrelated energy past 50 ms
+        val frames = 4096 // ~85 ms
+        val imp = AudioBlock(channelCount = 2, capacityFrames = frames)
+        imp.samples[0] = 0.8f
+        imp.samples[1] = 0.8f
+        imp.reset(frames)
+        spatial.process(imp)
+
+        var tailEnergy = 0.0
+        var dotLR = 0.0
+        var eL2 = 0.0
+        var eR2 = 0.0
+        val start = (sr * 0.050).toInt()
+        val end = (sr * 0.080).toInt()
+        for (f in start until end) {
+            val l = imp.samples[f * 2].toDouble()
+            val r = imp.samples[f * 2 + 1].toDouble()
+            tailEnergy += abs(l) + abs(r)
+            dotLR += l * r
+            eL2 += l * l
+            eR2 += r * r
+        }
+        val tailCorr = abs(dotLR / kotlin.math.sqrt((eL2 * eR2).coerceAtLeast(1e-24)))
+        assertTrue("Headphone externalization tail must stay active past 50 ms ($tailEnergy)", tailEnergy > 1e-3)
+        assertTrue("Distinct-prime L/R tail must be genuinely decorrelated (|corr|=$tailCorr)", tailCorr < 0.25)
+
+        // Speaker XTC must keep 60 Hz bass neutral while adding separation in the close-field band
+        spatial.flush()
+        spatial.speakerMode = true
+        val n = 4800
+        val bass = AudioBlock(channelCount = 2, capacityFrames = n)
+        for (f in 0 until n) {
+            val s = (0.4 * sin(2.0 * PI * 60.0 * f / sr)).toFloat()
+            bass.samples[f * 2] = s
+            bass.samples[f * 2 + 1] = s
+        }
+        bass.reset(n)
+        spatial.process(bass)
+        var bassIn = 0.0
+        var bassOut = 0.0
+        for (f in 2400 until n) {
+            bassIn += abs(0.4 * sin(2.0 * PI * 60.0 * f / sr))
+            bassOut += abs(bass.samples[f * 2].toDouble())
+        }
+        val ratio = bassOut / bassIn
+        assertTrue("Speaker XTC must leave 60 Hz bass safe (ratio=$ratio)", ratio in 0.90..1.05)
+    }
+
+    @Test
+    fun `spatial stays finite across sample rates and clears stale tail after bypass`() {
+        val spatial = SpatialAudioProcessor()
+        for (sr in listOf(8_000, 44_100, 48_000, 96_000, 192_000)) {
+            spatial.configure(sr, 2)
+            spatial.enabled = true
+            for (spk in listOf(false, true)) {
+                spatial.speakerMode = spk
+                val frames = 1024
+                val block = AudioBlock(channelCount = 2, capacityFrames = frames)
+                for (f in 0 until frames) {
+                    val s = (0.5 * sin(2.0 * PI * 1500.0 * f / sr)).toFloat()
+                    block.samples[f * 2] = s
+                    block.samples[f * 2 + 1] = -s
+                }
+                block.reset(frames)
+                spatial.process(block)
+                for (i in 0 until frames * 2) {
+                    assertTrue("Non-finite output at sr=$sr spk=$spk", block.samples[i].isFinite())
+                }
+            }
+        }
+
+        // Disable then re-enable: stale delayed energy from previous signal must not leak out
+        spatial.configure(48_000, 2)
+        spatial.speakerMode = false
+        spatial.enabled = true
+        val loud = AudioBlock(channelCount = 2, capacityFrames = 512)
+        loud.samples[0] = 0.9f
+        loud.samples[1] = -0.9f
+        loud.reset(512)
+        spatial.process(loud)
+
+        spatial.enabled = false
+        val bypass = AudioBlock(channelCount = 2, capacityFrames = 64).apply { reset(64) }
+        spatial.process(bypass)
+
+        spatial.enabled = true
+        val silence = AudioBlock(channelCount = 2, capacityFrames = 512).apply { reset(512) }
+        spatial.process(silence)
+        for (i in 0 until 512 * 2) {
+            assertEquals("Stale tail leaked after bypass at sample $i", 0f, silence.samples[i], 0f)
+        }
+    }
+
+    @Test
+    fun `spatial 2-band PAD opens upper stereo shimmer while keeping center vocal focused`() {
+        val sr = 48_000
+        val frames = 16_000
+        val spatial = SpatialAudioProcessor()
+        spatial.configure(sr, 2)
+        spatial.enabled = true
+        spatial.speakerMode = false
+
+        // Simultaneous loud dry 1 kHz center vocal + wide quadrature 6 kHz stereo shimmer
+        val block = AudioBlock(channelCount = 2, capacityFrames = frames)
+        var inSide = 0.0
+        var inMid = 0.0
+        for (f in 0 until frames) {
+            val v = (0.6 * sin(2.0 * PI * 1000.0 * f / sr)).toFloat()
+            val rL = (0.2 * sin(2.0 * PI * 6000.0 * f / sr)).toFloat()
+            val rR = (0.2 * kotlin.math.cos(2.0 * PI * 6000.0 * f / sr)).toFloat()
+            val l = v + rL
+            val r = v + rR
+            block.samples[f * 2] = l
+            block.samples[f * 2 + 1] = r
+            if (f >= 8_000) {
+                inMid += abs(((l + r) * 0.5f).toDouble())
+                inSide += abs(((l - r) * 0.5f).toDouble())
+            }
+        }
+        block.reset(frames)
+        spatial.process(block)
+
+        var outMid = 0.0
+        var outSide = 0.0
+        for (f in 8_000 until frames) {
+            val l = block.samples[f * 2]
+            val r = block.samples[f * 2 + 1]
+            assertTrue(l.isFinite() && r.isFinite())
+            outMid += abs(((l + r) * 0.5f).toDouble())
+            outSide += abs(((l - r) * 0.5f).toDouble())
+        }
+        val midRatio = outMid / inMid
+        val sideRatio = outSide / inSide
+        assertTrue("Center vocal mid must stay near unity (ratio=$midRatio)", midRatio in 0.90..1.12)
+        assertTrue("Upper stereo shimmer must expand clearly (ratio=$sideRatio)", sideRatio > 1.45)
+    }
+
+    @Test
+    fun `spatial full Kotlin edge cases DC, full-scale noise, hard-pan separation, and legacy path`() {
+        val sr = 48_000
+        val frames = 4_096
+
+        for (spk in listOf(false, true)) {
+            val sp = SpatialAudioProcessor().apply {
+                configure(sr, 2)
+                speakerMode = spk
+                enabled = true
+            }
+
+            // 1. DC offset (+0.5, +0.5) must stay finite and bounded
+            val dc = AudioBlock(channelCount = 2, capacityFrames = frames)
+            for (i in 0 until frames * 2) dc.samples[i] = 0.5f
+            dc.reset(frames)
+            sp.process(dc)
+            for (i in 0 until frames * 2) {
+                assertTrue("DC finite spk=$spk", dc.samples[i].isFinite())
+                assertTrue("DC bounded spk=$spk val=${dc.samples[i]}", abs(dc.samples[i]) < 1.0f)
+            }
+
+            // 2. Full-scale random noise through full DspChain must stay finite & limited
+            val chain = DspChain().apply {
+                configure(sr, 2)
+                spatial.speakerMode = spk
+                spatial.enabled = true
+                equalizer.setTuning(enabled = false, EqCurve.FLAT, balance = 0f)
+                transition.open()
+            }
+            val rng = java.util.Random(42L)
+            val noise = AudioBlock(channelCount = 2, capacityFrames = frames)
+            for (i in 0 until frames * 2) noise.samples[i] = rng.nextFloat() * 2f - 1f
+            noise.reset(frames)
+            chain.process(noise)
+            var peak = 0f
+            for (i in 0 until frames * 2) {
+                assertTrue("Noise finite spk=$spk", noise.samples[i].isFinite())
+                peak = maxOf(peak, abs(noise.samples[i]))
+            }
+            assertTrue("Noise limited spk=$spk peak=$peak", peak <= PeakLimiter.CEILING + 1e-4f)
+
+            // 3. Hard-panned Left 1 kHz must maintain strong L > R separation (> 9 dB)
+            sp.configure(sr, 2)
+            sp.speakerMode = spk
+            sp.enabled = true
+            val panL = AudioBlock(channelCount = 2, capacityFrames = frames)
+            for (f in 0 until frames) {
+                panL.samples[f * 2] = (0.5 * sin(2.0 * PI * 1000.0 * f / sr)).toFloat()
+                panL.samples[f * 2 + 1] = 0f
+            }
+            panL.reset(frames)
+            sp.process(panL)
+            var eL = 0.0
+            var eR = 0.0
+            for (f in 2048 until frames) {
+                eL += panL.samples[f * 2].toDouble() * panL.samples[f * 2].toDouble()
+                eR += panL.samples[f * 2 + 1].toDouble() * panL.samples[f * 2 + 1].toDouble()
+            }
+            val sepDb = 10.0 * kotlin.math.log10(eL / eR.coerceAtLeast(1e-18))
+            assertTrue("Hard-pan L->R sep must exceed 9 dB (spk=$spk sep=$sepDb)", sepDb > 9.0)
+        }
+
+        // 4. Legacy onConfigure must bow out safely for mono, 5.1, and Float PCM
+        val legacy = SpatialAudioProcessor()
+        assertEquals(
+            androidx.media3.common.audio.AudioProcessor.AudioFormat.NOT_SET,
+            legacy.configure(androidx.media3.common.audio.AudioProcessor.AudioFormat(sr, 1, androidx.media3.common.C.ENCODING_PCM_16BIT)),
+        )
+        assertEquals(
+            androidx.media3.common.audio.AudioProcessor.AudioFormat.NOT_SET,
+            legacy.configure(androidx.media3.common.audio.AudioProcessor.AudioFormat(sr, 6, androidx.media3.common.C.ENCODING_PCM_16BIT)),
+        )
+        assertEquals(
+            androidx.media3.common.audio.AudioProcessor.AudioFormat.NOT_SET,
+            legacy.configure(androidx.media3.common.audio.AudioProcessor.AudioFormat(sr, 2, androidx.media3.common.C.ENCODING_PCM_FLOAT)),
+        )
+        val ok = legacy.configure(androidx.media3.common.audio.AudioProcessor.AudioFormat(sr, 2, androidx.media3.common.C.ENCODING_PCM_16BIT))
+        assertEquals(2, ok.channelCount)
+    }
+
     // ── TransitionFilterProcessor Float32 Tests ─────────────────────────────
 
     @Test
@@ -498,9 +770,10 @@ class FloatDspChainTest {
 
         val frames = 512
         val block = AudioBlock(channelCount = 2, capacityFrames = frames)
-        // Stereo signal with out-of-phase energy that triggers wide side expansion
+        // Stereo midrange signal with out-of-phase energy that triggers wide side expansion
+        // (sub-bass < 120 Hz is intentionally mono-tightened rather than widened)
         for (f in 0 until frames) {
-            val s = 0.95f * sin(2.0 * PI * 100.0 * f / sampleRate).toFloat()
+            val s = 0.95f * sin(2.0 * PI * 1000.0 * f / sampleRate).toFloat()
             block.samples[f * 2] = s
             block.samples[f * 2 + 1] = -s
         }

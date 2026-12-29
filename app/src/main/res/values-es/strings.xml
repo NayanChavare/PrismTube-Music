@@ -1657,4 +1657,13 @@
     <string name="artwork_theme_neon">Neón</string>
     <string name="amoled_mode">AMOLED</string>
     <string name="amoled_mode_subtitle">Use pure black monochrome theme instead of Material 3 Expressive</string>
+    <string name="audio_quality_wifi_subtitle">Calidad de streaming con Wi-Fi</string>
+    <string name="audio_quality_cellular_subtitle">Calidad de streaming con datos móviles</string>
+    <string name="settings_downloads_subtitle">Calidad, solo Wi-Fi, playlists y favoritos</string>
+    <string name="settings_playback_subtitle">Salida, ecualizador, fundido y volumen</string>
+    <string name="settings_content_subtitle">Solo música, inicio y región</string>
+    <string name="settings_appearance_subtitle">Tema, portadas, efectos y letras</string>
+    <string name="settings_local_music_subtitle">Carpetas locales, WebDAV y SMB</string>
+    <string name="settings_misc_subtitle">Reproductor, cola, suplantación e icono</string>
+    <string name="settings_language_subtitle">Idioma de la aplicación</string>
 </resources>

@@ -1677,4 +1677,13 @@
     <string name="artwork_theme_neon">नियॉन</string>
     <string name="amoled_mode">AMOLED</string>
     <string name="amoled_mode_subtitle">Use pure black monochrome theme instead of Material 3 Expressive</string>
+    <string name="audio_quality_wifi_subtitle">Wi-Fi पर स्ट्रीमिंग गुणवत्ता</string>
+    <string name="audio_quality_cellular_subtitle">मोबाइल डेटा पर स्ट्रीमिंग गुणवत्ता</string>
+    <string name="settings_downloads_subtitle">क्वालिटी, केवल Wi-Fi, प्लेलिस्ट और लाइक</string>
+    <string name="settings_playback_subtitle">आउटपुट, इक्वलाइज़र, क्रॉसफ़ेड और लाउडनेस</string>
+    <string name="settings_content_subtitle">केवल संगीत, होम सेक्शन और क्षेत्र</string>
+    <string name="settings_appearance_subtitle">थीम, आर्टवर्क, इफ़ेक्ट और लिरिक्स</string>
+    <string name="settings_local_music_subtitle">स्थानीय फ़ोल्डर, WebDAV और SMB</string>
+    <string name="settings_misc_subtitle">प्लेयर UI, कतार, स्पूफ़िंग और आइकन</string>
+    <string name="settings_language_subtitle">ऐप प्रदर्शन भाषा</string>
 </resources>

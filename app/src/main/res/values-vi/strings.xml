@@ -1591,4 +1591,13 @@
     <string name="artwork_theme_neon">Neon</string>
     <string name="amoled_mode">AMOLED</string>
     <string name="amoled_mode_subtitle">Use pure black monochrome theme instead of Material 3 Expressive</string>
+    <string name="audio_quality_wifi_subtitle">Chất lượng phát trực tuyến qua Wi-Fi</string>
+    <string name="audio_quality_cellular_subtitle">Chất lượng phát qua dữ liệu di động</string>
+    <string name="settings_downloads_subtitle">Chất lượng, chỉ Wi-Fi, danh sách phát và đã thích</string>
+    <string name="settings_playback_subtitle">Đầu ra, bộ chỉnh âm, chuyển bài và âm lượng</string>
+    <string name="settings_content_subtitle">Chỉ nhạc, mục trang chủ và khu vực</string>
+    <string name="settings_appearance_subtitle">Giao diện, ảnh bìa, hiệu ứng và lời bài hát</string>
+    <string name="settings_local_music_subtitle">Thư mục cục bộ, WebDAV và SMB</string>
+    <string name="settings_misc_subtitle">Trình phát, hàng chờ, spoofing và biểu tượng</string>
+    <string name="settings_language_subtitle">Ngôn ngữ hiển thị ứng dụng</string>
 </resources>

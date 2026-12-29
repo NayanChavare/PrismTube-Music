@@ -170,7 +170,6 @@ import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.R
-import com.music.bitchord.data.sources.DeviceCodecs
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.DownloadQuality
 import com.music.bitchord.data.settings.ThemeMode
@@ -236,11 +235,6 @@ fun SettingsScreen(
     val skipSilence by AppSettings.skipSilence.collectAsStateWithLifecycle()
     val hapticFeedback by AppSettings.hapticFeedbackEnabled.collectAsStateWithLifecycle()
     val sleepTimerFadeOut by AppSettings.sleepTimerFadeOut.collectAsStateWithLifecycle()
-    val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
-    // A property of the hardware, so it is read once rather than remembered
-    // against a key that can never change — see [DeviceCodecs.playsDolbyAtmos],
-    // which caches the codec-list walk for the life of the process.
-    val dolbyAtmosSupported = DeviceCodecs.playsDolbyAtmos
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
     val nerdStats by AppSettings.showNerdStats.collectAsStateWithLifecycle()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -396,6 +390,7 @@ fun SettingsScreen(
                     SettingsRow(
                         icon = SfIcons.Wifi,
                         title = onWifiTitle,
+                        subtitle = stringResource(R.string.audio_quality_wifi_subtitle),
                         badge = stringResource(R.string.in_use).takeIf { metered == false },
                         value = wifiQuality.localizedLabel(),
                         onClick = { onOpenChoice(SettingsChoiceKind.AUDIO_QUALITY_WIFI) },
@@ -406,28 +401,36 @@ fun SettingsScreen(
                     SettingsRow(
                         icon = SfIcons.SignalCellularAlt,
                         title = onMobileDataTitle,
+                        subtitle = stringResource(R.string.audio_quality_cellular_subtitle),
                         badge = stringResource(R.string.in_use).takeIf { metered == true },
                         value = cellularQuality.localizedLabel(),
                         onClick = { onOpenChoice(SettingsChoiceKind.AUDIO_QUALITY_CELLULAR) },
                     )
                 }
-                if (dolbyAtmosSupported) {
-                    val dolbyAtmosTitle = stringResource(R.string.dolby_atmos)
-                    row(dolbyAtmosTitle, "surround", "e-ac-3") {
-                        BypassedByBitPerfect(bitPerfectReady) {
-                            SettingsRow(
-                                iconPainter = painterResource(R.drawable.ic_dolby_atmos),
-                                title = dolbyAtmosTitle,
-                                subtitle = stringResource(R.string.dolby_atmos_subtitle),
-                                trailing = {
-                                    IosSwitch(
-                                        checked = dolbyAtmos,
-                                        onCheckedChange = AppSettings::setDolbyAtmos,
-                                    )
-                                },
-                                onClick = { AppSettings.setDolbyAtmos(!dolbyAtmos) },
-                            )
-                        }
+                val spatialAudioTitle = stringResource(R.string.spatial_audio)
+                row(spatialAudioTitle, "surround", "3d", "dolby", "atmos", "e-ac-3") {
+                    BypassedByBitPerfect(bitPerfectReady) {
+                        SettingsRow(
+                            icon = SfIcons.SurroundSound,
+                            title = spatialAudioTitle,
+                            // Unified switch: turning this on enables both pure
+                            // Dolby Atmos (E-AC-3 JOC) streams and the in-app
+                            // SpatialAudioProcessor for everything else. Only a
+                            // pure E-AC-3 JOC track bypasses the stereo DSP — see
+                            // `PlaybackService.applySpatialAudioEnabled`.
+                            subtitle = if (spatialAudio && playingDolbyAtmos) {
+                                stringResource(R.string.spatial_audio_atmos_subtitle)
+                            } else {
+                                stringResource(R.string.spatial_audio_subtitle)
+                            },
+                            trailing = {
+                                IosSwitch(
+                                    checked = spatialAudio,
+                                    onCheckedChange = AppSettings::setSpatialAudio,
+                                )
+                            },
+                            onClick = { AppSettings.setSpatialAudio(!spatialAudio) },
+                        )
                     }
                 }
             }
@@ -691,35 +694,6 @@ fun SettingsScreen(
                     },
                     onClick = { AppSettings.setHapticFeedbackEnabled(!hapticFeedback) },
                 )
-            }
-            val spatialAudioTitle = stringResource(R.string.spatial_audio)
-            row(spatialAudioTitle, "surround", "3d") {
-                BypassedByBitPerfect(bitPerfectReady) {
-                    SettingsRow(
-                        icon = SfIcons.SurroundSound,
-                        title = spatialAudioTitle,
-                        // Widening a JOC stream would fight the object-based mix
-                        // Dolby has already spatialized, so the service holds this
-                        // off for the duration of an Atmos track — see
-                        // `PlaybackService.applySpatialAudioEnabled`. Said on the
-                        // row because the switch stays where the listener left it,
-                        // and a switch reading "on" over an effect that is not
-                        // running is the same silent lie the equaliser screen used
-                        // to tell.
-                        subtitle = if (playingDolbyAtmos) {
-                            stringResource(R.string.spatial_audio_atmos_subtitle)
-                        } else {
-                            stringResource(R.string.spatial_audio_subtitle)
-                        },
-                        trailing = {
-                            IosSwitch(
-                                checked = spatialAudio,
-                                onCheckedChange = AppSettings::setSpatialAudio,
-                            )
-                        },
-                        onClick = { AppSettings.setSpatialAudio(!spatialAudio) },
-                    )
-                }
             }
             // The system panel is not listed here as well. A device with a
             // Dolby or Dirac panel has something BitChord cannot reproduce and
@@ -1675,11 +1649,14 @@ private fun bitPerfectSubtitle(mode: BitPerfectMode, status: BitPerfectOutput.St
 
 // ---- Building blocks --------------------------------------------------------
 
-internal val GroupShape = RoundedCornerShape(24.dp)
-private val ExpressiveGroupShape = RoundedCornerShape(24.dp)
+// Matches PixelOS-AOSP/android_frameworks_base@seventeen-qpr2 SettingsLib/Spa
+// (SettingsRadius.extraSmall2 = 4.dp, SettingsShape.CornerLarge2 = 20.dp,
+//  SettingsSpace.extraSmall1 = 2.dp, SettingsDimension.preferenceMinHeight = 72.dp).
+internal val GroupShape = RoundedCornerShape(20.dp)
+private val ExpressiveGroupShape = RoundedCornerShape(20.dp)
 private val ExpressiveItemInnerRadius = 4.dp
-private val ExpressiveItemOuterRadius = 24.dp
-private val ExpressiveItemGap = 2.5.dp
+private val ExpressiveItemOuterRadius = 20.dp
+private val ExpressiveItemGap = 2.dp
 
 @Composable
 private fun settingsGroupShape() = ExpressiveGroupShape
@@ -1700,8 +1677,8 @@ private fun settingsSegmentShape(index: Int, count: Int): RoundedCornerShape {
 private fun settingsCardColor(): Color = MaterialTheme.colorScheme.surfaceVariant
 internal val GROUP_INSET = 16.dp
 internal val ROW_INSET = 16.dp
-internal val ICON_SIZE = 22.dp
-internal val ICON_GAP = 14.dp
+internal val ICON_SIZE = 24.dp
+internal val ICON_GAP = 16.dp
 
 /** Where a row's text starts — dividers are inset to match, as on iOS. */
 internal val TEXT_INSET = ROW_INSET + ICON_SIZE + ICON_GAP
@@ -1860,8 +1837,8 @@ private fun SettingsSectionHeader(header: String?, topSpacing: Dp) {
             modifier = Modifier.padding(
                 start = GROUP_INSET + 8.dp,
                 end = GROUP_INSET,
-                top = 24.dp,
-                bottom = 10.dp,
+                top = 20.dp,
+                bottom = 8.dp,
             ),
         )
     } else {
@@ -1993,7 +1970,7 @@ internal fun SettingsRow(
                 },
             )
             .alpha(if (enabled) 1f else 0.45f)
-            .heightIn(min = 52.dp)
+            .heightIn(min = 72.dp)
             .padding(horizontal = ROW_INSET, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2261,14 +2238,17 @@ internal fun SegmentedControl(
  * page lists them. Account, Listen Together and Audio quality aren't here:
  * they stay on the main page, where they always were.
  */
-enum class SettingsCategory(@param:StringRes val title: Int) {
-    DOWNLOADS(R.string.downloads),
-    PLAYBACK(R.string.playback),
-    CONTENT_PREFERENCES(R.string.content_preferences),
-    APPEARANCE(R.string.appearance),
-    LOCAL_MUSIC(R.string.local_music),
-    MISCELLANEOUS(R.string.miscellaneous),
-    LANGUAGE(R.string.language),
+enum class SettingsCategory(
+    @param:StringRes val title: Int,
+    @param:StringRes val subtitle: Int,
+) {
+    DOWNLOADS(R.string.downloads, R.string.settings_downloads_subtitle),
+    PLAYBACK(R.string.playback, R.string.settings_playback_subtitle),
+    CONTENT_PREFERENCES(R.string.content_preferences, R.string.settings_content_subtitle),
+    APPEARANCE(R.string.appearance, R.string.settings_appearance_subtitle),
+    LOCAL_MUSIC(R.string.local_music, R.string.settings_local_music_subtitle),
+    MISCELLANEOUS(R.string.miscellaneous, R.string.settings_misc_subtitle),
+    LANGUAGE(R.string.language, R.string.settings_language_subtitle),
     ;
 
     val icon: ImageVector
@@ -2314,6 +2294,7 @@ private fun SettingsCategoryList(onOpen: (SettingsCategory) -> Unit) {
                 SettingsRow(
                     icon = category.icon,
                     title = stringResource(category.title),
+                    subtitle = stringResource(category.subtitle),
                     onClick = { onOpen(category) },
                 )
             }

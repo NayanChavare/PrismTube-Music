@@ -188,8 +188,13 @@ object NerdStats {
         if (hz < 1_000_000) null
         else java.math.BigDecimal(hz).movePointLeft(6).stripTrailingZeros().toPlainString() + " MHz"
 
+    /**
+     * True only for pure Dolby Atmos (E-AC-3 JOC / Joint Object Coding).
+     * Plain E-AC-3 core without JOC objects is stereo/surround Dolby Digital Plus
+     * rather than object-based Atmos, so it stays eligible for [SpatialAudioProcessor].
+     */
     fun isDolbyAtmosMime(mimeType: String?): Boolean =
-        mimeType != null && (mimeType.endsWith("eac3-joc") || mimeType.endsWith("eac3"))
+        mimeType != null && mimeType.endsWith("eac3-joc", ignoreCase = true)
 
     fun isRawPcm(mimeType: String?): Boolean =
         mimeType != null && (mimeType == "audio/raw" || mimeType.endsWith("wav", ignoreCase = true) || mimeType == "audio/x-wav")

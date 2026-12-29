@@ -1687,4 +1687,13 @@
     <string name="artwork_theme_neon">ניאון</string>
     <string name="amoled_mode">AMOLED</string>
     <string name="amoled_mode_subtitle">Use pure black monochrome theme instead of Material 3 Expressive</string>
+    <string name="audio_quality_wifi_subtitle">איכות הזרמה ב-Wi-Fi</string>
+    <string name="audio_quality_cellular_subtitle">איכות הזרמה בנתונים סלולריים</string>
+    <string name="settings_downloads_subtitle">איכות, Wi-Fi בלבד, פלייליסטים ומועדפים</string>
+    <string name="settings_playback_subtitle">פלט, אקולייזר, מעבר מדורג ועוצמה</string>
+    <string name="settings_content_subtitle">מוזיקה בלבד, מדפי בית ואזור</string>
+    <string name="settings_appearance_subtitle">ערכת נושא, עטיפות, אפקטים ומילים</string>
+    <string name="settings_local_music_subtitle">תיקיות מקומיות, WebDAV ו-SMB</string>
+    <string name="settings_misc_subtitle">ממשק נגן, תור, זיוף וסמל</string>
+    <string name="settings_language_subtitle">שפת תצוגת האפליקציה</string>
 </resources>

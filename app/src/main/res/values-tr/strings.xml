@@ -1637,4 +1637,13 @@
     <string name="artwork_theme_neon">Neon</string>
     <string name="amoled_mode">AMOLED</string>
     <string name="amoled_mode_subtitle">Use pure black monochrome theme instead of Material 3 Expressive</string>
+    <string name="audio_quality_wifi_subtitle">Wi-Fi üzerinden akış kalitesi</string>
+    <string name="audio_quality_cellular_subtitle">Mobil veri üzerinden akış kalitesi</string>
+    <string name="settings_downloads_subtitle">Kalite, yalnızca Wi-Fi, listeler ve beğenilenler</string>
+    <string name="settings_playback_subtitle">Çıkış, ekolayzır, geçiş ve ses seviyesi</string>
+    <string name="settings_content_subtitle">Yalnızca müzik, ana sayfa ve bölge</string>
+    <string name="settings_appearance_subtitle">Tema, kapak, efektler ve şarkı sözleri</string>
+    <string name="settings_local_music_subtitle">Yerel klasörler, WebDAV ve SMB</string>
+    <string name="settings_misc_subtitle">Oynatıcı, sıra, spoofing ve simge</string>
+    <string name="settings_language_subtitle">Uygulama görüntüleme dili</string>
 </resources>

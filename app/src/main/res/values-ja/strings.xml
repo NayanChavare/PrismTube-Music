@@ -1649,4 +1649,13 @@
     <string name="artwork_theme_neon">ネオン</string>
     <string name="amoled_mode">AMOLED</string>
     <string name="amoled_mode_subtitle">Use pure black monochrome theme instead of Material 3 Expressive</string>
+    <string name="audio_quality_wifi_subtitle">Wi-Fi接続時のストリーミング音質</string>
+    <string name="audio_quality_cellular_subtitle">モバイルデータ通信時の音質</string>
+    <string name="settings_downloads_subtitle">音質、Wi-Fi限定、プレイリスト、高評価</string>
+    <string name="settings_playback_subtitle">出力、イコライザー、クロスフェード、音量</string>
+    <string name="settings_content_subtitle">音楽のみ、ホーム棚、地域</string>
+    <string name="settings_appearance_subtitle">テーマ、アートワーク、効果、歌詞</string>
+    <string name="settings_local_music_subtitle">ローカルフォルダ、WebDAV、SMB</string>
+    <string name="settings_misc_subtitle">プレーヤーUI、キュー、スプーフィング、アイコン</string>
+    <string name="settings_language_subtitle">アプリの表示言語</string>
 </resources>

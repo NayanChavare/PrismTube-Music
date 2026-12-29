@@ -174,4 +174,13 @@ class NerdStatsRegressionTest {
             assertEquals("$rate Hz", rate > 48_000, s.isHiRes)
         }
     }
+
+    @Test
+    fun dolbyAtmosMatchesOnlyPureEac3Joc() {
+        assertTrue(NerdStats.isDolbyAtmosMime("audio/eac3-joc"))
+        assertTrue(NerdStats.isDolbyAtmosMime("AUDIO/EAC3-JOC"))
+        assertFalse(NerdStats.isDolbyAtmosMime("audio/eac3"))
+        assertFalse(NerdStats.isDolbyAtmosMime("audio/opus"))
+        assertFalse(NerdStats.isDolbyAtmosMime(null))
+    }
 }
