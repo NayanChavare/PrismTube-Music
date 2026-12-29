@@ -120,12 +120,13 @@ object MorpheJavaScript {
     /** Deobfuscates a single URL's `n` throttling parameter if present. */
     suspend fun deobfuscateUrlN(url: String): String? {
         val match = N_PARAM_REGEX.find(url) ?: return url
+        val range = match.groups[2]?.range ?: return url
         val encodedN = match.groupValues[2]
         val decodedN = decodeUrl(encodedN)
         val bundle = ensurePlayerJs() ?: return null
         val solved = solveChallenge(bundle, listOf(decodedN), emptyList()).first[decodedN]
             ?: return null
-        return url.replaceRange(match.groups[2]!!.range, solved)
+        return url.replaceRange(range, solved)
     }
 
     /**
@@ -180,10 +181,11 @@ object MorpheJavaScript {
             }
             val nMatch = N_PARAM_REGEX.find(result)
             if (nMatch != null) {
+                val range = nMatch.groups[2]?.range ?: return@map null
                 val enc = nMatch.groupValues[2]
                 val rawN = decodeUrl(enc)
                 val solvedN = nMap[rawN] ?: return@map null
-                result = result.replaceRange(nMatch.groups[2]!!.range, solvedN)
+                result = result.replaceRange(range, solvedN)
             }
             result
         }

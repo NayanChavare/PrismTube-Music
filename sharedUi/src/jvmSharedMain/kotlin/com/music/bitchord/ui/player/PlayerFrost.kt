@@ -157,7 +157,8 @@ fun Modifier.playerMenuSurface(
         when {
             reduceDynamicBlur || (frost == null && hazeState == null) -> Modifier.background(fill)
             frost != null -> with(frost) { Modifier.frostPanel(shape, fill.copy(alpha = effectiveAlpha)) }
-            else -> Modifier.liveMenuFrost(hazeState!!, fill, effectiveAlpha)
+            hazeState != null -> Modifier.liveMenuFrost(hazeState, fill, effectiveAlpha)
+            else -> Modifier.background(fill)
         },
     )
 }

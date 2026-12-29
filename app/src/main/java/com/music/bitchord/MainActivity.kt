@@ -250,6 +250,7 @@ import com.music.bitchord.ui.components.IosMenuSeparator
 import com.music.bitchord.ui.components.iosMenuColors
 import com.music.bitchord.ui.components.iosMenuPanel
 import com.music.bitchord.ui.components.ExpressiveMotion
+import com.music.bitchord.ui.components.expressivePressScale
 import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.HeldItem
@@ -268,10 +269,8 @@ import com.music.bitchord.ui.components.FloatingBottomBar
 import com.music.bitchord.ui.components.GlassNavBar
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
-import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.LocalGlassTintOverride
 import com.music.bitchord.ui.components.rememberSeamlessGlassTint
-import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
@@ -280,7 +279,6 @@ import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.snapshotBackdropSource
-import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.MiniPlayer
 import com.music.bitchord.ui.components.QueueActionNotice
 import com.music.bitchord.ui.components.QueueActionNoticeHost
@@ -431,7 +429,6 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val amoledMode by AppSettings.amoledMode.collectAsStateWithLifecycle()
-            val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val darkTheme = when (theme) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -439,27 +436,8 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.DARK -> true
             }
             BitChordTheme(darkTheme = darkTheme, expressive = !amoledMode) {
-                // The glass surfaces sample this layer, and a layer records only
-                // what is drawn into it — which, for BitChord, is a page that
-                // paints no background of its own. Everywhere a page is not
-                // showing artwork the recording is transparent, so the glass had
-                // nothing to blur there and you saw straight through it to the
-                // sharp page underneath: album art came through the bar blurred
-                // and text came through it untouched. The window's background is
-                // the floor the pages have always been drawn against, so it is
-                // laid down here too and the recording is opaque like the screen.
-                val windowBackground = MaterialTheme.colorScheme.background
-                val paintBackdrop: ContentDrawScope.() -> Unit = remember(windowBackground) {
-                    {
-                        drawRect(windowBackground)
-                        drawContent()
-                    }
-                }
-                val appBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides iosOverscrollFactory,
-                    LocalLiquidGlassEnabled provides liquidGlassEnabled,
-                    LocalAppBackdrop provides appBackdrop,
                 ) {
                 // The window's width, measured rather than asked for.
                 //
@@ -477,7 +455,6 @@ class MainActivity : AppCompatActivity() {
                         darkTheme = darkTheme,
                         windowWidth = maxWidth,
                         windowHeight = maxHeight,
-                        appBackdrop = appBackdrop,
                     )
                 }
                 }
@@ -526,24 +503,13 @@ private fun BitChordApp(
      * would fire in portrait too if it only ever asked about width.
      */
     windowHeight: Dp,
-    appBackdrop: LayerBackdrop,
     viewModel: MainViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val hazeState = remember { HazeState() }
-    // Recording the backdrop layer costs a draw pass, so it only runs when a
-    // liquid-glass surface (the nav bar or artwork-page back button) can sample it.
-    val glassActive = LocalLiquidGlassEnabled.current && isGlassSupported()
-    // "Reduce dynamic blur" keeps the glass bar's *shape* — the folding
-    // now-playing-and-tabs component is a layout, not an effect, and dropping
-    // back to the two stacked bars would be answering a question about material
-    // with a different screen. What it drops is the sampling: the surfaces fill
-    // solid (see [Modifier.liquidGlass]) and the whole-page layer recording
-    // below goes with them, which is the part that costs a draw pass.
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
-    val glassSamplesBackdrop = glassActive && !reduceDynamicBlur
     // What folds [GlassNavBar] between its expanded and inline shapes. Held here
     // rather than inside the bar because the page's scroll is what drives it,
     // and the page is a sibling of the bar rather than a child.
@@ -1100,10 +1066,9 @@ private fun BitChordApp(
             pageHazeLinger = false
         }
     }
-    // Skip capturing a duplicate full-screen Haze offscreen layer on every
-    // scroll frame when Liquid Glass already uses LayerBackdrop and no
-    // Haze-backed overlay or progressive blur needs page pixels.
-    val attachPageHaze = !glassSamplesBackdrop || progressiveBlur || pageHazeRequested || pageHazeLinger
+    // Always attach Haze when dynamic blur is enabled so the floating top/bottom
+    // bars use pure Android 17 QPR2 Haze blur without a duplicate LayerBackdrop pass.
+    val attachPageHaze = !reduceDynamicBlur || pageHazeRequested || pageHazeLinger
     val queueUndo by QueueScreenUndo.notice.collectAsStateWithLifecycle()
     // A music video's picture follows this controller's clock — see [MusicVideoEngine].
     DisposableEffect(controller) {
@@ -2834,28 +2799,7 @@ private fun BitChordApp(
                     modifier = Modifier
                         .clipToBounds()
                         .then(if (attachPageHaze) Modifier.hazeSource(hazeState) else Modifier)
-                        .then(
-                            if (glassActive) {
-                                Modifier
-                                    // Not under "reduce dynamic blur": nothing
-                                    // samples the layer then, and recording a
-                                    // whole page into one for no reader is the
-                                    // cost that setting exists to remove.
-                                    .then(
-                                        if (glassSamplesBackdrop) {
-                                            Modifier.layerBackdrop(appBackdrop)
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    // Every page's scroll passes through here, so
-                                    // the glass bar collapses on all of them
-                                    // without each one having to know about it.
-                                    .nestedScroll(navBarScroll)
-                            } else {
-                                Modifier
-                            },
-                        ),
+                        .nestedScroll(navBarScroll),
                     label = "content",
                 ) { destination ->
                     // Every branch below reads `destination` rather than the
@@ -3660,6 +3604,7 @@ private fun BitChordApp(
                 val chromeGlassTint = rememberSeamlessGlassTint(
                     palette = if (isDetailVisible) detailPalette else null,
                     reduceMotion = reducePlayerMotion,
+                    isArtist = isDetailVisible && detail?.type == BrowseType.ARTIST,
                 )
                 // Apple's scroll edge: what passes up under the status bar and the
                 // controls is blurred — hardest at the top, none just below the
@@ -3700,7 +3645,7 @@ private fun BitChordApp(
                             (header * fadeRamp)).coerceIn(0f, 1f)
                     }
                 }
-                if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
+                if (reduceDynamicBlur || !progressiveBlur) {
                     BottomFadeScrim(
                         pageColor = chromePageColor,
                         modifier = Modifier
@@ -4031,7 +3976,7 @@ private fun BitChordApp(
                     }
                 }
 
-                if (glassActive) Column(
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .widthIn(max = FLOATING_BAR_MAX_WIDTH)
@@ -4039,10 +3984,7 @@ private fun BitChordApp(
                         .onSizeChanged { floatingBarsHeight.intValue = it.height },
                 ) {
                     QueueActionNoticeHost(queueNotice)
-                    // Liquid glass replaces the two stacked bars with the single
-                    // component they are stacked to imitate: the now playing
-                    // controls dock into the tab bar rather than riding above it,
-                    // and the pair folds together on scroll. See [GlassNavBar].
+                    // Pure Android 17 QPR2 Haze blur inside the folding nav bar.
                     GlassNavBar(
                         tabs = tabs,
                         selectedIndex = selectedTab,
@@ -4052,6 +3994,7 @@ private fun BitChordApp(
                         isPlaying = player.isPlaying,
                         isLoading = playPauseBusy,
                         animationsActive = !showNowPlaying,
+                        hazeState = hazeState,
                         onPlayPause = {
                             togglePlayPause()
                         },
@@ -4065,51 +4008,6 @@ private fun BitChordApp(
                         dock = activeDock,
                         pull = playerSheetMotion.takeIf { !reducePlayerMotion },
                         modifier = Modifier.fillMaxWidth(),
-                        onActiveTabTap = onActiveTabTap,
-                    )
-                } else Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        // Capped and centred rather than run to the page's edges
-                        // — see [FLOATING_BAR_MAX_WIDTH]. It sits on the Column
-                        // rather than on each bar so the two are held to the same
-                        // width and keep the shared left and right edge they have
-                        // on a phone. Before fillMaxWidth, so the fill has
-                        // already been bounded by the time it is applied.
-                        .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                        .fillMaxWidth()
-                        .onSizeChanged { floatingBarsHeight.intValue = it.height },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    QueueActionNoticeHost(queueNotice)
-                    player.song?.let { song ->
-                        MiniPlayer(
-                            song = song,
-                            isPlaying = player.isPlaying,
-                            isLoading = playPauseBusy,
-                            animationsActive = !showNowPlaying,
-                            hazeState = hazeState,
-                            onPlayPause = {
-                                togglePlayPause()
-                            },
-                            onNext = { controller?.seekToNextMediaItem() },
-                            onPrevious = { controller?.seekToPrevious() },
-                            onExpand = if (reducePlayerMotion) {
-                                { showNowPlaying = true }
-                            } else {
-                                playerSheetMotion::open
-                            },
-                            dock = activeDock,
-                            pull = playerSheetMotion.takeIf { !reducePlayerMotion },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    FloatingBottomBar(
-                        tabs = tabs,
-                        selectedIndex = selectedTab,
-                        hazeState = hazeState,
-                        onTabSelected = onTabSelected,
                         onActiveTabTap = onActiveTabTap,
                     )
                 }
@@ -4132,7 +4030,7 @@ private fun BitChordApp(
                     folderMenuOpen ||
                     librarySortMenuOpen
             LaunchedEffect(pageMenuUp, reduceDynamicBlur) {
-                if (pageMenuUp && !reduceDynamicBlur && isGlassSupported()) {
+                if (pageMenuUp && !reduceDynamicBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     pageBackdrop.capture()
                 } else {
                     delay(SNAPSHOT_RELEASE_DELAY_MS)
@@ -5723,6 +5621,7 @@ private fun WebSignInOverlay(
                     }
                 }
                 if (pageReady) {
+                    val useProfileInteraction = remember { MutableInteractionSource() }
                     TextButton(
                         onClick = {
                             captureFailed = false
@@ -5730,6 +5629,12 @@ private fun WebSignInOverlay(
                             captureRequest++
                         },
                         enabled = !confirmingProfile,
+                        interactionSource = useProfileInteraction,
+                        modifier = Modifier.expressivePressScale(
+                            useProfileInteraction,
+                            enabled = !confirmingProfile,
+                            targetScale = 0.93f,
+                        ),
                     ) {
                         Text(
                             if (confirmingProfile) stringResource(R.string.checking)

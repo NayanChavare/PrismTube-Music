@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.components
 
+import android.os.Build
+
 import android.provider.Settings
 import com.music.bitchord.ui.player.PlayerBackHandler
 import com.music.bitchord.ui.player.additiveChrome
@@ -212,7 +214,7 @@ fun Modifier.iosMenuPanel(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val blurs = translucent && !reduceDynamicBlur
-    val backdropFrost = blurs && backdrop != null && isGlassSupported()
+    val backdropFrost = blurs && backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val hazeFrost = blurs && !backdropFrost && hazeState != null
     val fill = fillOverride ?: if (backdropFrost || hazeFrost) {
         // Thinner on a dark panel while its rows are blended, which takes them
@@ -536,7 +538,7 @@ fun <T : Any> IosMenuPopover(
             if (progress.value == 0f) {
                 withFrameNanos { }
                 (backdrop as? SnapshotBackdrop)?.takeIf {
-                    isGlassSupported() && !AppSettings.reduceDynamicBlur.value
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !AppSettings.reduceDynamicBlur.value
                 }?.let { still ->
                     withTimeoutOrNull(STILL_WAIT_MS) { snapshotFlow { still.hasStill }.first { it } }
                 }

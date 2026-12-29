@@ -264,6 +264,7 @@ object MorpheStreamResolver {
         if (trackId.isNullOrBlank()) {
             preferredAudioTracks.remove(videoId)
         } else {
+            if (preferredAudioTracks.size >= MAX_REMEMBERED * 2) preferredAudioTracks.clear()
             preferredAudioTracks[videoId] = trackId
         }
         pairedAudioCache.remove(videoId)
@@ -338,6 +339,10 @@ object MorpheStreamResolver {
         val entries = excluded[videoId] ?: return emptySet()
         val now = MonotonicClock.nowMs()
         entries.entries.removeAll { it.value <= now }
+        if (entries.isEmpty()) {
+            excluded.remove(videoId)
+            return emptySet()
+        }
         return entries.keys.toSet()
     }
 
@@ -731,7 +736,8 @@ object MorpheStreamResolver {
                             profileId = clientType.name,
                             headers = headers,
                         )
-                        pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
+                        if (pairedAudioCache.size >= MAX_REMEMBERED) pairedAudioCache.clear()
+        pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
                         if (minted.size >= MAX_REMEMBERED) minted.clear()
                         minted[audioUri] = extractedAudio
                         audioUri
@@ -770,7 +776,8 @@ object MorpheStreamResolver {
                         profileId = clientType.name,
                         headers = headers,
                     )
-                    pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
+                    if (pairedAudioCache.size >= MAX_REMEMBERED) pairedAudioCache.clear()
+        pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
                     if (minted.size >= MAX_REMEMBERED) minted.clear()
                     minted[candidateAudioUrl] = extractedAudio
                     candidateAudioUrl
@@ -965,6 +972,7 @@ object MorpheStreamResolver {
 
     private fun videoStreamFromLiveHls(videoId: String, match: LiveHlsMatch): VideoStream {
         val extractedAudio = recordExtractedLiveAudio(videoId, match)
+        if (pairedAudioCache.size >= MAX_REMEMBERED) pairedAudioCache.clear()
         pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
         return VideoStream(
             videoId = videoId,
@@ -1044,10 +1052,11 @@ object MorpheStreamResolver {
                 .asSequence()
                 .filter { it.isAudio && !it.audioTrackId.isNullOrBlank() }
                 .distinctBy { it.audioTrackId }
-                .map { fmt ->
-                    val rawName = fmt.audioTrackName?.trim().orEmpty().ifBlank { fmt.audioTrackId!! }
+                .mapNotNull { fmt ->
+                    val trackId = fmt.audioTrackId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val rawName = fmt.audioTrackName?.trim().orEmpty().ifBlank { trackId }
                     AudioTrackOption(
-                        trackId = fmt.audioTrackId!!,
+                        trackId = trackId,
                         displayName = rawName,
                         isOriginal = fmt.isOriginalAudio,
                         isDefault = fmt.audioIsDefault,
@@ -1056,6 +1065,7 @@ object MorpheStreamResolver {
                 .toList()
                 .sortedWith(compareByDescending<AudioTrackOption> { it.isOriginal }.thenBy { it.displayName })
             if (tracks.isNotEmpty()) {
+                if (audioTracksCache.size >= MAX_REMEMBERED) audioTracksCache.clear()
                 audioTracksCache[videoId] = tracks
                 return tracks
             }
@@ -1383,8 +1393,8 @@ object MorpheStreamResolver {
             val isSabr = clientType.requireSABR && !rawAbrUrl.isNullOrBlank()
             val needsJsUrlSolve = clientType.requireJS && !isSabr &&
                 (cipherList.any { !it.isNullOrBlank() } || rawUrlList.any { it?.contains("n=") == true })
-            val finalAbrUrl = if (isSabr) {
-                val solved = if (clientType.requireJS) MorpheJavaScript.deobfuscateUrlN(rawAbrUrl!!) else rawAbrUrl
+            val finalAbrUrl = if (isSabr && rawAbrUrl != null) {
+                val solved = if (clientType.requireJS) MorpheJavaScript.deobfuscateUrlN(rawAbrUrl) else rawAbrUrl
                 val pot = poTokenResult?.streamingDataPoToken
                 if (solved != null && !pot.isNullOrBlank() && "pot=" !in solved) "$solved&pot=$pot" else solved
             } else {

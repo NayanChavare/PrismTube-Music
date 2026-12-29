@@ -619,10 +619,13 @@ fun LocalPlaylistArtworkSheet(
 
         if (hasCustomCover) {
             Spacer(Modifier.height(6.dp))
+            val resetInteraction = remember { MutableInteractionSource() }
             TextButton(
                 onClick = {
                     if (!saving) onReset()
                 },
+                interactionSource = resetInteraction,
+                modifier = Modifier.expressivePressScale(resetInteraction, enabled = !saving, targetScale = 0.93f),
             ) {
                 Text(
                     text = stringResource(R.string.artwork_reset),
@@ -631,8 +634,13 @@ fun LocalPlaylistArtworkSheet(
             }
         } else {
             Spacer(Modifier.height(6.dp))
+            val cancelInteraction = remember { MutableInteractionSource() }
             Surface(color = ComposeColor.Transparent) {
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    interactionSource = cancelInteraction,
+                    modifier = Modifier.expressivePressScale(cancelInteraction, targetScale = 0.93f),
+                ) {
                     Text(stringResource(R.string.cancel))
                 }
             }

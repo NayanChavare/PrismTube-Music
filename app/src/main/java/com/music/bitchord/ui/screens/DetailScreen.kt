@@ -27,7 +27,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.music.bitchord.ui.components.ExpressiveMotion
-import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.continuous
 import com.music.bitchord.ui.components.FadingText
 import com.music.bitchord.ui.components.longPressMenuClickable
@@ -193,7 +192,6 @@ import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import com.music.bitchord.ui.components.SongRow
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.libraryGrid
-import com.music.bitchord.ui.components.lightweightLiquidGlass
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.detailSkeleton
 import com.music.bitchord.ui.components.topBarContentPadding
@@ -1946,7 +1944,6 @@ private fun ActionPill(
                 } else {
                     Modifier
                         .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), pillShape)
-                        .liquidGlassRim(pillShape)
                         .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), pillShape)
                 },
             )
@@ -2108,9 +2105,6 @@ private fun CircleIconButton(
             }
             .clip(buttonShape)
             .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), buttonShape)
-            // The glass rim the floating bars wear, with Liquid Glass on. Rim
-            // only: over the page's flat tint a blurred fill would look the same.
-            .liquidGlassRim(buttonShape)
             .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), buttonShape)
             .clickable(
                 enabled = enabled,
@@ -2164,10 +2158,8 @@ private fun StatChip(icon: ImageVector, text: String, palette: ArtworkPalette) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .lightweightLiquidGlass(
-                shape = CircleShape,
-                fallbackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-            )
+            .clip(CircleShape)
+            .background(palette.elevated.copy(alpha = 0.72f), CircleShape)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Icon(
@@ -2352,7 +2344,7 @@ private fun SectionHeading(
             Text(
                 text = stringResource(R.string.show_all),
                 style = MaterialTheme.typography.titleSmall,
-                color = palette.accent,
+                color = palette.onBackgroundVariant,
                 modifier = Modifier
                     .clickable(onClick = onShowAll)
                     .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
@@ -2516,6 +2508,7 @@ private fun List<HomeShelf>.topRelease(): ShelfItem? =
         )?.value
 
 private val RELEASE_YEAR = Regex("""\b(19|20)\d{2}\b""")
+private val EP_WORD_REGEX = Regex("""\bep\b""")
 
 private fun ShelfItem.releaseYear(): Int? =
     RELEASE_YEAR.find(subtitle)?.value?.toIntOrNull()
@@ -2526,7 +2519,7 @@ private fun ShelfItem.recentLabel(): Int {
     val kind = subtitle.lowercase()
     return when {
         kind.contains("single") -> R.string.recent_single
-        Regex("""\bep\b""").containsMatchIn(kind) -> R.string.recent_ep
+        EP_WORD_REGEX.containsMatchIn(kind) -> R.string.recent_ep
         else -> R.string.recent_album
     }
 }

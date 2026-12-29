@@ -120,18 +120,18 @@ class PoTokenGenerator(
     private suspend fun getWebClientPoToken(videoId: String, sessionId: String, forceRecreate: Boolean): PoTokenResult {
         val (poTokenGenerator, streamingPot, hasBeenRecreated) =
             webPoTokenGenLock.withLock {
+                val existing = webPoTokenGenerator
                 val shouldRecreate =
-                    forceRecreate || webPoTokenGenerator == null || webPoTokenGenerator!!.isExpired ||
-                        webPoTokenGenerator!!.isDead
-                if (shouldRecreate) {
+                    forceRecreate || existing == null || existing.isExpired || existing.isDead
+                val generator = if (shouldRecreate) {
                     TrackLog.d(TAG, "Creating new PoTokenWebView (forceRecreate=$forceRecreate)")
-                    webPoTokenGenerator?.close()
+                    existing?.close()
                     webPoTokenGenerator = null
                     streamingPotBySession.clear()
-                    val newGenerator = createMinter()
-                    webPoTokenGenerator = newGenerator
+                    createMinter().also { webPoTokenGenerator = it }
+                } else {
+                    existing
                 }
-                val generator = webPoTokenGenerator!!
                 val cachedStreamingPot = streamingPotBySession[sessionId] ?: try {
                     generator.generatePoToken(sessionId).also { pot ->
                         if (streamingPotBySession.size >= 16) streamingPotBySession.clear()

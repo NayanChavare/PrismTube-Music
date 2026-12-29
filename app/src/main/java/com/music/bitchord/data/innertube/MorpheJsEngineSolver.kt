@@ -1,12 +1,16 @@
 package com.music.bitchord.data.innertube
 
 import android.content.Context
+import android.os.DeadObjectException
 import android.webkit.CookieManager
 import androidx.javascriptengine.IsolateStartupParameters
+import androidx.javascriptengine.IsolateTerminatedException
 import androidx.javascriptengine.JavaScriptIsolate
 import androidx.javascriptengine.JavaScriptSandbox
+import androidx.javascriptengine.SandboxDeadException
 import com.dokar.quickjs.QuickJs
 import com.music.bitchord.data.TrackLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,17 +64,34 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
         }
     }
 
-    private fun closeIdleRuntimes() {
+    private fun closeV8Runtime() {
         runCatching { v8Isolate?.close() }
         v8Isolate = null
         libsLoaded = false
         loadedPlayerHash = null
         runCatching { v8Sandbox?.close() }
         v8Sandbox = null
+    }
+
+    private fun closeIdleRuntimes() {
+        closeV8Runtime()
         runCatching { quickJs?.close() }
         quickJs = null
         quickLibsLoaded = false
         quickLoadedHash = null
+    }
+
+    private fun isV8ProcessDeath(error: Throwable): Boolean {
+        var cur: Throwable? = error
+        var depth = 0
+        while (cur != null && depth < 6) {
+            if (cur is IsolateTerminatedException || cur is SandboxDeadException || cur is DeadObjectException) {
+                return true
+            }
+            cur = cur.cause
+            depth++
+        }
+        return false
     }
 
     private fun readAsset(name: String): String =
@@ -96,16 +117,39 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
         idleCloseJob?.cancel()
         return@withContext try {
             if (supportsV8 && v8UnsupportedPlayerHash != playerHash) {
-                runCatching { solveWithV8(playerJs, playerHash, stdinJson, hasN, hasSig) }
-                    .onSuccess { return@withContext it }
-                    .onFailure {
+                var v8RetriedAfterDeath = false
+                while (true) {
+                    try {
+                        return@withContext solveWithV8(playerJs, playerHash, stdinJson, hasN, hasSig)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Throwable) {
+                        // Android may kill the isolated JavaScriptSandbox process under memory pressure.
+                        // Recreate it once and retry before falling back to QuickJS (Morphe #18062c95).
+                        if (isV8ProcessDeath(error)) {
+                            closeV8Runtime()
+                            if (!v8RetriedAfterDeath) {
+                                v8RetriedAfterDeath = true
+                                TrackLog.w(TAG, "V8 JavaScriptSandbox terminated, recreating and retrying for $playerHash")
+                                continue
+                            }
+                            TrackLog.w(TAG, "V8 JavaScriptSandbox terminated again for $playerHash, using QuickJS: ${error.message}")
+                            break
+                        }
                         v8UnsupportedPlayerHash = playerHash
-                        TrackLog.w(TAG, "V8 JavaScriptSandbox solve failed for $playerHash, using QuickJS: ${it.message}")
+                        TrackLog.w(TAG, "V8 JavaScriptSandbox solve failed for $playerHash, using QuickJS: ${error.message}")
+                        break
                     }
+                }
             }
-            runCatching { solveWithQuickJs(playerJs, playerHash, stdinJson, hasN, hasSig) }
-                .onFailure { TrackLog.w(TAG, "QuickJS solve failed: ${it.message}") }
-                .getOrNull()
+            try {
+                solveWithQuickJs(playerJs, playerHash, stdinJson, hasN, hasSig)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                TrackLog.w(TAG, "QuickJS solve failed: ${error.message}")
+                null
+            }
         } finally {
             scheduleIdleClose()
         }

@@ -78,11 +78,13 @@ object TopPicks {
 
         val history = historyAsync.await()
         val ranked = weightedSample(rankArtists(history, local.artists).take(ARTIST_POOL), ARTISTS)
-        val pages = ranked.map { artist ->
-            async { YtMusicRepository.artistLanding(artist.browseId!!).getOrNull() }
+            .mapNotNull { ref -> ref.browseId?.let { ref to it } }
+        val pages = ranked.map { (_, browseId) ->
+            async { YtMusicRepository.artistLanding(browseId).getOrNull() }
         }.awaitAll()
-        val artists = ranked.zip(pages).mapNotNull { (ref, page) ->
-            page?.let { ArtistCard(it.copy(name = it.name ?: ref.name), ref.browseId!!) }
+        val artists = ranked.zip(pages).mapNotNull { (pair, page) ->
+            val (ref, browseId) = pair
+            page?.let { ArtistCard(it.copy(name = it.name ?: ref.name), browseId) }
         }
             // One person can be two channels (an artist's own and a "Topic"
             // one, or a spelling of their name); two of them would be the
@@ -227,7 +229,8 @@ object TopPicks {
                 .filter { normalizedArtistName(it.title).let { key -> key.isNotEmpty() && key != own } }
                 .distinctBy { normalizedArtistName(it.title) }
                 .take(RELATED_CANDIDATES)
-                .associate { it.title to it.browseId!! }
+                .mapNotNull { item -> item.browseId?.let { item.title to it } }
+                .toMap()
         }
     }
 
@@ -467,13 +470,14 @@ object TopPicks {
         // With no scene in common, any shelf of the mood will do.
         val shelf = candidates.filter { score(it) == best }.random()
         val chosen = playlists(shelf).take(6).shuffled().take(MOOD_PLAYLISTS)
-        val songs = chosen.map { item ->
+        val songs = chosen.mapNotNull { item ->
+            val browseId = item.browseId ?: return@mapNotNull null
             async {
-                val playlistId = item.browseId!!.removePrefix("VL")
+                val playlistId = browseId.removePrefix("VL")
                 // As a watch queue, so YouTube hands over each official video's
                 // song version directly; the playlist page only lists videos.
                 YtMusicRepository.playlistAsAudio(playlistId).getOrNull()?.takeIf { it.isNotEmpty() }
-                    ?: YtMusicRepository.browseSongs(item.browseId!!).getOrNull()?.songs.orEmpty()
+                    ?: YtMusicRepository.browseSongs(browseId).getOrNull()?.songs.orEmpty()
             }
         }.awaitAll().flatten()
             // A row YouTube couldn't pair stays the video, and plays as one;

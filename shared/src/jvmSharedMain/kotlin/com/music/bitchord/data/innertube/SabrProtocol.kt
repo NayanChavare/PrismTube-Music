@@ -95,6 +95,9 @@ object SabrProtocol {
         var failed = false
 
         @Volatile
+        private var consecutiveBackoffOnly = 0
+
+        @Volatile
         var segments: List<SegmentEntry> = emptyList()
 
         @Volatile
@@ -123,6 +126,9 @@ object SabrProtocol {
             val headerStartOffsets = HashMap<Int, Long>()
             var cursorHint: Long = requestStartByte
             var nextSeqCursor: Long = initialCursor
+            var sawMediaInResponse: Boolean = false
+            var sawBackoffInResponse: Boolean = false
+            var sawRedirectInResponse: Boolean = false
             var eof: Boolean = false
 
             fun closeQuietly() {
@@ -458,6 +464,19 @@ object SabrProtocol {
                             }
                             if (!ok) break
                         }
+                        if (opened.sawMediaInResponse) {
+                            consecutiveBackoffOnly = 0
+                        } else if (opened.sawBackoffInResponse && !failed) {
+                            // Mirrors Morphe SabrStallDetector: repeated backoff-only responses
+                            // with no media mean YouTube stopped sending data for this token/client.
+                            if (++consecutiveBackoffOnly >= MIN_BACKOFF_ONLY_RESPONSES) {
+                                TrackLog.w(
+                                    TAG,
+                                    "SABR stalled after $consecutiveBackoffOnly backoff-only responses for $videoId itag=${format.itag}",
+                                )
+                                failed = true
+                            }
+                        }
                         skippedDeclaredIndex = inDeclaredIndex && opened.cursorHint > format.indexEnd &&
                             !hasCached(position)
                     } finally {
@@ -577,6 +596,8 @@ object SabrProtocol {
 
             when (partType) {
                 PART_MEDIA_HEADER -> {
+                    live.sawMediaInResponse = true
+                    consecutiveBackoffOnly = 0
                     val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
                     val mh = parseMediaHeader(payload)
                     if (mh != null && mh.itag == format.itag) {
@@ -642,12 +663,16 @@ object SabrProtocol {
                     while (r.nextTag()) {
                         when (r.field) {
                             7 -> playbackCookie = r.readBytes()
-                            8 -> backoffMs = r.readVarint()
+                            8 -> {
+                                backoffMs = r.readVarint()
+                                if (backoffMs > 0L) live.sawBackoffInResponse = true
+                            }
                             else -> r.skip()
                         }
                     }
                 }
                 PART_SABR_REDIRECT -> {
+                    live.sawRedirectInResponse = true
                     val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
                     val r = ProtoReader(payload)
                     while (r.nextTag()) {
@@ -661,7 +686,25 @@ object SabrProtocol {
                 }
                 PART_SABR_ERROR -> {
                     val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
-                    TrackLog.w(TAG, "SABR_ERROR (${payload.size}B) for $videoId itag=${format.itag}")
+                    val r = ProtoReader(payload)
+                    var errType: String? = null
+                    var errCode: Long? = null
+                    while (r.nextTag()) {
+                        when (r.field) {
+                            1 -> errType = runCatching { r.readBytes().toString(Charsets.UTF_8) }.getOrNull()
+                            2 -> errCode = runCatching { r.readVarint() }.getOrNull()
+                            else -> r.skip()
+                        }
+                    }
+                    // Fail cleanly on SABR_ERROR (including after SABR_REDIRECT per Morphe #5073 / #4538)
+                    // so playback falls over to the next client instead of hanging.
+                    TrackLog.w(
+                        TAG,
+                        "SABR_ERROR (${payload.size}B, type=${errType ?: "?"}, code=${errCode ?: "?"}, afterRedirect=${live.sawRedirectInResponse}) for $videoId itag=${format.itag}",
+                    )
+                    failed = true
+                    live.eof = true
+                    return false
                 }
                 PART_SABR_CONTEXT_UPDATE, PART_SABR_CONTEXT_SENDING_POLICY -> {
                     val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
@@ -715,6 +758,7 @@ object SabrProtocol {
 
     private const val MAX_CACHE_BYTES = 16L * 1024 * 1024
     private const val MAX_HANDLES = 48
+    private const val MIN_BACKOFF_ONLY_RESPONSES = 5
 
     private val handles = object : LinkedHashMap<String, StreamHandle>(24, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, StreamHandle>?): Boolean {

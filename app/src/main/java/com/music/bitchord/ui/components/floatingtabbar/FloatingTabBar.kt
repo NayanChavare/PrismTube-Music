@@ -117,10 +117,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.GlassSpring
-import com.music.bitchord.ui.components.LocalGlassExport
-import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
-import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import kotlin.math.roundToInt
@@ -782,11 +778,6 @@ private fun SharedTransitionScope.ExpandedTabs(
     val coroutineScope = rememberCoroutineScope()
     val pill = remember { GlassPillMotion(coroutineScope, selectedTabIndex.coerceAtLeast(0)) }
     pill.reduceMotion = reduceAnimation
-    // The lens samples the recorded page, and "reduce dynamic blur" stops that
-    // recording. There the flat pill carries the whole motion on its own.
-    val glassPill = isGlassSupported() && !reduceDynamicBlur
-    val barGlass = rememberLayerBackdrop()
-    val tabRow = rememberLayerBackdrop()
 
     var rowSize by remember { mutableStateOf(IntSize.Zero) }
     var lastHapticTab by remember { mutableIntStateOf(selectedTabIndex) }
@@ -857,23 +848,21 @@ private fun SharedTransitionScope.ExpandedTabs(
                 zIndexInOverlay = 1f
             )
     ) {
-        // The bar's glass is exported for the lens to refract.
-        CompositionLocalProvider(LocalGlassExport provides barGlass) {
-            Box(
-                modifier = Modifier
-                    .shadow(
-                        shape = shapes.tabBarShape,
-                        elevation = elevations.expandedElevation
-                    )
-                    .background(
-                        color = colors.backgroundColor,
-                        shape = shapes.tabBarShape
-                    )
-                    .clip(shapes.tabBarShape)
-                    .then(tabBarContentModifier())
-                    .padding(contentPadding)
-            ) {
-                if (showPill && (!glassPill || pill.isFlat)) {
+        Box(
+            modifier = Modifier
+                .shadow(
+                    shape = shapes.tabBarShape,
+                    elevation = elevations.expandedElevation
+                )
+                .background(
+                    color = colors.backgroundColor,
+                    shape = shapes.tabBarShape
+                )
+                .clip(shapes.tabBarShape)
+                .then(tabBarContentModifier())
+                .padding(contentPadding)
+        ) {
+                if (showPill) {
                     FlatSelectionPill(
                         color = colors.indicatorColor,
                         modifier = Modifier
@@ -890,7 +879,6 @@ private fun SharedTransitionScope.ExpandedTabs(
                     modifier = Modifier
                         .fillMaxWidth()
                         .onSizeChanged { rowSize = it }
-                        .layerBackdrop(tabRow)
                         .pointerInput(Unit) {
                             var totalDrag = 0f
                             var dragStartIndex = currentSelectedTabIndex
@@ -999,22 +987,6 @@ private fun SharedTransitionScope.ExpandedTabs(
                     }
                 }
             }
-        }
-
-        if (glassPill && showPill && !pill.isFlat) {
-            GlassSelectionPill(
-                motion = pill,
-                fillColor = colors.indicatorColor,
-                barGlass = barGlass,
-                tabRow = tabRow,
-                modifier = Modifier
-                    .matchParentSize()
-                    .pillPlacement(
-                        center = { pillCenterInRow(pill.position) + Offset(padLeftPx, padTopPx) },
-                        size = { pill.liveSize(restSize, liftedSize) },
-                    ),
-            )
-        }
     }
 }
 

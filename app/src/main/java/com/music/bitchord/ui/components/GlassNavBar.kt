@@ -66,6 +66,7 @@ import com.music.bitchord.ui.player.PlayerDock
 import com.music.bitchord.ui.player.rememberPlayerSkipMotion
 import com.music.bitchord.ui.player.PlayerPlayPauseGlyph
 import com.music.bitchord.ui.player.rememberPlayerPlayPauseMotion
+import dev.chrisbanes.haze.HazeState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.fillMaxSize
 
@@ -107,6 +108,8 @@ fun GlassNavBar(
     dock: PlayerDock? = null,
     /** Dragging the bar's player up into the full player. */
     pull: MiniPlayerPull? = null,
+    /** Android 17 QPR2 Haze blur source backing the bar pills. */
+    hazeState: HazeState? = null,
     /** False while the expanded player covers either accessory density. */
     animationsActive: Boolean = true,
     modifier: Modifier = Modifier,
@@ -134,11 +137,10 @@ fun GlassNavBar(
     // shape wants it anyway. Expanded, it is folded back into the pill.
     val standaloneIndex = tabs.lastIndex
 
-    // A factory, not a value — see the note in FloatingTabBar's header. Each of
-    // the three surfaces gets its own glass modifier and so its own shape cache.
-    // The theme's own glass tint, as the liquid top bar has it — no white wash.
-    val glassSurface: @Composable () -> Modifier = remember(pillShape) {
-        { Modifier.liquidGlass(shape = pillShape) }
+    // A factory, not a value — see the note in FloatingTabBar's header.
+    // Uses pure Android 17 QPR2 Haze blur (no liquid glass backdrop/lens).
+    val glassSurface: @Composable () -> Modifier = remember(pillShape, hazeState) {
+        { Modifier.frostedBarSurface(shape = pillShape, hazeState = hazeState) }
     }
 
     FloatingTabBar(
