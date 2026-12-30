@@ -192,7 +192,7 @@ fun Modifier.frostedBarSurface(
             } else {
                 Modifier.optimizedHazeEffect(
                     state = hazeState,
-                    style = HazeMaterials.regular(tint),
+                    style = menuFrost(tint),
                 )
             },
         )

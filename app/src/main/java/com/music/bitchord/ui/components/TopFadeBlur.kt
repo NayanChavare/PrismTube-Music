@@ -36,7 +36,7 @@ private val FADE_RUN = 16.dp
  * The blur along the very top edge, where it is at its strongest: enough that
  * whatever scrolls under the status bar reads as frosted rather than legible.
  */
-private val BLUR_MAX = 24.dp
+private val BLUR_MAX = MENU_FROST_BLUR_RADIUS
 
 /**
  * Where down the strip it starts handing over to the page beneath, as a
@@ -138,7 +138,7 @@ fun TopBarBlur(
             .height(topBarHeight())
             .optimizedHazeEffect(
                 state = hazeState,
-                style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
+                style = menuFrost(MaterialTheme.colorScheme.surface),
             ),
     )
 }

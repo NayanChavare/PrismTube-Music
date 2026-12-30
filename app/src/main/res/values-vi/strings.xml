@@ -167,6 +167,15 @@
     <string name="spatial_audio">Âm thanh không gian</string>
     <string name="spatial_audio_subtitle">Mở rộng âm trường stereo cho cảm giác đắm chìm hơn</string>
     <string name="spatial_audio_atmos_subtitle">Tạm dừng ở bản nhạc này — Dolby Atmos vốn đã có âm thanh không gian</string>
+    <string name="spatial_audio_use">Use Spatial audio</string>
+    <string name="spatial_audio_strength">Strength</string>
+    <string name="spatial_audio_strength_subtitle">Adjust width and out-of-head depth for stereo tracks</string>
+    <string name="spatial_audio_strength_subtle">Subtle</string>
+    <string name="spatial_audio_strength_balanced">Balanced</string>
+    <string name="spatial_audio_strength_wide">Wide</string>
+    <string name="spatial_audio_strength_immersive">Max</string>
+    <string name="spatial_audio_reset">Reset to defaults</string>
+    <string name="spatial_audio_footer">Pure Dolby Atmos (E-AC-3 JOC) streams bypass strength scaling and play natively.</string>
     <string name="animated_cover_cellular">Phát ảnh bìa động qua dữ liệu di động</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">Bài hát, nghệ sĩ, album và thể loại hàng đầu của bạn</string>

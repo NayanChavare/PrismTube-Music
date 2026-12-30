@@ -106,7 +106,7 @@ android {
     namespace = "com.music.bitchord.sharedui"
     compileSdk = 36
     defaultConfig {
-        minSdk = 26
+        minSdk = 31
     }
 }
 

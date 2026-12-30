@@ -225,6 +225,8 @@ fun SettingsScreen(
     onOpenSection: (SettingsCategory) -> Unit = {},
     /** Opens a choice with more options than its row can show, as a page. */
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
+    /** Opens the Spatial audio sub-page (toggle + strength control). */
+    onOpenSpatialAudio: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -236,6 +238,7 @@ fun SettingsScreen(
     val hapticFeedback by AppSettings.hapticFeedbackEnabled.collectAsStateWithLifecycle()
     val sleepTimerFadeOut by AppSettings.sleepTimerFadeOut.collectAsStateWithLifecycle()
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
+    val spatialStrength by AppSettings.spatialStrength.collectAsStateWithLifecycle()
     val nerdStats by AppSettings.showNerdStats.collectAsStateWithLifecycle()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -408,28 +411,25 @@ fun SettingsScreen(
                     )
                 }
                 val spatialAudioTitle = stringResource(R.string.spatial_audio)
-                row(spatialAudioTitle, "surround", "3d", "dolby", "atmos", "e-ac-3") {
+                row(spatialAudioTitle, "surround", "3d", "dolby", "atmos", "e-ac-3", "strength", "width") {
                     BypassedByBitPerfect(bitPerfectReady) {
                         SettingsRow(
                             icon = SfIcons.SurroundSound,
                             title = spatialAudioTitle,
-                            // Unified switch: turning this on enables both pure
-                            // Dolby Atmos (E-AC-3 JOC) streams and the in-app
-                            // SpatialAudioProcessor for everything else. Only a
-                            // pure E-AC-3 JOC track bypasses the stereo DSP — see
-                            // `PlaybackService.applySpatialAudioEnabled`.
                             subtitle = if (spatialAudio && playingDolbyAtmos) {
                                 stringResource(R.string.spatial_audio_atmos_subtitle)
                             } else {
                                 stringResource(R.string.spatial_audio_subtitle)
                             },
-                            trailing = {
-                                IosSwitch(
-                                    checked = spatialAudio,
-                                    onCheckedChange = AppSettings::setSpatialAudio,
-                                )
+                            value = when {
+                                !spatialAudio -> stringResource(R.string.off)
+                                playingDolbyAtmos -> "Atmos"
+                                spatialStrength <= 0.375f -> stringResource(R.string.spatial_audio_strength_subtle)
+                                spatialStrength <= 0.625f -> stringResource(R.string.spatial_audio_strength_balanced)
+                                spatialStrength <= 0.875f -> stringResource(R.string.spatial_audio_strength_wide)
+                                else -> stringResource(R.string.spatial_audio_strength_immersive)
                             },
-                            onClick = { AppSettings.setSpatialAudio(!spatialAudio) },
+                            onClick = onOpenSpatialAudio,
                         )
                     }
                 }
@@ -2299,6 +2299,154 @@ private fun SettingsCategoryList(onOpen: (SettingsCategory) -> Unit) {
                 )
             }
         }
+    }
+}
+
+@Composable
+fun SpatialAudioSettingsPage(
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
+    val spatialStrength by AppSettings.spatialStrength.collectAsStateWithLifecycle()
+    val bitPerfectReady by BitPerfectOutput.ready.collectAsStateWithLifecycle()
+    val playingFormat by NerdStats.current.collectAsStateWithLifecycle()
+    val playingDolbyAtmos = playingFormat?.isDolbyAtmos == true
+
+    val presetOptions = listOf(
+        0.25f to stringResource(R.string.spatial_audio_strength_subtle),
+        0.50f to stringResource(R.string.spatial_audio_strength_balanced),
+        0.75f to stringResource(R.string.spatial_audio_strength_wide),
+        1.00f to stringResource(R.string.spatial_audio_strength_immersive),
+    )
+    val selectedPreset = presetOptions.indices.minByOrNull { idx ->
+        kotlin.math.abs(spatialStrength - presetOptions[idx].first)
+    } ?: 1
+
+    // Exact Android 17 QPR2 MainSwitch behavior (matches system Dolby Atmos screen):
+    // the hero pill container stays primaryContainer even when OFF; only the
+    // switch flips off and the child settings card dims.
+    val bannerColor = MaterialTheme.colorScheme.primaryContainer
+    val bannerTextColor = MaterialTheme.colorScheme.onPrimaryContainer
+
+    Column(
+        modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(contentPadding),
+    ) {
+        SettingsPageTitle(stringResource(R.string.spatial_audio))
+
+        // Material 3 Expressive hero toggle pill matching Android 17 QPR2 MainSwitch.
+        BypassedByBitPerfect(bitPerfectReady) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = GROUP_INSET)
+                    .heightIn(min = 72.dp)
+                    .background(bannerColor, RoundedCornerShape(36.dp))
+                    .clip(RoundedCornerShape(36.dp))
+                    .clickable(onClick = { AppSettings.setSpatialAudio(!spatialAudio) })
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.spatial_audio_use),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = bannerTextColor,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(16.dp))
+                IosSwitch(
+                    checked = spatialAudio,
+                    onCheckedChange = AppSettings::setSpatialAudio,
+                )
+            }
+        }
+
+        val controlsEnabled = spatialAudio && !bitPerfectReady && !playingDolbyAtmos
+        val totalCards = presetOptions.size + 1
+        SettingsSectionHeader(
+            header = stringResource(R.string.spatial_audio_strength),
+            topSpacing = 20.dp,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = GROUP_INSET),
+            verticalArrangement = Arrangement.spacedBy(ExpressiveItemGap),
+        ) {
+            presetOptions.forEachIndexed { idx, (value, label) ->
+                val isSelected = idx == selectedPreset
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .clip(settingsSegmentShape(idx, totalCards))
+                        .background(settingsCardColor())
+                        .graphicsLayer { alpha = if (controlsEnabled) 1f else 0.38f }
+                        .clickable(enabled = controlsEnabled) {
+                            AppSettings.setSpatialStrength(value)
+                        }
+                        .padding(horizontal = ROW_INSET, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                        color = if (isSelected && controlsEnabled) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onBackground
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 60.dp)
+                    .clip(settingsSegmentShape(presetOptions.size, totalCards))
+                    .background(settingsCardColor())
+                    .graphicsLayer { alpha = if (controlsEnabled) 1f else 0.38f }
+                    .clickable(enabled = controlsEnabled) {
+                        AppSettings.setSpatialStrength(AppSettings.DEFAULT_SPATIAL_STRENGTH)
+                    }
+                    .padding(horizontal = ROW_INSET, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = SfIcons.Tune,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(ICON_SIZE),
+                )
+                Spacer(Modifier.width(ICON_GAP))
+                Text(
+                    text = stringResource(R.string.spatial_audio_reset),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
+        SettingsSectionFooter(
+            footer = if (spatialAudio && playingDolbyAtmos) {
+                stringResource(R.string.spatial_audio_atmos_subtitle)
+            } else {
+                stringResource(R.string.spatial_audio_footer)
+            },
+        )
     }
 }
 

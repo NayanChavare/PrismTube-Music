@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -79,19 +80,24 @@ internal fun AudioPopupCard(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        val popupFrostFill = lerp(
+            MaterialTheme.colorScheme.surfaceContainer,
+            MaterialTheme.colorScheme.primaryContainer,
+            0.28f,
+        )
         Column(
             modifier = Modifier
                 .width(POPUP_WIDTH)
                 .clip(POPUP_CARD_SHAPE)
                 .then(
                     // The ⋯ menu's frost — see [PlayerDrawer], whose drawers
-                    // these popups open from.
+                    // these popups open from. Tinted dynamically like Android 17 QPR2.
                     when {
-                        reduceDynamicBlur -> Modifier.background(MenuFrostDark)
+                        reduceDynamicBlur -> Modifier.background(popupFrostFill)
                         frost != null -> with(frost) {
-                            Modifier.frostPanel(POPUP_CARD_SHAPE, MenuFrostDark.copy(alpha = MENU_FROST_ALPHA))
+                            Modifier.frostPanel(POPUP_CARD_SHAPE, popupFrostFill.copy(alpha = MENU_FROST_ALPHA))
                         }
-                        else -> Modifier.liveMenuFrost(hazeState, MenuFrostDark)
+                        else -> Modifier.liveMenuFrost(hazeState, popupFrostFill)
                     }
                 )
                 .expressiveDialogPopIn()

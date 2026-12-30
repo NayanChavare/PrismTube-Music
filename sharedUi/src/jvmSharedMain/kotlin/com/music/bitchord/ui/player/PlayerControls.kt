@@ -21,7 +21,6 @@ import androidx.compose.animation.expandVertically
 import dev.chrisbanes.haze.HazeState
 import com.music.bitchord.ui.components.liveMenuFrost
 import com.music.bitchord.ui.components.ExpressiveLoadingIndicator
-import com.music.bitchord.ui.components.MenuFrostDark
 import com.music.bitchord.playback.PlaybackPosition
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.mutableStateOf
@@ -929,12 +928,19 @@ internal fun discFill(chrome: Boolean, alpha: Float = CIRCLE_DISC_ALPHA): Color 
  * over it, which blur the player live themselves) and a missing [hazeState]
  * draw the slab alone, thicker, and blur nothing.
  */
-internal fun Modifier.glassFrost(hazeState: HazeState?, flat: Boolean): Modifier =
-    if (flat || hazeState == null) {
-        background(MenuFrostDark.copy(alpha = GLASS_FLAT_ALPHA))
+@Composable
+internal fun Modifier.glassFrost(hazeState: HazeState?, flat: Boolean): Modifier {
+    val fill = androidx.compose.ui.graphics.lerp(
+        MaterialTheme.colorScheme.surfaceContainer,
+        MaterialTheme.colorScheme.primaryContainer,
+        0.28f,
+    )
+    return if (flat || hazeState == null) {
+        background(fill.copy(alpha = GLASS_FLAT_ALPHA))
     } else {
-        liveMenuFrost(hazeState, MenuFrostDark, alpha = GLASS_SLAB_ALPHA)
+        liveMenuFrost(hazeState, fill, alpha = GLASS_SLAB_ALPHA)
     }
+}
 
 /**
  * The star and ⋯ discs beside the credits, behind one frost between them.

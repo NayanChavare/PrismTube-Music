@@ -150,6 +150,15 @@
     <string name="spatial_audio">स्पेशियल ऑडियो</string>
     <string name="spatial_audio_subtitle">ज़्यादा इमर्सिव अनुभव के लिए स्टीरियो ट्रैक को चौड़ा करता है</string>
     <string name="spatial_audio_atmos_subtitle">इस ट्रैक के लिए रुका हुआ — Dolby Atmos पहले से ही स्पेशियल है</string>
+    <string name="spatial_audio_use">Use Spatial audio</string>
+    <string name="spatial_audio_strength">Strength</string>
+    <string name="spatial_audio_strength_subtitle">Adjust width and out-of-head depth for stereo tracks</string>
+    <string name="spatial_audio_strength_subtle">Subtle</string>
+    <string name="spatial_audio_strength_balanced">Balanced</string>
+    <string name="spatial_audio_strength_wide">Wide</string>
+    <string name="spatial_audio_strength_immersive">Max</string>
+    <string name="spatial_audio_reset">Reset to defaults</string>
+    <string name="spatial_audio_footer">Pure Dolby Atmos (E-AC-3 JOC) streams bypass strength scaling and play natively.</string>
     <string name="animated_cover_cellular">मोबाइल डेटा पर एनिमेटेड कवर चलाएं</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">आपके टॉप गाने, कलाकार, एल्बम और शैलियां</string>

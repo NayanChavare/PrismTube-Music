@@ -62,6 +62,6 @@ android {
     // manifest merger reads as targetSdk < 4 and answers by granting every app
     // that depends on it READ_PHONE_STATE — a permission nothing here uses.
     defaultConfig {
-        minSdk = 26
+        minSdk = 31
     }
 }

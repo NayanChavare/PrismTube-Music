@@ -18,8 +18,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.lerp
 import com.music.bitchord.ui.components.MENU_FROST_ALPHA
-import com.music.bitchord.ui.components.MenuFrostDark
 import com.music.bitchord.ui.components.liveMenuFrost
 import com.music.bitchord.ui.theme.ArtworkPalette
 import dev.chrisbanes.haze.HazeState
@@ -151,7 +152,11 @@ fun Modifier.playerMenuSurface(
     val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val frost = LocalPlayerFrost.current
     val overlayPalette = LocalPlayerOverlayPalette.current
-    val fill = overlayPalette?.background ?: MenuFrostDark
+    val fill = overlayPalette?.background ?: lerp(
+        MaterialTheme.colorScheme.surfaceContainer,
+        MaterialTheme.colorScheme.primaryContainer,
+        0.28f,
+    )
     val effectiveAlpha = if (overlayPalette != null) slabAlpha.coerceAtMost(0.64f) else slabAlpha
     return clip(shape).then(
         when {

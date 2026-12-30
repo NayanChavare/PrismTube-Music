@@ -865,7 +865,7 @@ fun SignInBanner(
             continuous = false,
             paused = !motion,
             driftMillis = 6_000,
-            blurRadius = 36.dp,
+            blurRadius = 34.dp,
         )
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp)) {
             Text(

@@ -152,6 +152,15 @@
     <string name="spatial_audio">אודיו מרחבי</string>
     <string name="spatial_audio_subtitle">מרחיב רצועות סטריאו לתחושה סוחפת יותר</string>
     <string name="spatial_audio_atmos_subtitle">מושהה עבור הרצועה הזו — Dolby Atmos כבר מרחבי</string>
+    <string name="spatial_audio_use">Use Spatial audio</string>
+    <string name="spatial_audio_strength">Strength</string>
+    <string name="spatial_audio_strength_subtitle">Adjust width and out-of-head depth for stereo tracks</string>
+    <string name="spatial_audio_strength_subtle">Subtle</string>
+    <string name="spatial_audio_strength_balanced">Balanced</string>
+    <string name="spatial_audio_strength_wide">Wide</string>
+    <string name="spatial_audio_strength_immersive">Max</string>
+    <string name="spatial_audio_reset">Reset to defaults</string>
+    <string name="spatial_audio_footer">Pure Dolby Atmos (E-AC-3 JOC) streams bypass strength scaling and play natively.</string>
     <string name="animated_cover_cellular">הפעלת עטיפה מונפשת ברשת הסלולרית</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">השירים, האמנים, האלבומים והז\'אנרים המובילים שלך</string>

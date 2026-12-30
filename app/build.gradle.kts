@@ -27,9 +27,9 @@ android {
 
     defaultConfig {
         applicationId = "com.prismtube.music"
-        // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
-        // Haze falls back to a translucent scrim below that.
-        minSdk = 26
+        // Android 12+ (API 31+) only — guarantees real-time RenderEffect blur
+        // and Material You / Expressive dynamic color on every supported device.
+        minSdk = 31
         targetSdk = 36
         versionCode = rootProject.extra["bitchordVersionCode"] as Int
         versionName = rootProject.extra["bitchordVersionName"] as String

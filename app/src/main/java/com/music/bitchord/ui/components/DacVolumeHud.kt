@@ -255,8 +255,8 @@ fun DacVolumeHud(hazeState: HazeState) {
         val hudStyle = remember(hudSurface, expressive) {
             HazeStyle(
                 backgroundColor = hudSurface,
-                tints = listOf(HazeTint(hudSurface.copy(alpha = if (expressive) 0.56f else 0.62f))),
-                blurRadius = 34.dp,
+                tints = listOf(HazeTint(hudSurface.copy(alpha = MENU_FROST_ALPHA))),
+                blurRadius = MENU_FROST_BLUR_RADIUS,
                 noiseFactor = 0f,
                 fallbackTint = HazeTint(hudSurface),
             )

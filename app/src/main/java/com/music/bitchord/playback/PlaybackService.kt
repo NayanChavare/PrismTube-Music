@@ -1262,8 +1262,10 @@ class PlaybackService : MediaLibraryService() {
             )
             val currentId = player?.currentMediaItem?.mediaId
             if (mediaId == null || mediaId == currentId) {
-                activeTrackIsDolbyAtmos = resolveIsDolbyAtmos(mimeType, currentId)
-                applySpatialAudioEnabled()
+                val isAtmos = resolveIsDolbyAtmos(mimeType, currentId)
+                val atmosChanged = isAtmos != activeTrackIsDolbyAtmos
+                activeTrackIsDolbyAtmos = isAtmos
+                applySpatialAudioEnabled(updateAudioAttributes = atmosChanged)
             }
             publishNerdStats()
             currentAudioInputFormat = format
@@ -3440,7 +3442,7 @@ class PlaybackService : MediaLibraryService() {
         .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, filter, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(farBufferingLoadControl())
-        .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
+        .setAudioAttributes(currentAudioAttributes(), /* handleAudioFocus = */ ownsSession)
         .setHandleAudioBecomingNoisy(ownsSession)
         // Only direct USB / exclusive AAudio need a CPU partial wake lock from
         // this process; normal Android/speaker/Bluetooth output gets wake management
@@ -3519,7 +3521,7 @@ class PlaybackService : MediaLibraryService() {
      * the song you are listening to, which is whichever one the session is on.
      */
     private fun setSessionOwner(target: ExoPlayer, owns: Boolean) {
-        target.setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns)
+        target.setAudioAttributes(currentAudioAttributes(), /* handleAudioFocus = */ owns)
         target.setHandleAudioBecomingNoisy(owns)
     }
 
@@ -3653,8 +3655,10 @@ class PlaybackService : MediaLibraryService() {
         val trackId = mediaItem?.mediaId
         val decodedMime = trackId?.let { decodedMimeByMediaId[it] }
             ?: currentAudioInputFormat?.takeIf { audioFormatFor == trackId }?.sampleMimeType
-        activeTrackIsDolbyAtmos = resolveIsDolbyAtmos(decodedMime, trackId)
-        applySpatialAudioEnabled()
+        val isAtmos = resolveIsDolbyAtmos(decodedMime, trackId)
+        val atmosChanged = isAtmos != activeTrackIsDolbyAtmos
+        activeTrackIsDolbyAtmos = isAtmos
+        applySpatialAudioEnabled(updateAudioAttributes = atmosChanged)
 
         // A genuinely different track, so the gain is re-read for it. A
         // quality upgrade never reaches here — it returns early in
@@ -5795,6 +5799,19 @@ class PlaybackService : MediaLibraryService() {
             AppSettings.spatialAudio.collect { applySpatialAudioEnabled() }
         }
         scope.launch {
+            AppSettings.spatialStrength.collect { value ->
+                spatialAudioProcessorA.strength = value
+                spatialAudioProcessorB.strength = value
+                if (BuildConfig.DEBUG) {
+                    TrackLog.i(
+                        "AUDIO_OUT",
+                        "spatial strength=${"%.2f".format(value)}",
+                        about = player?.currentMediaItem?.mediaId,
+                    )
+                }
+            }
+        }
+        scope.launch {
             AppSettings.dolbyAtmos.collect { applySpatialAudioEnabled() }
         }
         scope.launch {
@@ -5886,17 +5903,40 @@ class PlaybackService : MediaLibraryService() {
      * ever describes the active player — see [formatListener] — so both
      * processors are kept in lockstep rather than tracking a role swap.
      */
-    private fun applySpatialAudioEnabled() {
+    private fun currentAudioAttributes(): AudioAttributes =
+        if (activeTrackIsDolbyAtmos) AUDIO_ATTRIBUTES else AUDIO_ATTRIBUTES_NO_SYS_SPATIAL
+
+    private fun applySpatialAudioEnabled(updateAudioAttributes: Boolean = false) {
         val enabled = AppSettings.spatialAudio.value && !activeTrackIsDolbyAtmos
         val onSpeaker = AudioOutputStatus.current.value.routeKind == AudioRouting.Kind.PHONE
+        val strength = AppSettings.spatialStrength.value
         spatialAudioProcessorA.speakerMode = onSpeaker
         spatialAudioProcessorB.speakerMode = onSpeaker
+        spatialAudioProcessorA.strength = strength
+        spatialAudioProcessorB.strength = strength
         spatialAudioProcessorA.enabled = enabled
         spatialAudioProcessorB.enabled = enabled
+        // Only update AudioAttributes when a track actually transitions between
+        // stereo and pure Dolby Atmos (eac3-joc). Changing AudioAttributes on a
+        // live Spatial audio toggle tears down AudioTrack mid-stream (dead
+        // IAudioTrack / silence while playback clock keeps advancing).
+        if (updateAudioAttributes) {
+            val targetAttrs = currentAudioAttributes()
+            player?.let { p ->
+                if (p.audioAttributes != targetAttrs) {
+                    p.setAudioAttributes(targetAttrs, /* handleAudioFocus = */ true)
+                }
+            }
+            spare?.let { s ->
+                if (s.audioAttributes != targetAttrs) {
+                    s.setAudioAttributes(targetAttrs, /* handleAudioFocus = */ false)
+                }
+            }
+        }
         if (BuildConfig.DEBUG) {
             TrackLog.i(
                 "AUDIO_OUT",
-                "spatial enabled=$enabled (setting=${AppSettings.spatialAudio.value} atmos=$activeTrackIsDolbyAtmos) speakerMode=$onSpeaker route=${AudioOutputStatus.current.value.routeKind}",
+                "spatial enabled=$enabled (setting=${AppSettings.spatialAudio.value} atmos=$activeTrackIsDolbyAtmos) speakerMode=$onSpeaker sysSpat=${if (activeTrackIsDolbyAtmos) "AUTO" else "NEVER"} route=${AudioOutputStatus.current.value.routeKind}",
                 about = player?.currentMediaItem?.mediaId,
             )
         }
@@ -7777,6 +7817,17 @@ class PlaybackService : MediaLibraryService() {
         val AUDIO_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        /**
+         * Used while [SpatialAudioProcessor] is actively processing stereo so
+         * Android's platform Spatializer (`DAP_Spatializer` / `AudioOut_E5`)
+         * does not double-process or add deep-buffer latency on top of our DSP.
+         */
+        val AUDIO_ATTRIBUTES_NO_SYS_SPATIAL: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_NEVER)
             .build()
 
         /** Length of a FLAC STREAMINFO block, which the format fixes at 34 bytes. */

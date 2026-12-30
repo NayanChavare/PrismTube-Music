@@ -360,6 +360,13 @@ object AppSettings {
     val spatialAudio = MutableStateFlow(true)
 
     /**
+     * Strength of the in-app [com.music.bitchord.playback.SpatialAudioProcessor]
+     * in `[0f, 1f]`. `0.50f` is the balanced default; `0f` reduces to natural
+     * stereo and `1f` delivers the widest out-of-head 3D stage.
+     */
+    val spatialStrength = MutableStateFlow(DEFAULT_SPATIAL_STRENGTH)
+
+    /**
      * The app's own equaliser, master switch.
      *
      * Separate from the system equaliser row beside it, which is still there and
@@ -841,6 +848,7 @@ object AppSettings {
         loudnessOffOnSpeaker.value = prefs.getBoolean(KEY_LOUDNESS_OFF_ON_SPEAKER, true)
         youtubePremiumAudio.value = prefs.getBoolean(KEY_YOUTUBE_PREMIUM_AUDIO, false)
         spatialAudio.value = prefs.getBoolean(KEY_SPATIAL_AUDIO, true)
+        spatialStrength.value = prefs.getFloat(KEY_SPATIAL_STRENGTH, DEFAULT_SPATIAL_STRENGTH).coerceIn(0f, 1f)
         dolbyAtmos.value = spatialAudio.value
         equalizerEnabled.value = prefs.getBoolean(KEY_EQ_ENABLED, false)
         equalizerMode.value = runCatching {
@@ -1130,6 +1138,12 @@ object AppSettings {
             .putBoolean(KEY_SPATIAL_AUDIO, value)
             .putBoolean(KEY_DOLBY_ATMOS, value)
             .apply()
+    }
+
+    fun setSpatialStrength(value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        spatialStrength.value = clamped
+        prefs.edit().putFloat(KEY_SPATIAL_STRENGTH, clamped).apply()
     }
 
     fun setEqualizerEnabled(value: Boolean) {
@@ -1907,6 +1921,8 @@ object AppSettings {
     private const val KEY_DOLBY_ATMOS = "dolby_atmos"
     private const val KEY_YOUTUBE_PREMIUM_AUDIO = "youtube_premium_audio"
     private const val KEY_SPATIAL_AUDIO = "spatial_audio"
+    private const val KEY_SPATIAL_STRENGTH = "spatial_audio_strength"
+    const val DEFAULT_SPATIAL_STRENGTH = 0.50f
     private const val KEY_EQ_ENABLED = "equalizer_enabled"
     private const val KEY_EQ_MODE = "equalizer_mode"
     private const val KEY_EQ_TONE_X = "equalizer_tone_x"

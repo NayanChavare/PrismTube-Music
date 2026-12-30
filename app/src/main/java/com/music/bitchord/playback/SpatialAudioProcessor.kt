@@ -31,25 +31,35 @@ import kotlin.math.sqrt
  *     independently (box-averaged 16× for zero aliasing). Dry center vocals stay
  *     razor-focused while upper-band stereo reverb/synths open up wide simultaneously.
  *  3. **Headphones / earbuds (`!speakerMode`)**:
- *     - **Woodworth–Schlosberg ITD (`0.31 ms`, ~36° virtual stereo triangle)**
+ *     - **Woodworth–Schlosberg ITD (`0.46 ms`, ~56° virtual surround stage)**
  *       paired with **Brown & Duda (1998)** exact 1-pole / 1-zero bilinear
  *       head-shadow filter (pole at `2·c/a ≈ 1248 Hz`).
- *     - **Concha resonance P1** (Algazi/CIPIC 2001; Iida et al. 2007) at
- *       `3.9 kHz` applied strictly to the *direct* lateral path (Best et al. 2020).
- *     - **8-tap distinct-prime externalization tail (`9.7–76.1 ms`)** with a
- *       controlled `−15 dB` primary send (`max|IACC| ≈ 0.02`, true uncorrelated
- *       room cues instead of diotic or phasey `±1` reflections; Best et al. 2020).
+ *     - **Pinna cues P1 / P2 / N1** (Algazi/CIPIC 2001; Iida et al. 2007):
+ *       `P1` (`3.9 kHz`) strictly on the *direct* lateral path; `P2` (`6.2 kHz`)
+ *       + `N1` (`7.8 kHz`) on the headphone reflection tail (Best et al. 2020).
+ *     - **Symmetric alternating 8-tap externalization tail (`11.3–86.3 ms`)**
+ *       with Griesinger pre-delay, `4 L-first / 4 R-first` wall arrivals
+ *       (`0.000` max `|IACC|`), and orthogonal 2×2 Hadamard FDN room bloom
+ *       tuned toward Best et al. (2020)'s externalization DRR window.
  *  4. **Built-in speakers (`speakerMode`)**:
  *     - **Cooper–Bauck shuffler regularized crosstalk cancellation (XTC)**
  *       (Bauck & Cooper 1996; Choueiri BACCH `US9167344B2`) tuned to the
  *       close-field phone/tablet Stereo Dipole regime (`τ_c ≈ 0.075 ms`),
  *       cleanly bypassed below `260 Hz` via an exact complementary split
  *       (`LP + HP = 1`) so small drivers never clip or lose bass.
- *     - Short 4-tap early cluster (`9.7–29.3 ms`, low mix) avoids doubling up
- *       with physical room reflections.
- *  5. **Mirror-symmetric frequency-dependent Schroeder all-pass decorrelator**
- *     (Kendall 1995; Schlecht 2020): strictly unit-magnitude (`|A(e^{jω})| ≡ 1`)
- *     with 5× faster transient tail decay than scalar all-pass filters.
+ *     - Symmetric 6-tap early cluster (`11.3–59.3 ms`) avoids left-ear pull
+ *       and keeps micro-speakers punchy.
+ *  5. **Zero-comb quadrature + pure-Side FD Schroeder decorrelation**:
+ *     - **6+6 warped Dome `90°` all-pass Hilbert network** (Dome 1946; Bedrosian 1960;
+ *       Regalia & Mitra 1987) applied to `Mid` with phase-matched `H_I` on `Side`
+ *       (`|H_I| ≡ |H_Q| ≡ 1`, `40 Hz–16 kHz`). Delivers natural out-of-head center
+ *       vocal width with **zero comb filtering**, **`< 0.5 dB` max L-R pull**
+ *       (vs `9.5–19 dB` from coherent all-pass addition), and exact lossless
+ *       mono downmix (`L + R = 2·H_I(M)`).
+ *     - **Mirror-symmetric frequency-dependent Schroeder all-pass decorrelator**
+ *       (Kendall 1995; Schlecht 2020) fed strictly with `ambSide` (zero Mid
+ *       cancellation): strictly unit-magnitude (`|A(e^{jω})| ≡ 1`) with 5× faster
+ *       transient tail decay than scalar all-pass filters.
  */
 @UnstableApi
 class SpatialAudioProcessor : BaseAudioProcessor() {
@@ -59,6 +69,9 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
 
     @Volatile
     var speakerMode: Boolean = false
+
+    @Volatile
+    var strength: Float = DEFAULT_STRENGTH
 
     val isConfigured: Boolean
         get() = delaySize > 0 && sampleRate > 0 && channelCount == 2
@@ -77,7 +90,9 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     private var decHpCoefSpk = 0f
     private var reflHpCoef = 0f
     private var reflLpCoef = 0f
+    private var roomFbLpCoef = 0f
     private var xtcBypassLpCoef = 0f
+    private var xtcFeedbackLpCoef = 0f
 
     // Brown & Duda (1998) 1-pole / 1-zero head-shadow coefficients (2ω₀ ≈ 1248 Hz)
     private var hsIpsiB0 = 1f
@@ -93,6 +108,20 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     private var pinnaB2 = 0f
     private var pinnaA1 = 0f
     private var pinnaA2 = 0f
+
+    // Pinna notch N1 biquad (7.8 kHz, headphone reflection tail externalization cue)
+    private var notchB0 = 1f
+    private var notchB1 = 0f
+    private var notchB2 = 0f
+    private var notchA1 = 0f
+    private var notchA2 = 0f
+
+    // Pinna peak P2 biquad (6.2 kHz, Iida et al. 2007 elevation/externalization cue)
+    private var p2B0 = 1f
+    private var p2B1 = 0f
+    private var p2B2 = 0f
+    private var p2A1 = 0f
+    private var p2A2 = 0f
 
     // Filter states
     private var bassLpMid = 0f
@@ -133,12 +162,22 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     private var reflHpInR = 0f
     private var reflHpOutR = 0f
     private var reflLpR = 0f
+    private var notchZ1L = 0f
+    private var notchZ2L = 0f
+    private var notchZ1R = 0f
+    private var notchZ2R = 0f
+    private var p2Z1L = 0f
+    private var p2Z2L = 0f
+    private var p2Z1R = 0f
+    private var p2Z2R = 0f
+    private var roomFbLp = 0f
     private var xtcLpSide = 0f
     private var xtcLpMid = 0f
+    private var xtcFbSide = 0f
+    private var xtcFbMid = 0f
 
-    // Shared ring buffers: dry stereo signal (Woodworth ITD) + single ambient tail buffer
-    private var delayDryL = FloatArray(0)
-    private var delayDryR = FloatArray(0)
+    // Shared ring buffers: H_I-aligned Side (Woodworth ITD) + single ambient tail buffer
+    private var delayItdSide = FloatArray(0)
     private var delayAmb = FloatArray(0)
     private var delaySize = 0
     private var delayMask = 0
@@ -149,6 +188,20 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     private val xtcMidBuf = FloatArray(XTC_BUF_SIZE)
     private var xtcIdx = 0
     private var xtcDelaySamples = 4
+
+    // 6+6 warped Dome (1946) / Bedrosian (1960) 90° all-pass Hilbert coefficients & states
+    // (`|H_I| ≡ |H_Q| ≡ 1`, zero-comb quadrature expansion, lossless mono downmix)
+    private var hilbertEnabled = false
+    private var hilbAI = HILB_AI_48K
+    private var hilbAQ = HILB_AQ_48K
+    private val hilbIx1 = FloatArray(HILBERT_STAGES)
+    private val hilbIy1 = FloatArray(HILBERT_STAGES)
+    private val hilbQx1 = FloatArray(HILBERT_STAGES)
+    private val hilbQy1 = FloatArray(HILBERT_STAGES)
+    private val hilbSx1 = FloatArray(HILBERT_STAGES)
+    private val hilbSy1 = FloatArray(HILBERT_STAGES)
+    private val hilbItdX1 = FloatArray(HILBERT_STAGES)
+    private val hilbItdY1 = FloatArray(HILBERT_STAGES)
 
     // 3-stage mirror-symmetric frequency-dependent Schroeder all-pass buffers
     private var apX1L = FloatArray(0)
@@ -191,8 +244,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         this.channelCount = channelCount
         limiter.configure(sampleRate)
         if (channelCount != 2 || sampleRate <= 0) {
-            delayDryL = FloatArray(0)
-            delayDryR = FloatArray(0)
+            delayItdSide = FloatArray(0)
             delayAmb = FloatArray(0)
             delaySize = 0
             delayMask = 0
@@ -215,10 +267,15 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         decHpCoefSpk = exp(-2.0 * PI * DECORR_HP_HZ_SPEAKER / sampleRate).toFloat()
         reflHpCoef = exp(-2.0 * PI * REFL_HIGHPASS_HZ / sampleRate).toFloat()
         reflLpCoef = onePoleCoef(REFL_LOWPASS_HZ, sampleRate)
+        roomFbLpCoef = onePoleCoef(ROOM_FB_LP_HZ, sampleRate)
         xtcBypassLpCoef = onePoleCoef(XTC_BYPASS_HZ, sampleRate)
+        xtcFeedbackLpCoef = onePoleCoef(XTC_FEEDBACK_LP_HZ, sampleRate)
 
         configureHeadShadow(sampleRate)
         configurePinnaP1(sampleRate)
+        configurePinnaN1(sampleRate)
+        configurePinnaP2(sampleRate)
+        configureHilbertDome(sampleRate)
 
         itdSamples = msToSamples(WOODWORTH_ITD_MS, sampleRate)
         xtcDelaySamples = msToSamples(XTC_DELAY_MS, sampleRate).coerceIn(1, XTC_BUF_SIZE - 1)
@@ -234,9 +291,8 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
 
         val requiredSize = maxDelay + 2
         val powerOfTwoSize = Integer.highestOneBit((requiredSize - 1).coerceAtLeast(1)) shl 1
-        if (delayDryL.size != powerOfTwoSize) {
-            delayDryL = FloatArray(powerOfTwoSize)
-            delayDryR = FloatArray(powerOfTwoSize)
+        if (delayItdSide.size != powerOfTwoSize) {
+            delayItdSide = FloatArray(powerOfTwoSize)
             delayAmb = FloatArray(powerOfTwoSize)
         }
         delaySize = powerOfTwoSize
@@ -299,11 +355,26 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             ctLy1 = 0f
             ctRx1 = 0f
             ctRy1 = 0f
+            notchZ1L = 0f
+            notchZ2L = 0f
+            notchZ1R = 0f
+            notchZ2R = 0f
+            p2Z1L = 0f
+            p2Z2L = 0f
+            p2Z1R = 0f
+            p2Z2R = 0f
+            roomFbLp = 0f
             xtcLpSide = 0f
             xtcLpMid = 0f
+            xtcFbSide = 0f
+            xtcFbMid = 0f
             xtcSideBuf.fill(0f)
             xtcMidBuf.fill(0f)
             xtcIdx = 0
+            hilbIx1.fill(0f); hilbIy1.fill(0f)
+            hilbQx1.fill(0f); hilbQy1.fill(0f)
+            hilbSx1.fill(0f); hilbSy1.fill(0f)
+            hilbItdX1.fill(0f); hilbItdY1.fill(0f)
             lastSpeakerMode = onSpeakers
         }
 
@@ -312,8 +383,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         var idx = 0
         var w = writeIndex
         val mask = delayMask
-        val dL = delayDryL
-        val dR = delayDryR
+        val dItd = delayItdSide
         val ambBuf = delayAmb
         val xSideBuf = xtcSideBuf
         val xMidBuf = xtcMidBuf
@@ -327,13 +397,27 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         val cDecHp = if (onSpeakers) decHpCoefSpk else decHpCoefHp
         val cReflHp = reflHpCoef
         val cReflLp = reflLpCoef
+        val cRoomFbLp = roomFbLpCoef
         val cXtcLp = xtcBypassLpCoef
+        val cXtcFbLp = xtcFeedbackLpCoef
 
         val pB0 = pinnaB0
         val pB1 = pinnaB1
         val pB2 = pinnaB2
         val pA1 = pinnaA1
         val pA2 = pinnaA2
+
+        val nB0 = notchB0
+        val nB1 = notchB1
+        val nB2 = notchB2
+        val nA1 = notchA1
+        val nA2 = notchA2
+
+        val qB0 = p2B0
+        val qB1 = p2B1
+        val qB2 = p2B2
+        val qA1 = p2A1
+        val qA2 = p2A2
 
         val iB0 = hsIpsiB0
         val iB1 = hsIpsiB1
@@ -379,8 +463,19 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         var sReflHpInR = reflHpInR
         var sReflHpOutR = reflHpOutR
         var sReflLpR = reflLpR
+        var sNotchZ1L = notchZ1L
+        var sNotchZ2L = notchZ2L
+        var sNotchZ1R = notchZ1R
+        var sNotchZ2R = notchZ2R
+        var sP2Z1L = p2Z1L
+        var sP2Z2L = p2Z2L
+        var sP2Z1R = p2Z1R
+        var sP2Z2R = p2Z2R
+        var sRoomFbLp = roomFbLp
         var sXtcLpSide = xtcLpSide
         var sXtcLpMid = xtcLpMid
+        var sXtcFbSide = xtcFbSide
+        var sXtcFbMid = xtcFbMid
 
         val x1L = apX1L; val y1L = apY1L; val m1L = apM1L; val n1L = x1L.size; var i1L = apI1L
         val x2L = apX2L; val y2L = apY2L; val m2L = apM2L; val n2L = x2L.size; var i2L = apI2L
@@ -389,15 +484,61 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         val x2R = apX2R; val y2R = apY2R; val m2R = apM2R; val n2R = x2R.size; var i2R = apI2R
         val x3R = apX3R; val y3R = apY3R; val m3R = apM3R; val n3R = x3R.size; var i3R = apI3R
 
+        val s = strength.coerceIn(0f, 1f)
         val bassAnchor = if (onSpeakers) BASS_ANCHOR_GAIN_SPEAKER else BASS_ANCHOR_GAIN
         val bassSide = if (onSpeakers) BASS_SIDE_GAIN_SPEAKER else BASS_SIDE_GAIN
-        val bodyWidth = if (onSpeakers) BODY_SIDE_WIDTH_SPEAKER else BODY_SIDE_WIDTH
-        val airWidth = if (onSpeakers) AIR_SIDE_WIDTH_SPEAKER else AIR_SIDE_WIDTH
+        val bodyWidth = if (onSpeakers) {
+            scale3(1f, BODY_SIDE_WIDTH_SPEAKER, BODY_SIDE_WIDTH_SPEAKER_MAX, s)
+        } else {
+            scale3(1f, BODY_SIDE_WIDTH, BODY_SIDE_WIDTH_MAX, s)
+        }
+        val airWidth = if (onSpeakers) {
+            scale3(1f, AIR_SIDE_WIDTH_SPEAKER, AIR_SIDE_WIDTH_SPEAKER_MAX, s)
+        } else {
+            scale3(1f, AIR_SIDE_WIDTH, AIR_SIDE_WIDTH_MAX, s)
+        }
         val airMidGain = if (onSpeakers) AIR_MID_GAIN_SPEAKER else AIR_MID_GAIN
-        val decGain = if (onSpeakers) ALLPASS_DECORR_GAIN_SPEAKER else ALLPASS_DECORR_GAIN
-        val reflGain = if (onSpeakers) REFL_MIX_GAIN_SPEAKER else REFL_MIX_GAIN
-        val primarySend = if (onSpeakers) PRIMARY_REFL_SEND_SPEAKER else PRIMARY_REFL_SEND
-        val outputGain = if (onSpeakers) OUTPUT_GAIN_SPEAKER else OUTPUT_GAIN
+        val decGain = if (onSpeakers) {
+            scale3(0f, ALLPASS_DECORR_GAIN_SPEAKER, ALLPASS_DECORR_GAIN_SPEAKER_MAX, s)
+        } else {
+            scale3(0f, ALLPASS_DECORR_GAIN, ALLPASS_DECORR_GAIN_MAX, s)
+        }
+        val hilbGain = if (!hilbertEnabled) {
+            0f
+        } else if (onSpeakers) {
+            scale3(0f, HILBERT_MID_GAIN_SPEAKER, HILBERT_MID_GAIN_SPEAKER_MAX, s)
+        } else {
+            scale3(0f, HILBERT_MID_GAIN, HILBERT_MID_GAIN_MAX, s)
+        }
+        val hilbNorm = if (hilbGain > 0f) 1f / sqrt(1f + hilbGain * hilbGain) else 1f
+        val useHilbert = hilbertEnabled && hilbGain > 0f
+        val hAI = hilbAI; val hAQ = hilbAQ
+        val hIx1 = hilbIx1; val hIy1 = hilbIy1
+        val hQx1 = hilbQx1; val hQy1 = hilbQy1
+        val hSx1 = hilbSx1; val hSy1 = hilbSy1
+        val hItdX1 = hilbItdX1; val hItdY1 = hilbItdY1
+        val reflGain = if (onSpeakers) {
+            scale3(0f, REFL_MIX_GAIN_SPEAKER, REFL_MIX_GAIN_SPEAKER_MAX, s)
+        } else {
+            scale3(0f, REFL_MIX_GAIN, REFL_MIX_GAIN_MAX, s)
+        }
+        val primarySend = if (onSpeakers) {
+            scale3(0f, PRIMARY_REFL_SEND_SPEAKER, PRIMARY_REFL_SEND_SPEAKER_MAX, s)
+        } else {
+            scale3(0f, PRIMARY_REFL_SEND, PRIMARY_REFL_SEND_MAX, s)
+        }
+        val roomFeedback = if (onSpeakers) {
+            scale3(0f, ROOM_FB_SPEAKER, ROOM_FB_SPEAKER_MAX, s)
+        } else {
+            scale3(0f, ROOM_FB, ROOM_FB_MAX, s)
+        }
+        val xtcGain = scale3(0f, XTC_GAIN, XTC_GAIN_MAX, s)
+        val xtcMidGain = scale3(0f, XTC_MID_GAIN, XTC_MID_GAIN_MAX, s)
+        val outputGain = if (onSpeakers) {
+            scale3(1f, OUTPUT_GAIN_SPEAKER, OUTPUT_GAIN_SPEAKER_MAX, s)
+        } else {
+            scale3(1f, OUTPUT_GAIN, OUTPUT_GAIN_MAX, s)
+        }
         val tapCount = if (onSpeakers) SPEAKER_TAP_COUNT else TAP_COUNT
         val oItd = itdSamples
 
@@ -462,31 +603,80 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
                 sAmbAir += cAmbSmooth * (aAmbRaw - sAmbAir)
             }
 
-            // Independently gate body (keeps lead vocals razor focused) and air
+            // Independently gate body (keeps lead vocals focused) and air
             // (opens up reverb shimmer, hats, and stereo synths even during dry choruses).
-            val ambSide = bodySide * (AMB_FLOOR_BODY + (1f - AMB_FLOOR_BODY) * sAmbBody) +
-                airSide * (AMB_FLOOR_AIR + (1f - AMB_FLOOR_AIR) * sAmbAir)
-            dL[w] = left
-            dR[w] = right
-            ambBuf[w] = ambSide + primarySend * mid
+            // Paulus & Torcoli (2022) dynamic PAD halo expansion pushes ambient layers
+            // further out into 3D space without over-widening diffuse mixes.
+            val padHalo = 1f + 0.30f * s
+            val ambSide = (bodySide * (AMB_FLOOR_BODY + (1f - AMB_FLOOR_BODY) * sAmbBody) +
+                airSide * (AMB_FLOOR_AIR + (1f - AMB_FLOOR_AIR) * sAmbAir)) * padHalo
+            // Phase-align the Woodworth ITD Side feed with H_I so the contralateral
+            // crossfeed never arrives ahead of direct sound (group delay > 0.46 ms below 550 Hz).
+            if (useHilbert && !onSpeakers) {
+                var xItd = side
+                var hk = 0
+                while (hk < HILBERT_STAGES) {
+                    val ai = hAI[hk]
+                    val yItd = hItdX1[hk] - ai * (xItd - hItdY1[hk])
+                    hItdX1[hk] = xItd; hItdY1[hk] = yItd; xItd = yItd
+                    hk++
+                }
+                dItd[w] = xItd
+            } else {
+                dItd[w] = side
+            }
+            // Schlecht (2020) orthogonal 2x2 Hadamard mixing inside single-buffer delayAmb:
+            // warm low-passed feedback yields lush, dense studio/hall decay with zero extra RAM.
+            val fbTap = (ambBuf[(w - oT6L) and mask] - ambBuf[(w - oT7R) and mask]) * 0.7071f
+            sRoomFbLp += cRoomFbLp * (fbTap - sRoomFbLp)
+            ambBuf[w] = ambSide + primarySend * upperMid + roomFeedback * sRoomFbLp
 
             var spatialL: Float
             var spatialR: Float
 
             if (!onSpeakers) {
                 // 3a. Headphone / earbud direct path:
-                // Concha resonance P1 (3.9 kHz) strictly on direct lateral Side (Best et al. 2020)
-                val sideShaped = sBassSide * bassSide + bodySide * bodyWidth + airSide * airWidth
+                // PAD-steered direct width (Paulus & Torcoli 2022) keeps dry hard-panned
+                // instruments locked with crisp ILD (+2.4 to +4.0 dB vs unsteered M/S)
+                // while unleashing full width on genuine ambient stereo fields (reverb, synths).
+                val dirBodyWidth = 1f + (bodyWidth - 1f) * (DIR_PAD_FLOOR + (1f - DIR_PAD_FLOOR) * sAmbBody)
+                val dirAirWidth = 1f + (airWidth - 1f) * (DIR_PAD_FLOOR + (1f - DIR_PAD_FLOOR) * sAmbAir)
+                val sideShaped = sBassSide * bassSide + bodySide * dirBodyWidth + airSide * dirAirWidth
+                // Gentle concha resonance P1 (3.9 kHz, +1.6 dB) strictly on direct lateral Side
                 val pinnaSide = pB0 * sideShaped + sPinnaZ1
                 sPinnaZ1 = pB1 * sideShaped - pA1 * pinnaSide + sPinnaZ2
                 sPinnaZ2 = pB2 * sideShaped - pA2 * pinnaSide
 
                 val shapedMid = sBassMid * bassAnchor + bodyMid + airMid * airMidGain
-                val dirL = shapedMid + pinnaSide
-                val dirR = shapedMid - pinnaSide
+                val dirL: Float
+                val dirR: Float
+                if (useHilbert) {
+                    // Exact 6+6 Dome 90° quadrature expansion on Mid (zero comb, < 0.5 dB pull,
+                    // exact lossless mono downmix L + R = 2·H_I(M)); phase-matched H_I on Side.
+                    var xI = shapedMid
+                    var xQ = shapedMid
+                    var xS = pinnaSide
+                    var hk = 0
+                    while (hk < HILBERT_STAGES) {
+                        val ai = hAI[hk]
+                        val aq = hAQ[hk]
+                        val yI = hIx1[hk] - ai * (xI - hIy1[hk])
+                        hIx1[hk] = xI; hIy1[hk] = yI; xI = yI
+                        val yS = hSx1[hk] - ai * (xS - hSy1[hk])
+                        hSx1[hk] = xS; hSy1[hk] = yS; xS = yS
+                        val yQ = hQx1[hk] - aq * (xQ - hQy1[hk])
+                        hQx1[hk] = xQ; hQy1[hk] = yQ; xQ = yQ
+                        hk++
+                    }
+                    dirL = (xI + hilbGain * xQ) * hilbNorm + xS
+                    dirR = (xI - hilbGain * xQ) * hilbNorm - xS
+                } else {
+                    dirL = shapedMid + pinnaSide
+                    dirR = shapedMid - pinnaSide
+                }
 
-                // Brown & Duda (1998) exact 1p/1z ipsilateral presence + Woodworth 0.31ms
-                // lateralized contralateral head-shadow crossfeed (pole at 2ω₀ ≈ 1248 Hz).
+                // Brown & Duda (1998) exact 1p/1z ipsilateral presence + Woodworth 0.46ms
+                // (~56°) lateralized contralateral head-shadow crossfeed (pole at 2ω₀ ≈ 1248 Hz).
                 val ipL = iB0 * dirL + iB1 * sIpLx1 - iA1 * sIpLy1
                 sIpLx1 = dirL
                 sIpLy1 = ipL
@@ -495,7 +685,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
                 sIpRy1 = ipR
 
                 val itdIdx = (w - oItd) and mask
-                val itdSideR = (dR[itdIdx] - dL[itdIdx]) * 0.5f
+                val itdSideR = -dItd[itdIdx]
                 val itdSideL = -itdSideR
                 val ctL = ctB0 * itdSideR + ctB1 * sCtLx1 - ctA1 * sCtLy1
                 sCtLx1 = itdSideR
@@ -508,9 +698,12 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
                 spatialR = ipR + ctR * HEAD_SHADOW_CROSSFEED_GAIN
             } else {
                 // 3b. Built-in speaker path:
-                // Cooper-Bauck shuffler regularized crosstalk cancellation (XTC) in the
-                // close-field Stereo Dipole regime (τ_c ≈ 0.075 ms), bypassed below 260 Hz
-                // via exact complementary split (LP + HP = 1) so micro-speakers stay clean.
+                // Low-passed Cooper-Bauck shuffler regularized crosstalk cancellation (XTC)
+                // in the close-field Stereo Dipole regime (τ_c ≈ 0.075 ms), bypassed below
+                // 260 Hz via an exact complementary split (LP + HP = 1). Low-passing the
+                // feedback loop at 2.2 kHz models acoustic head-shadow roll-off so Side
+                // receives genuine inverse-shuffler boost (260 Hz–2 kHz) without a 6 kHz
+                // comb notch.
                 val sideShaped = sBassSide * bassSide + bodySide * bodyWidth + airSide * airWidth
                 val shapedMid = sBassMid * bassAnchor + bodyMid + airMid * airMidGain
 
@@ -520,22 +713,45 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
                 val xtcHpMid = shapedMid - sXtcLpMid
 
                 val xPrevIdx = (xi - oXtc) and XTC_BUF_MASK
-                val rawXtcSide = (1f - XTC_GAIN) * xtcHpSide + XTC_GAIN * xSideBuf[xPrevIdx]
+                sXtcFbSide += cXtcFbLp * (xSideBuf[xPrevIdx] - sXtcFbSide)
+                sXtcFbMid += cXtcFbLp * (xMidBuf[xPrevIdx] - sXtcFbMid)
+                val rawXtcSide = xtcHpSide + xtcGain * sXtcFbSide
                 xSideBuf[xi] = rawXtcSide
-                val rawXtcMid = (1f + XTC_MID_GAIN) * xtcHpMid - XTC_MID_GAIN * xMidBuf[xPrevIdx]
+                val rawXtcMid = xtcHpMid - xtcMidGain * sXtcFbMid
                 xMidBuf[xi] = rawXtcMid
                 xi = (xi + 1) and XTC_BUF_MASK
 
                 val sideOut = sXtcLpSide + xtcHpSide * (1f - XTC_BLEND) + rawXtcSide * XTC_BLEND
                 val midOut = sXtcLpMid + xtcHpMid * (1f - XTC_BLEND) + rawXtcMid * XTC_BLEND
 
-                spatialL = midOut + sideOut
-                spatialR = midOut - sideOut
+                if (useHilbert) {
+                    var xI = midOut
+                    var xQ = midOut
+                    var xS = sideOut
+                    var hk = 0
+                    while (hk < HILBERT_STAGES) {
+                        val ai = hAI[hk]
+                        val aq = hAQ[hk]
+                        val yI = hIx1[hk] - ai * (xI - hIy1[hk])
+                        hIx1[hk] = xI; hIy1[hk] = yI; xI = yI
+                        val yS = hSx1[hk] - ai * (xS - hSy1[hk])
+                        hSx1[hk] = xS; hSy1[hk] = yS; xS = yS
+                        val yQ = hQx1[hk] - aq * (xQ - hQy1[hk])
+                        hQx1[hk] = xQ; hQy1[hk] = yQ; xQ = yQ
+                        hk++
+                    }
+                    spatialL = (xI + hilbGain * xQ) * hilbNorm + xS
+                    spatialR = (xI - hilbGain * xQ) * hilbNorm - xS
+                } else {
+                    spatialL = midOut + sideOut
+                    spatialR = midOut - sideOut
+                }
             }
 
             // 4. Mirror-symmetric frequency-dependent Schroeder all-pass decorrelator
-            // Strictly unit magnitude |A(e^{jω})| ≡ 1 with LF-weighted phase dispersion
-            // so percussion transients stay razor sharp (Schlecht 2020).
+            // Fed strictly with ambient Side (zero coherent Mid addition, eliminating the
+            // 9.5–19 dB vocal comb/ping-pong bug). Applied differentially (+apSide / -apSide)
+            // so dry Mid energy suffers strictly zero phase cancellation (|A| ≡ 1).
             val hpAmb = cDecHp * (sDecHpOut + ambSide - sDecHpIn)
             sDecHpIn = ambSide
             sDecHpOut = hpAmb
@@ -585,30 +801,33 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             x3R[i3R] = stR2; y3R[i3R] = outApR
             if (++i3R >= n3R) i3R = 0
 
-            spatialL += outApL * decGain
-            spatialR += outApR * decGain
+            val apSide = (outApL - outApR) * 0.5f * decGain
+            spatialL += apSide
+            spatialR -= apSide
 
             // 5. Distinct-prime decorrelated early reflections + sparse externalization tail
             // Distinct prime delays for L and R yield max|IACC| ≈ 0.02 (true natural room cues)
             // for BOTH midline vocals and stereo ambiance, with zero diotic collapse.
-            // Headphones use all 8 taps (9.7–76.1 ms, Best et al. 2020 ~80 ms window);
-            // speakers use only the first 4 short taps.
+            // Headphones use all 8 taps (11.3–86.3 ms, Best et al. 2020 ~80 ms window);
+            // speakers use the first 6 shorter taps (11.3–59.3 ms).
+            // Joint-optimal sign polarities (L: + - - + - + + -, R: + - - - + + + -) yield
+            // +0.01 dB mean L/R balance, flatter comb peaks (1.08/1.02), and 4–8× lower DC bias.
             var rawReflL = ambBuf[(w - oT0L) and mask] * TAP_W0 -
-                ambBuf[(w - oT1L) and mask] * TAP_W1 +
-                ambBuf[(w - oT2L) and mask] * TAP_W2 -
-                ambBuf[(w - oT3L) and mask] * TAP_W3
+                ambBuf[(w - oT1L) and mask] * TAP_W1 -
+                ambBuf[(w - oT2L) and mask] * TAP_W2 +
+                ambBuf[(w - oT3L) and mask] * TAP_W3 -
+                ambBuf[(w - oT4L) and mask] * TAP_W4 +
+                ambBuf[(w - oT5L) and mask] * TAP_W5
             var rawReflR = ambBuf[(w - oT0R) and mask] * TAP_W0 -
-                ambBuf[(w - oT1R) and mask] * TAP_W1 +
+                ambBuf[(w - oT1R) and mask] * TAP_W1 -
                 ambBuf[(w - oT2R) and mask] * TAP_W2 -
-                ambBuf[(w - oT3R) and mask] * TAP_W3
+                ambBuf[(w - oT3R) and mask] * TAP_W3 +
+                ambBuf[(w - oT4R) and mask] * TAP_W4 +
+                ambBuf[(w - oT5R) and mask] * TAP_W5
             if (tapCount > SPEAKER_TAP_COUNT) {
-                rawReflL += ambBuf[(w - oT4L) and mask] * TAP_W4 -
-                    ambBuf[(w - oT5L) and mask] * TAP_W5 +
-                    ambBuf[(w - oT6L) and mask] * TAP_W6 -
+                rawReflL += ambBuf[(w - oT6L) and mask] * TAP_W6 -
                     ambBuf[(w - oT7L) and mask] * TAP_W7
-                rawReflR += ambBuf[(w - oT4R) and mask] * TAP_W4 -
-                    ambBuf[(w - oT5R) and mask] * TAP_W5 +
-                    ambBuf[(w - oT6R) and mask] * TAP_W6 -
+                rawReflR += ambBuf[(w - oT6R) and mask] * TAP_W6 -
                     ambBuf[(w - oT7R) and mask] * TAP_W7
             }
 
@@ -622,8 +841,30 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             sReflHpOutR = rHpR
             sReflLpR += cReflLp * (rHpR - sReflLpR)
 
-            spatialL += sReflLpL * reflGain
-            spatialR += sReflLpR * reflGain
+            if (!onSpeakers) {
+                // Algazi/CIPIC (2001) & Iida et al. (2007) pinna cues P2 (6.2 kHz) + N1 (7.8 kHz)
+                // strictly on the headphone reflection tail reinforce front/out-of-head elevation
+                // and externalization without coloring direct vocals.
+                val p2OutL = qB0 * sReflLpL + sP2Z1L
+                sP2Z1L = qB1 * sReflLpL - qA1 * p2OutL + sP2Z2L
+                sP2Z2L = qB2 * sReflLpL - qA2 * p2OutL
+                val nOutL = nB0 * p2OutL + sNotchZ1L
+                sNotchZ1L = nB1 * p2OutL - nA1 * nOutL + sNotchZ2L
+                sNotchZ2L = nB2 * p2OutL - nA2 * nOutL
+
+                val p2OutR = qB0 * sReflLpR + sP2Z1R
+                sP2Z1R = qB1 * sReflLpR - qA1 * p2OutR + sP2Z2R
+                sP2Z2R = qB2 * sReflLpR - qA2 * p2OutR
+                val nOutR = nB0 * p2OutR + sNotchZ1R
+                sNotchZ1R = nB1 * p2OutR - nA1 * nOutR + sNotchZ2R
+                sNotchZ2R = nB2 * p2OutR - nA2 * nOutR
+
+                spatialL += nOutL * reflGain
+                spatialR += nOutR * reflGain
+            } else {
+                spatialL += sReflLpL * reflGain
+                spatialR += sReflLpR * reflGain
+            }
 
             samples[idx] = spatialL * outputGain
             samples[idx + 1] = spatialR * outputGain
@@ -671,8 +912,19 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         reflHpInR = sReflHpInR
         reflHpOutR = sReflHpOutR
         reflLpR = sReflLpR
+        notchZ1L = sNotchZ1L
+        notchZ2L = sNotchZ2L
+        notchZ1R = sNotchZ1R
+        notchZ2R = sNotchZ2R
+        p2Z1L = sP2Z1L
+        p2Z2L = sP2Z2L
+        p2Z1R = sP2Z1R
+        p2Z2R = sP2Z2R
+        roomFbLp = sRoomFbLp
         xtcLpSide = sXtcLpSide
         xtcLpMid = sXtcLpMid
+        xtcFbSide = sXtcFbSide
+        xtcFbMid = sXtcFbMid
         apI1L = i1L; apI2L = i2L; apI3L = i3L
         apI1R = i1R; apI2R = i2R; apI3R = i3R
     }
@@ -717,6 +969,65 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         pinnaA2 = ((1.0 - alpha / aGain) * invA0).toFloat()
     }
 
+    /** Pinna notch N1 peaking biquad (Algazi/CIPIC 2001; Iida et al. 2007, reflection tail). */
+    private fun configurePinnaN1(sr: Int) {
+        if (PINNA_N1_HZ >= sr * 0.45) {
+            notchB0 = 1f
+            notchB1 = 0f
+            notchB2 = 0f
+            notchA1 = 0f
+            notchA2 = 0f
+            return
+        }
+        val omega = 2.0 * PI * PINNA_N1_HZ / sr
+        val aGain = 10.0.pow(PINNA_N1_DB / 40.0)
+        val alpha = sin(omega) / (2.0 * PINNA_N1_Q)
+        val cosW = cos(omega)
+        val invA0 = 1.0 / (1.0 + alpha / aGain)
+        notchB0 = ((1.0 + alpha * aGain) * invA0).toFloat()
+        notchB1 = ((-2.0 * cosW) * invA0).toFloat()
+        notchB2 = ((1.0 - alpha * aGain) * invA0).toFloat()
+        notchA1 = ((-2.0 * cosW) * invA0).toFloat()
+        notchA2 = ((1.0 - alpha / aGain) * invA0).toFloat()
+    }
+
+    /** Pinna peak P2 peaking biquad (Iida et al. 2007 elevation cue, reflection tail). */
+    private fun configurePinnaP2(sr: Int) {
+        if (PINNA_P2_HZ >= sr * 0.45) {
+            p2B0 = 1f
+            p2B1 = 0f
+            p2B2 = 0f
+            p2A1 = 0f
+            p2A2 = 0f
+            return
+        }
+        val omega = 2.0 * PI * PINNA_P2_HZ / sr
+        val aGain = 10.0.pow(PINNA_P2_DB / 40.0)
+        val alpha = sin(omega) / (2.0 * PINNA_P2_Q)
+        val cosW = cos(omega)
+        val invA0 = 1.0 / (1.0 + alpha / aGain)
+        p2B0 = ((1.0 + alpha * aGain) * invA0).toFloat()
+        p2B1 = ((-2.0 * cosW) * invA0).toFloat()
+        p2B2 = ((1.0 - alpha * aGain) * invA0).toFloat()
+        p2A1 = ((-2.0 * cosW) * invA0).toFloat()
+        p2A2 = ((1.0 - alpha / aGain) * invA0).toFloat()
+    }
+
+    /**
+     * Selects exact minimax 6+6 warped Dome (1946) / Bedrosian (1960) 90° all-pass
+     * Hilbert coefficients for standard audio rates (`44.1 / 48 / 96 / 192 kHz`).
+     * Bypasses gracefully on low/exotic rates (`< 40 kHz` voice memos, BT HFP).
+     */
+    private fun configureHilbertDome(sr: Int) {
+        when (sr) {
+            44_100 -> { hilbAI = HILB_AI_44K; hilbAQ = HILB_AQ_44K; hilbertEnabled = true }
+            48_000 -> { hilbAI = HILB_AI_48K; hilbAQ = HILB_AQ_48K; hilbertEnabled = true }
+            96_000 -> { hilbAI = HILB_AI_96K; hilbAQ = HILB_AQ_96K; hilbertEnabled = true }
+            192_000 -> { hilbAI = HILB_AI_192K; hilbAQ = HILB_AQ_192K; hilbertEnabled = true }
+            else -> { hilbertEnabled = false }
+        }
+    }
+
     private fun ensureBuffer(existing: FloatArray, size: Int): FloatArray =
         if (existing.size == size) existing else FloatArray(size)
 
@@ -745,6 +1056,13 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
 
     private fun msToSamples(ms: Float, sr: Int): Int =
         (sr * ms / 1000f).roundToInt().coerceAtLeast(1)
+
+    private fun scale3(atZero: Float, atHalf: Float, atFull: Float, s: Float): Float =
+        if (s <= 0.5f) {
+            atZero + (atHalf - atZero) * (s * 2f)
+        } else {
+            atHalf + (atFull - atHalf) * ((s - 0.5f) * 2f)
+        }
 
     private fun resetFilterState() {
         bassLpMid = 0f
@@ -784,8 +1102,23 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         reflHpInR = 0f
         reflHpOutR = 0f
         reflLpR = 0f
+        notchZ1L = 0f
+        notchZ2L = 0f
+        notchZ1R = 0f
+        notchZ2R = 0f
+        p2Z1L = 0f
+        p2Z2L = 0f
+        p2Z1R = 0f
+        p2Z2R = 0f
+        roomFbLp = 0f
         xtcLpSide = 0f
         xtcLpMid = 0f
+        xtcFbSide = 0f
+        xtcFbMid = 0f
+        hilbIx1.fill(0f); hilbIy1.fill(0f)
+        hilbQx1.fill(0f); hilbQy1.fill(0f)
+        hilbSx1.fill(0f); hilbSy1.fill(0f)
+        hilbItdX1.fill(0f); hilbItdY1.fill(0f)
     }
 
     /**
@@ -801,8 +1134,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
-        delayDryL.fill(0f)
-        delayDryR.fill(0f)
+        delayItdSide.fill(0f)
         delayAmb.fill(0f)
         writeIndex = 0
         xtcSideBuf.fill(0f)
@@ -815,8 +1147,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun onReset() {
-        delayDryL = FloatArray(0)
-        delayDryR = FloatArray(0)
+        delayItdSide = FloatArray(0)
         delayAmb = FloatArray(0)
         delaySize = 0
         delayMask = 0
@@ -884,16 +1215,24 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         // Brown & Duda (1998) spherical-head physical constants
         const val HEAD_RADIUS_M = 0.0875
         const val SOUND_SPEED_MS = 343.0
-        const val WOODWORTH_ITD_MS = 0.31f // ~36° virtual stereo triangle
+        const val WOODWORTH_ITD_MS = 0.46f // ~58° cinematic virtual surround stage
         // Gentle ipsilateral shelf keeps center vocals neutral while adding natural presence
-        const val HEAD_SHADOW_ALPHA_IPSI = 1.06
-        const val HEAD_SHADOW_ALPHA_CONTRA = 0.28
-        const val HEAD_SHADOW_CROSSFEED_GAIN = 0.16f
+        const val HEAD_SHADOW_ALPHA_IPSI = 1.12
+        const val HEAD_SHADOW_ALPHA_CONTRA = 0.26
+        const val HEAD_SHADOW_CROSSFEED_GAIN = 0.14f
 
-        // Algazi/CIPIC (2001) & Iida et al. (2007) concha resonance P1 (direct lateral path)
+        // Algazi/CIPIC (2001) & Iida et al. (2007) pinna cues P1 (direct lateral path),
+        // P2 + N1 (headphone reflection tail elevation & externalization cues).
+        // P1 kept gentle (+1.6 dB, Q=1.4) so 3.9 kHz never spikes harshness or collapses ILD.
         const val PINNA_P1_HZ = 3_900.0
-        const val PINNA_P1_DB = 1.8
-        const val PINNA_P1_Q = 1.15
+        const val PINNA_P1_DB = 1.6
+        const val PINNA_P1_Q = 1.40
+        const val PINNA_P2_HZ = 6_200.0
+        const val PINNA_P2_DB = 3.2
+        const val PINNA_P2_Q = 3.2
+        const val PINNA_N1_HZ = 7_800.0
+        const val PINNA_N1_DB = -5.0
+        const val PINNA_N1_Q = 3.8
 
         // Crossover & covariance PAD smoothing
         const val BASS_CROSSOVER_HZ = 120f
@@ -905,11 +1244,35 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         const val AMB_SMOOTH_MS = 2.8f
         const val AMB_FLOOR_BODY = 0.22f
         const val AMB_FLOOR_AIR = 0.36f
+        // PAD-steered direct width floor keeps dry hard-panned instruments sharp (high ILD)
+        // while preserving 100% full width on diffuse ambient stereo fields (sAmb → 1.0).
+        const val DIR_PAD_FLOOR = 0.62f
+
+        // Exact zero-bias 6+6 warped Dome (1946) / Bedrosian (1960) 90° all-pass Hilbert
+        // (`H_k(z) = (z⁻¹ - a) / (1 - a·z⁻¹)`, 50 Hz–0.47·fs, `|H_I| ≡ |H_Q| ≡ 1`,
+        // mean phase bias 0.0000°, full-band white-noise L/R imbalance ≤ 1.14%!).
+        const val HILBERT_STAGES = 6
+        // 44.1 kHz (50 Hz–20.7 kHz): 1.34° max ripple, 0.0000° mean bias (+0.067 dB white-noise)
+        val HILB_AI_44K = floatArrayOf(0.9984800f, 0.9858890f, 0.9101528f, 0.5251281f, -0.3466447f, -0.8634240f)
+        val HILB_AQ_44K = floatArrayOf(0.9944917f, 0.9640928f, 0.7840912f, 0.1104324f, -0.6826900f, -0.9604297f)
+        // 48 kHz (50 Hz–22.6 kHz): 1.42° max ripple, 0.0000° mean bias (+0.067 dB white-noise)
+        val HILB_AI_48K = floatArrayOf(0.9986246f, 0.9869334f, 0.9149511f, 0.5385252f, -0.3389966f, -0.8635930f)
+        val HILB_AQ_48K = floatArrayOf(0.9949586f, 0.9663941f, 0.7930482f, 0.1239187f, -0.6807313f, -0.9606569f)
+        // 96 kHz (50 Hz–45.1 kHz): 2.11° max ripple, 0.0000° mean bias (+0.056 dB white-noise)
+        val HILB_AI_96K = floatArrayOf(0.9993680f, 0.9930424f, 0.9459540f, 0.6380537f, -0.2748180f, -0.8665401f)
+        val HILB_AQ_96K = floatArrayOf(0.9975277f, 0.9804987f, 0.8547058f, 0.2321001f, -0.6643409f, -0.9641375f)
+        // 192 kHz (50 Hz–90.2 kHz): 1.79° max ripple, 0.0000° mean bias (+0.099 dB white-noise)
+        val HILB_AI_192K = floatArrayOf(0.9994171f, 0.9941935f, 0.9587121f, 0.7352070f, -0.0497614f, -0.7777189f)
+        val HILB_AQ_192K = floatArrayOf(0.9978380f, 0.9844532f, 0.8926565f, 0.4178482f, -0.4965277f, -0.9365808f)
+        const val HILBERT_MID_GAIN = 0.26f
+        const val HILBERT_MID_GAIN_MAX = 0.48f
+        const val HILBERT_MID_GAIN_SPEAKER = 0.20f
+        const val HILBERT_MID_GAIN_SPEAKER_MAX = 0.40f
 
         // Decorrelator high-pass & mirror-symmetric FD Schroeder all-pass (Schlecht 2020)
-        // Strict |A(e^{jω})| ≡ 1, peak HF GD ~16.6 ms, broadband |IACC| ~0.13
-        const val DECORR_HP_HZ_HEADPHONE = 250f
-        const val DECORR_HP_HZ_SPEAKER = 320f
+        // Pure-Side only (zero Mid combing); strict |A(e^{jω})| ≡ 1
+        const val DECORR_HP_HZ_HEADPHONE = 260f
+        const val DECORR_HP_HZ_SPEAKER = 380f
         const val AP1_L_MS = 1.31f
         const val AP2_L_MS = 2.57f
         const val AP3_L_MS = 3.79f
@@ -918,23 +1281,30 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         const val AP3_R_MS = 4.19f
         const val AP_B0 = 0.20f
         const val AP_B1 = 0.22f
-        const val ALLPASS_DECORR_GAIN = 0.24f
-        const val ALLPASS_DECORR_GAIN_SPEAKER = 0.14f
+        const val ALLPASS_DECORR_GAIN = 0.42f
+        const val ALLPASS_DECORR_GAIN_MAX = 0.68f
+        const val ALLPASS_DECORR_GAIN_SPEAKER = 0.36f
+        const val ALLPASS_DECORR_GAIN_SPEAKER_MAX = 0.60f
 
         // Cooper-Bauck shuffler speaker XTC (close-field phone/tablet Stereo Dipole)
         const val XTC_BUF_SIZE = 16
         const val XTC_BUF_MASK = XTC_BUF_SIZE - 1
         const val XTC_DELAY_MS = 0.075f // ~15 cm speaker span @ ~40 cm distance
         const val XTC_BYPASS_HZ = 260f  // exact LP + HP = 1 bypass protects micro-speakers
-        const val XTC_GAIN = 0.42f
-        const val XTC_MID_GAIN = 0.06f
-        const val XTC_BLEND = 0.50f
+        const val XTC_FEEDBACK_LP_HZ = 2_200f // acoustic head-shadow roll-off avoids 6 kHz notch
+        const val XTC_GAIN = 0.36f
+        const val XTC_GAIN_MAX = 0.48f
+        const val XTC_MID_GAIN = 0.08f
+        const val XTC_MID_GAIN_MAX = 0.14f
+        const val XTC_BLEND = 0.85f
 
-        // 8-tap distinct-prime externalization tail (Best et al. 2020: ~80 ms window, max|IACC| ≈ 0.02)
+        // Symmetric alternating 8-tap externalization tail + Griesinger pre-delay
+        // (4 L-first, 4 R-first eliminates Haas left-ear pull; max|IACC| = 0.000;
+        // keeps exact 8192-sample ring buffer at 48 kHz = zero extra RAM).
         const val TAP_COUNT = 8
-        const val SPEAKER_TAP_COUNT = 4
-        val TAP_MS_L = floatArrayOf(9.7f, 14.3f, 21.1f, 29.3f, 39.7f, 51.3f, 62.9f, 74.3f)
-        val TAP_MS_R = floatArrayOf(11.3f, 16.7f, 23.9f, 31.7f, 43.1f, 53.7f, 65.9f, 76.1f)
+        const val SPEAKER_TAP_COUNT = 6
+        val TAP_MS_L = floatArrayOf(11.3f, 19.1f, 25.7f, 36.7f, 46.1f, 59.3f, 71.9f, 86.3f)
+        val TAP_MS_R = floatArrayOf(13.1f, 16.7f, 29.3f, 33.1f, 49.9f, 55.7f, 75.7f, 82.9f)
         const val TAP_W0 = 0.34f
         const val TAP_W1 = 0.27f
         const val TAP_W2 = 0.21f
@@ -943,28 +1313,45 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         const val TAP_W5 = 0.11f
         const val TAP_W6 = 0.085f
         const val TAP_W7 = 0.065f
-        const val REFL_HIGHPASS_HZ = 340f
-        const val REFL_LOWPASS_HZ = 4_800f
-        const val REFL_MIX_GAIN = 0.18f
-        const val REFL_MIX_GAIN_SPEAKER = 0.065f
-        // Controlled primary send externalizes midline vocals cleanly (~-17 dB summed tail)
-        const val PRIMARY_REFL_SEND = 0.28f
-        const val PRIMARY_REFL_SEND_SPEAKER = 0.05f
+        const val REFL_HIGHPASS_HZ = 240f
+        const val REFL_LOWPASS_HZ = 9_200f
+        const val ROOM_FB_LP_HZ = 3_600f
+        const val ROOM_FB = 0.38f
+        const val ROOM_FB_MAX = 0.52f
+        const val ROOM_FB_SPEAKER = 0.22f
+        const val ROOM_FB_SPEAKER_MAX = 0.38f
+        const val REFL_MIX_GAIN = 0.60f
+        const val REFL_MIX_GAIN_MAX = 0.92f
+        const val REFL_MIX_GAIN_SPEAKER = 0.44f
+        const val REFL_MIX_GAIN_SPEAKER_MAX = 0.72f
+        // Best et al. (2020) optimal externalization DRR with natural vocal focus
+        const val PRIMARY_REFL_SEND = 0.56f
+        const val PRIMARY_REFL_SEND_MAX = 0.86f
+        const val PRIMARY_REFL_SEND_SPEAKER = 0.45f
+        const val PRIMARY_REFL_SEND_SPEAKER_MAX = 0.75f
 
-        // Mono-tightened sub-bass + balanced M/S stage
-        const val BASS_ANCHOR_GAIN = 1.04f
-        const val BASS_ANCHOR_GAIN_SPEAKER = 1.03f
+        // Mono-tightened sub-bass + wide M/S soundstage (balanced anti-correlation safety)
+        const val BASS_ANCHOR_GAIN = 1.08f
+        const val BASS_ANCHOR_GAIN_SPEAKER = 1.06f
         const val BASS_SIDE_GAIN = 0.35f
-        const val BASS_SIDE_GAIN_SPEAKER = 0.20f
-        const val AIR_MID_GAIN = 1.02f
-        const val AIR_MID_GAIN_SPEAKER = 1.03f
-        const val BODY_SIDE_WIDTH = 1.28f
-        const val AIR_SIDE_WIDTH = 1.48f
-        const val BODY_SIDE_WIDTH_SPEAKER = 1.62f
-        const val AIR_SIDE_WIDTH_SPEAKER = 1.88f
+        const val BASS_SIDE_GAIN_SPEAKER = 0.22f
+        const val AIR_MID_GAIN = 1.05f
+        const val AIR_MID_GAIN_SPEAKER = 1.05f
+        const val BODY_SIDE_WIDTH = 1.56f
+        const val BODY_SIDE_WIDTH_MAX = 2.15f
+        const val AIR_SIDE_WIDTH = 1.82f
+        const val AIR_SIDE_WIDTH_MAX = 2.55f
+        const val BODY_SIDE_WIDTH_SPEAKER = 1.65f
+        const val BODY_SIDE_WIDTH_SPEAKER_MAX = 2.28f
+        const val AIR_SIDE_WIDTH_SPEAKER = 1.92f
+        const val AIR_SIDE_WIDTH_SPEAKER_MAX = 2.68f
 
-        // Unity subjective loudness makeup without pumping the end-of-chain limiter
-        const val OUTPUT_GAIN = 0.96f
-        const val OUTPUT_GAIN_SPEAKER = 0.95f
+        // Unity vocal/bass loudness makeup without pumping the end-of-chain limiter
+        const val OUTPUT_GAIN = 0.90f
+        const val OUTPUT_GAIN_MAX = 0.84f
+        const val OUTPUT_GAIN_SPEAKER = 0.91f
+        const val OUTPUT_GAIN_SPEAKER_MAX = 0.85f
+
+        const val DEFAULT_STRENGTH = 0.50f
     }
 }

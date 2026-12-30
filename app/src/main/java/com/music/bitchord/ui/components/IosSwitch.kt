@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwitchColors
@@ -28,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -42,23 +42,22 @@ import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.theme.LocalMaterialExpressive
 
 internal enum class AndroidSwitchStyle {
-    LEGACY,
     ANDROID_12,
     EXPRESSIVE,
 }
 
-internal fun androidSwitchStyle(sdkInt: Int = Build.VERSION.SDK_INT): AndroidSwitchStyle = when {
-    sdkInt >= Build.VERSION_CODES.BAKLAVA -> AndroidSwitchStyle.EXPRESSIVE
-    sdkInt >= Build.VERSION_CODES.S -> AndroidSwitchStyle.ANDROID_12
-    else -> AndroidSwitchStyle.LEGACY
-}
+internal fun androidSwitchStyle(sdkInt: Int = Build.VERSION.SDK_INT): AndroidSwitchStyle =
+    if (sdkInt >= Build.VERSION_CODES.BAKLAVA) {
+        AndroidSwitchStyle.EXPRESSIVE
+    } else {
+        AndroidSwitchStyle.ANDROID_12
+    }
 
 /**
- * App switch control matching the host Android version:
+ * App switch control matching the host Android version (minSdk 31 / Android 12+):
  * - Android 16+ (API 36+): Material 3 Expressive pill switch with outlined
- *   unchecked track, spring-sized thumb, and checkmark icon when on.
+ *   unchecked track, spring-sized thumb, checkmark when on, and "X" when off.
  * - Android 12–15 (API 31–35): Material You pill switch with solid circular thumb.
- * - Android 8–11 (API ≤ 30): Classic Material 2 thin-track switch.
  *
  * When AMOLED (monochrome) mode is active (`!LocalMaterialExpressive.current`),
  * switches use Android's neutral monochrome tonal palette instead of dynamic color.
@@ -80,12 +79,6 @@ fun IosSwitch(
             enabled = enabled,
         )
         AndroidSwitchStyle.ANDROID_12 -> Android12Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = modifier,
-            enabled = enabled,
-        )
-        AndroidSwitchStyle.LEGACY -> Material2Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             modifier = modifier,
@@ -127,8 +120,8 @@ private fun Modifier.switchToggleable(
 
 /**
  * Android 16/17 Material 3 Expressive switch: 52×32dp pill track, 2dp outline
- * when unchecked, spring-sized thumb (16dp off / 24dp on / 28dp pressed), and
- * checkmark glyph when checked.
+ * when unchecked, spring-sized thumb (24dp off/on, 28dp pressed), checkmark
+ * glyph when checked, and close ("X") glyph when unchecked.
  */
 @Composable
 private fun ExpressiveSwitch(
@@ -238,6 +231,22 @@ private fun ExpressiveSwitch(
                         },
                 )
             }
+            val closeAlpha = 1f - checkAlpha
+            if (closeAlpha > 0.01f) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    tint = trackOffColor,
+                    modifier = Modifier
+                        .size(M3eIconSize)
+                        .graphicsLayer {
+                            alpha = closeAlpha
+                            val s = 0.6f + 0.4f * closeAlpha
+                            scaleX = s
+                            scaleY = s
+                        },
+                )
+            }
         }
     }
 }
@@ -325,74 +334,6 @@ private fun Android12Switch(
     }
 }
 
-/**
- * Android 8–11 classic Material 2 switch: thin 36×14dp pill track with a
- * raised 20dp circular thumb.
- */
-@Composable
-private fun Material2Switch(
-    checked: Boolean,
-    onCheckedChange: ((Boolean) -> Unit)?,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.background.luminance() < 0.5f
-
-    val interaction = remember { MutableInteractionSource() }
-    val position by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 720f),
-        label = "m2SwitchPos",
-    )
-    val trackColor by animateColorAsState(
-        targetValue = when {
-            checked && dark -> Mono12DarkOnTrack.copy(alpha = 0.50f)
-            checked -> MonoLightOnTrack.copy(alpha = 0.45f)
-            dark -> Color.White.copy(alpha = 0.30f)
-            else -> Color.Black.copy(alpha = 0.26f)
-        },
-        label = "m2SwitchTrack",
-    )
-    val thumbColor by animateColorAsState(
-        targetValue = when {
-            checked && dark -> Color.White
-            checked -> MonoLightOnTrack
-            dark -> Color(0xFFBDBDBD)
-            else -> Color(0xFFFAFAFA)
-        },
-        label = "m2SwitchThumb",
-    )
-    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    SwitchHaptics(checked)
-
-    Box(
-        modifier = modifier
-            .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
-            .switchToggleable(checked, enabled, interaction, onCheckedChange)
-            .size(M2ContainerWidth, M2ThumbSize),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(M2TrackWidth, M2TrackHeight)
-                .clip(CircleShape)
-                .background(trackColor),
-        )
-        Box(
-            modifier = Modifier
-                .graphicsLayer {
-                    val travel = (M2ContainerWidth - M2ThumbSize).toPx()
-                    val x = travel * position
-                    translationX = if (ltr) x else -x
-                }
-                .size(M2ThumbSize)
-                .shadow(2.dp, CircleShape)
-                .background(thumbColor, CircleShape),
-        )
-    }
-}
-
 // Android Monochrome tonal switch colors for AMOLED mode.
 private val MonoDarkOnTrack = Color(0xFFFFFFFF)
 private val MonoDarkOnThumb = Color(0xFF000000)
@@ -415,7 +356,7 @@ private val Mono12LightOffThumb = Color(0xFFDADADA)
 
 private val M3eTrackWidth = 52.dp
 private val M3eTrackHeight = 32.dp
-private val M3eThumbUncheckedSize = 16.dp
+private val M3eThumbUncheckedSize = 24.dp
 private val M3eThumbCheckedSize = 24.dp
 private val M3eThumbPressedSize = 28.dp
 private val M3eIconSize = 16.dp
@@ -425,8 +366,3 @@ private val A12TrackWidth = 52.dp
 private val A12TrackHeight = 28.dp
 private val A12ThumbSize = 20.dp
 private val A12ThumbPadding = 4.dp
-
-private val M2ContainerWidth = 36.dp
-private val M2TrackWidth = 36.dp
-private val M2TrackHeight = 14.dp
-private val M2ThumbSize = 20.dp

@@ -43,7 +43,7 @@ fun Modifier.optimizedHazeEffect(
 fun menuFrost(fill: Color, alpha: Float = MENU_FROST_ALPHA): HazeStyle = HazeStyle(
     backgroundColor = fill,
     tints = listOf(HazeTint(fill.copy(alpha = alpha))),
-    blurRadius = 34.dp,
+    blurRadius = MENU_FROST_BLUR_RADIUS,
     noiseFactor = 0f,
     fallbackTint = HazeTint(fill),
 )
@@ -82,8 +82,15 @@ fun Modifier.liveMenuFrost(
 
 private const val LIVE_FROST_INPUT_SCALE = 0.10f
 
-/** How much of the slab covers the frost on the player's drawers and popups. */
-const val MENU_FROST_ALPHA = 0.80f
+/**
+ * How much of the tinted slab covers the frost on drawers, popups, and bars.
+ * Measured directly against Android 17 QPR2 Quick Settings (`KawaseDualFilterV2`)
+ * over pure white (#472B35 over #FFFFFF, #1F0F14 over #000000 -> α ≈ 0.84f).
+ */
+const val MENU_FROST_ALPHA = 0.84f
+
+/** Blur radius synced to Android 17 QPR2 (`KawaseDualFilterV2`) frosted chrome. */
+val MENU_FROST_BLUR_RADIUS = 38.dp
 
 /** The menu panel's charcoal, and the player's — which is dark whatever the theme. */
 val MenuFrostDark = Color(0xFF1C1C1E)

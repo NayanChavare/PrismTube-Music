@@ -20,8 +20,6 @@ class ThemeExpressiveGateTest {
 
     @Test
     fun `switch style matches Android version`() {
-        assertEquals(AndroidSwitchStyle.LEGACY, androidSwitchStyle(26))
-        assertEquals(AndroidSwitchStyle.LEGACY, androidSwitchStyle(30))
         assertEquals(AndroidSwitchStyle.ANDROID_12, androidSwitchStyle(31))
         assertEquals(AndroidSwitchStyle.ANDROID_12, androidSwitchStyle(35))
         assertEquals(AndroidSwitchStyle.EXPRESSIVE, androidSwitchStyle(36))

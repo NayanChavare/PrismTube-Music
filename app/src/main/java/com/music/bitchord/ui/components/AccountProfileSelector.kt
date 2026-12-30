@@ -91,7 +91,7 @@ fun AccountProfileSelector(
         HazeStyle(
             backgroundColor = material.backgroundColor,
             tints = material.tints + HazeTint(wash),
-            blurRadius = 34.dp,
+            blurRadius = MENU_FROST_BLUR_RADIUS,
             noiseFactor = material.noiseFactor,
             fallbackTint = material.fallbackTint,
         )

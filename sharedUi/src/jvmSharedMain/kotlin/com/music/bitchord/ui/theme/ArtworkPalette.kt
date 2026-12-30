@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.ImageBitmap
 import coil3.compose.LocalPlatformContext
 import com.music.bitchord.ui.graphics.ColorUtils
+import com.music.bitchord.ui.graphics.Swatch
 import com.music.bitchord.ui.graphics.forPixelAccess
 import com.music.bitchord.ui.graphics.paletteSwatches
 import com.music.bitchord.ui.graphics.toImageBitmap
@@ -29,7 +30,10 @@ import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.loadFastArtworkBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -102,6 +106,15 @@ fun rememberArtworkPalette(
      */
     artPx: Int = CARD_ART_PX,
     keyColors: ArtworkKeyColors? = null,
+    /**
+     * Artist pages paint themselves flat in [ArtworkPalette.wash] (the artwork's
+     * bottom edge). Anchoring [ArtworkPalette.onBackgroundVariant] and
+     * [ArtworkPalette.elevated] to that same edge colour keeps secondary text
+     * ("Show all", subtitles) strictly matched to the visible canvas even when
+     * the top of a portrait carries a different hue (e.g. blue sky/water over
+     * a warm brown ground).
+     */
+    preferEdgeHue: Boolean = false,
 ): ArtworkPalette {
     val scheme = MaterialTheme.colorScheme
     val reduceAnimation by PlayerPlatform.host.settings.reduceAnimation.collectAsStateWithLifecycle()
@@ -114,7 +127,7 @@ fun rememberArtworkPalette(
     // front of a surface that could already be right.
     val knownUpFront = remember(imageUrl, keyColors) { seed != null }
 
-    val target = seed?.toPalette(dark) ?: ArtworkPalette(
+    val target = seed?.toPalette(dark, preferEdgeHue = preferEdgeHue) ?: ArtworkPalette(
         background = scheme.background,
         wash = scheme.background,
         elevated = scheme.surfaceVariant,
@@ -212,22 +225,134 @@ private fun seedOf(bitmap: ImageBitmap): Seed? {
     if (all.isEmpty()) return null
     val accentCandidates = swatches(clearFilters = false).ifEmpty { all }
 
-    val dominant = all.maxBy { it.population }
-    // The accent has to earn its place twice over: a colour nobody sees enough
-    // of reads as arbitrary, and a grey one isn't an accent at all. Scoring on
-    // saturation against the *square root* of population is what stops a sleeve
-    // that is four-fifths black sky from accenting in black.
-    val vibrant = accentCandidates.maxBy { swatch ->
-        val hsl = FloatArray(3).also { ColorUtils.colorToHSL(swatch.rgb, it) }
-        hsl[1] * sqrt(swatch.population.toFloat())
-    }
+    val dominantColor = dominantArtworkColor(all)
+    val edgeColor = bitmap.bottomEdgeColor()
+    val vibrant = harmonizedAccentSwatch(accentCandidates, dominantColor)
     return Seed(
-        dominant = Color(dominant.rgb),
+        dominant = dominantColor,
         vibrant = Color(vibrant.rgb),
-        edge = bitmap.bottomEdgeColor(),
+        edge = edgeColor,
         topBandLuminance = bitmap.topBandRelativeLuminance(),
     )
 }
+
+/**
+ * Picks the artwork's perceptual dominant colour by grouping chromatic swatches
+ * into circularly smoothed hue families (24 × 15° bins) weighted by pixel area.
+ *
+ * Unlike `all.maxBy { it.population }` — which lets a small flat patch (e.g.
+ * blue water or denim) beat a textured warm portrait/background whose brown,
+ * tan, and skin pixels got split across many median-cut swatches — this picks
+ * the hue family that truly dominates the picture and averages its RGB by
+ * population. Truly monochrome or mostly-neutral artwork stays neutral.
+ */
+internal fun dominantArtworkColor(swatches: List<Swatch>): Color {
+    if (swatches.isEmpty()) return Color.Black
+    val largest = swatches.maxBy { it.population }
+    val binWeight = FloatArray(HUE_BINS)
+    val binR = DoubleArray(HUE_BINS)
+    val binG = DoubleArray(HUE_BINS)
+    val binB = DoubleArray(HUE_BINS)
+    val hsl = FloatArray(3)
+    var totalPop = 0.0
+    var chromPop = 0.0
+
+    for (swatch in swatches) {
+        val pop = swatch.population.coerceAtLeast(0).toDouble()
+        if (pop == 0.0) continue
+        totalPop += pop
+        val rgb = swatch.rgb
+        val r = (rgb shr 16) and 0xFF
+        val g = (rgb shr 8) and 0xFF
+        val b = rgb and 0xFF
+        val chroma = (maxOf(r, g, b) - minOf(r, g, b)) / 255f
+        ColorUtils.colorToHSL(rgb, hsl)
+        // Reject near-black/near-white quantization noise so dark shadows
+        // (e.g. #080505) never fabricate a fake red hue bin.
+        if (hsl[1] >= CHROMATIC_SATURATION_THRESHOLD &&
+            chroma >= MIN_DOMINANT_CHROMA &&
+            hsl[2] in MIN_DOMINANT_LIGHTNESS..MAX_DOMINANT_LIGHTNESS
+        ) {
+            val idx = ((hsl[0] / 360f) * HUE_BINS).toInt().coerceIn(0, HUE_BINS - 1)
+            binWeight[idx] += pop.toFloat()
+            binR[idx] += r * pop
+            binG[idx] += g * pop
+            binB[idx] += b * pop
+            chromPop += pop
+        }
+    }
+
+    if (totalPop <= 0.0 || chromPop / totalPop < MIN_DOMINANT_CHROMATIC_SHARE) {
+        return Color(largest.rgb)
+    }
+
+    var bestBin = 0
+    var bestScore = -1f
+    for (i in 0 until HUE_BINS) {
+        val prev = (i - 1 + HUE_BINS) % HUE_BINS
+        val next = (i + 1) % HUE_BINS
+        val smoothed = binWeight[prev] * 0.25f + binWeight[i] + binWeight[next] * 0.25f
+        if (smoothed > bestScore) {
+            bestScore = smoothed
+            bestBin = i
+        }
+    }
+
+    var sumR = 0.0
+    var sumG = 0.0
+    var sumB = 0.0
+    var sumW = 0.0
+    for (d in -1..1) {
+        val k = (bestBin + d + HUE_BINS) % HUE_BINS
+        val w = binWeight[k].toDouble()
+        if (w <= 0.0) continue
+        sumR += binR[k]
+        sumG += binG[k]
+        sumB += binB[k]
+        sumW += w
+    }
+    if (sumW <= 0.0) return Color(largest.rgb)
+    return Color(
+        red = (sumR / sumW).roundToInt().coerceIn(0, 255),
+        green = (sumG / sumW).roundToInt().coerceIn(0, 255),
+        blue = (sumB / sumW).roundToInt().coerceIn(0, 255),
+    )
+}
+
+/**
+ * Picks the accent swatch by balancing saturation and sqrt(population), with a
+ * gentle hue-affinity bias toward [base] when [base] is genuinely chromatic.
+ * A tiny opposing swatch (e.g. bright blue lighting on a warm brown cover) no
+ * longer hijacks the page accent, while a bold large contrasting element still can.
+ */
+internal fun harmonizedAccentSwatch(candidates: List<Swatch>, base: Color): Swatch {
+    val baseArgb = base.toArgb()
+    val baseHsl = FloatArray(3).also { ColorUtils.colorToHSL(baseArgb, it) }
+    val baseChroma = (
+        maxOf((baseArgb shr 16) and 0xFF, (baseArgb shr 8) and 0xFF, baseArgb and 0xFF) -
+            minOf((baseArgb shr 16) and 0xFF, (baseArgb shr 8) and 0xFF, baseArgb and 0xFF)
+        ) / 255f
+    val harmonize = baseHsl[1] >= CHROMATIC_SATURATION_THRESHOLD && baseChroma >= MIN_DOMINANT_CHROMA
+    val hsl = FloatArray(3)
+    return candidates.maxBy { swatch ->
+        ColorUtils.colorToHSL(swatch.rgb, hsl)
+        val affinity = if (harmonize && hsl[1] >= CHROMATIC_SATURATION_THRESHOLD) {
+            val rawDiff = abs(hsl[0] - baseHsl[0])
+            val distDeg = minOf(rawDiff, 360f - rawDiff)
+            // 1.00 at 0°, ~0.89 at 60°, 0.55 at 180° (gentle preference, never a hard ban).
+            0.55f + 0.45f * ((1f + cos(Math.toRadians(distDeg.toDouble())).toFloat()) * 0.5f)
+        } else {
+            1f
+        }
+        hsl[1] * sqrt(swatch.population.toFloat()) * affinity
+    }
+}
+
+private const val HUE_BINS = 24
+private const val MIN_DOMINANT_CHROMA = 0.06f
+private const val MIN_DOMINANT_LIGHTNESS = 0.08f
+private const val MAX_DOMINANT_LIGHTNESS = 0.92f
+private const val MIN_DOMINANT_CHROMATIC_SHARE = 0.25
 
 /**
  * A seed with every note taken from the supplied colours: the page is the
@@ -317,68 +442,71 @@ internal fun topBandScrimAlpha(artworkLuminance: Float?): Float {
 private const val PLAYER_STATUS_SCRIM_MIN_ALPHA = 0.16f
 private const val PLAYER_STATUS_SCRIM_MAX_ALPHA = 0.65f
 
-private fun Seed.toPalette(dark: Boolean): ArtworkPalette = if (dark) {
-    ArtworkPalette(
-        // Deep enough that white body text clears contrast on any sleeve, but
-        // not so deep the hue is gone — the whole point is that the page is
-        // recognisably *this* record's colour.
-        background = dominant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.20f, maximum = 0.62f) },
-            lightness = { 0.13f },
-        ),
-        // Follows the edge's own brightness within a band that stays clear of
-        // white body text at the top and of [background] at the bottom: a
-        // sleeve that ends dark hands over almost invisibly, one that ends
-        // bright leaves a page that is visibly lit from under the artwork.
-        wash = edge.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.18f, maximum = 0.58f) },
-            lightness = { it.coerceIn(0.14f, 0.24f) },
-        ),
-        elevated = dominant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.20f, maximum = 0.62f) },
-            lightness = { 0.22f },
-        ),
-        accent = vibrant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
-            lightness = { it.coerceIn(0.62f, 0.78f) },
-        ),
-        onBackground = Color.White,
-        // A pale tint of the page's own hue rather than a translucent white —
-        // Apple Music's secondary lines are the sleeve's colour, lifted, so a
-        // blue record's credits read light blue on its blue page. Bright
-        // enough that it still clears contrast on [background].
-        onBackgroundVariant = dominant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.22f, maximum = 0.50f) },
-            lightness = { 0.80f },
-        ),
-        divider = Color.White.copy(alpha = 0.12f),
-    )
-} else {
-    ArtworkPalette(
-        background = dominant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
-            lightness = { 0.91f },
-        ),
-        wash = edge.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.12f, maximum = 0.46f) },
-            lightness = { it.coerceIn(0.78f, 0.90f) },
-        ),
-        elevated = dominant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
-            lightness = { 0.83f },
-        ),
-        accent = vibrant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
-            lightness = { it.coerceIn(0.30f, 0.44f) },
-        ),
-        onBackground = Color.Black,
-        // The same hue taken down rather than up, for the pale page.
-        onBackgroundVariant = dominant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.22f, maximum = 0.55f) },
-            lightness = { 0.34f },
-        ),
-        divider = Color.Black.copy(alpha = 0.10f),
-    )
+private fun Seed.toPalette(dark: Boolean, preferEdgeHue: Boolean = false): ArtworkPalette {
+    val surfaceHue = if (preferEdgeHue) edge else dominant
+    return if (dark) {
+        ArtworkPalette(
+            // Deep enough that white body text clears contrast on any sleeve, but
+            // not so deep the hue is gone — the whole point is that the page is
+            // recognisably *this* record's colour.
+            background = dominant.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.20f, maximum = 0.62f) },
+                lightness = { 0.13f },
+            ),
+            // Follows the edge's own brightness within a band that stays clear of
+            // white body text at the top and of [background] at the bottom: a
+            // sleeve that ends dark hands over almost invisibly, one that ends
+            // bright leaves a page that is visibly lit from under the artwork.
+            wash = edge.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.18f, maximum = 0.58f) },
+                lightness = { it.coerceIn(0.14f, 0.24f) },
+            ),
+            elevated = surfaceHue.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.20f, maximum = 0.62f) },
+                lightness = { 0.22f },
+            ),
+            accent = vibrant.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
+                lightness = { it.coerceIn(0.62f, 0.78f) },
+            ),
+            onBackground = Color.White,
+            // A pale tint of the page's own hue rather than a translucent white —
+            // Apple Music's secondary lines are the sleeve's colour, lifted, so a
+            // blue record's credits read light blue on its blue page. Anchored to
+            // [surfaceHue] so artist pages painted in [wash] never show clashing text.
+            onBackgroundVariant = surfaceHue.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.22f, maximum = 0.50f) },
+                lightness = { 0.80f },
+            ),
+            divider = Color.White.copy(alpha = 0.12f),
+        )
+    } else {
+        ArtworkPalette(
+            background = dominant.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
+                lightness = { 0.91f },
+            ),
+            wash = edge.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.12f, maximum = 0.46f) },
+                lightness = { it.coerceIn(0.78f, 0.90f) },
+            ),
+            elevated = surfaceHue.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
+                lightness = { 0.83f },
+            ),
+            accent = vibrant.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
+                lightness = { it.coerceIn(0.30f, 0.44f) },
+            ),
+            onBackground = Color.Black,
+            // The same hue taken down rather than up, for the pale page.
+            onBackgroundVariant = surfaceHue.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.22f, maximum = 0.55f) },
+                lightness = { 0.34f },
+            ),
+            divider = Color.Black.copy(alpha = 0.10f),
+        )
+    }
 }
 
 /**

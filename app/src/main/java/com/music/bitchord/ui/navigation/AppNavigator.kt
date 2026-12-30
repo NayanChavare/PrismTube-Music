@@ -47,6 +47,9 @@ sealed interface AppRoute {
     /** A Settings choice with more options than its row can show, as a page. */
     data class SettingsChoice(val choice: SettingsChoiceKind) : AppRoute
 
+    /** Spatial audio settings sub-page (master toggle + strength control). */
+    data object SpatialAudio : AppRoute
+
     /** The Equalizer's list of preset curves. */
     data object EqualizerPresets : AppRoute
 }

@@ -469,6 +469,7 @@ fun DetailScreen(
     val palette = rememberArtworkPalette(
         imageUrl = appleBannerArt?.heroUrl ?: page.thumbnailUrl,
         keyColors = appleBannerArt?.keyColors(),
+        preferEdgeHue = isArtist,
     )
 
     // Narrowing the running order in place — the release equivalent of the
