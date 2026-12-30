@@ -320,9 +320,7 @@
     <string name="square_video_thumbnails">Square video thumbnails</string>
     <string name="square_video_thumbnails_subtitle">Show music videos as squares everywhere, including the player</string>
     <string name="prefer_music_only">Prefer music-only version</string>
-    <string name="prefer_music_only_subtitle">Music videos play as their audio version, and the next track in the queue is converted ahead of time so Automix and crossfade work</string>
-    <string name="smart_version_alignment">Smart audio alignment</string>
-    <string name="smart_version_alignment_subtitle">Analyze audio waveforms to match the exact corresponding playback moment</string>
+    <string name="prefer_music_only_subtitle">Play music videos as audio</string>
     <string name="equalizer">Equalizer</string>
     <string name="equalizer_subtitle">Tone, seven bands and balance</string>
     <string name="equalizer_footer">Shapes the sound inside PrismTube Music, before it reaches the system.</string>
@@ -408,9 +406,7 @@
     <string name="clear_image_cache">Clear image cache</string>
     <string name="clear_image_cache_subtitle">Frees space used by album artwork</string>
     <string name="play_next_on_swipe">Play next on swipe</string>
-    <string name="dont_repeat_songs">Don’t repeat songs in current session</string>
-    <string name="stop_music_on_close">Stop music on close from recents</string>
-    <string name="stop_music_on_close_subtitle">Stops playback when swiped away from recent apps</string>
+    <string name="dont_repeat_songs">Don’t repeat songs</string>
     <string name="hide_volume_bar">Hide volume bar</string>
     <string name="hide_volume_bar_subtitle">Removes the volume slider from the main player</string>
     <string name="hide_player_handle">Hide player handle</string>
@@ -430,7 +426,7 @@
     <string name="system">System</string>
     <string name="light">Light</string>
     <string name="dark">Dark</string>
-    <string name="dont_repeat_songs_subtitle">AutoPlay won’t suggest a song already played or suggested this session</string>
+    <string name="dont_repeat_songs_subtitle">Skip already played songs in AutoPlay</string>
     <string name="download_quality_subtitle">%1$s per track, whatever the connection</string>
     <string name="filter_non_music_audio">Filter non-music audio</string>
     <string name="filter_non_music_audio_subtitle">Hides clips under 30 seconds, voice notes, recordings and system sounds</string>

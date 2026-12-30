@@ -239,7 +239,7 @@ fun DacVolumeHud(hazeState: HazeState) {
     Box(Modifier.fillMaxSize()) {
         val expressive = LocalMaterialExpressive.current
         val hudSurface = if (expressive) {
-            lerp(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.primaryContainer, 0.28f)
+            expressiveGlassTint()
         } else {
             Color(0xFF1C1C1E)
         }
@@ -252,15 +252,7 @@ fun DacVolumeHud(hazeState: HazeState) {
         } else {
             Color.White.copy(alpha = 0.12f)
         }
-        val hudStyle = remember(hudSurface, expressive) {
-            HazeStyle(
-                backgroundColor = hudSurface,
-                tints = listOf(HazeTint(hudSurface.copy(alpha = MENU_FROST_ALPHA))),
-                blurRadius = MENU_FROST_BLUR_RADIUS,
-                noiseFactor = 0f,
-                fallbackTint = HazeTint(hudSurface),
-            )
-        }
+        val hudStyle = remember(hudSurface) { menuFrost(hudSurface) }
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)

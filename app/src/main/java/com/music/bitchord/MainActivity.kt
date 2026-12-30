@@ -1306,7 +1306,7 @@ private fun BitChordApp(
         val resumeAfterResolution = pauseWhileResolving && c.playWhenReady
         switchingAudioVersion = true
         keepVideoId = null
-        val holdUntilAligned = AppSettings.smartVersionAlignment.value
+        val holdUntilAligned = true
         if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = true
         if (pauseWhileResolving) c.pause()
         try {
@@ -4057,8 +4057,7 @@ private fun BitChordApp(
                     it.videoId == YtMusicRepository.cachedAudioVersion(song.videoId)?.videoId
             } ?: song
             fun versionAlignmentPending(targetId: String): Boolean =
-                AppSettings.smartVersionAlignment.value &&
-                    VersionAudioAligner.getCachedOffsetMs(song.videoId, targetId) == null &&
+                VersionAudioAligner.getCachedOffsetMs(song.videoId, targetId) == null &&
                     YtMusicRepository.versionTimeMap(song.videoId, targetId) == null
             val menuIsVideo = versionEffectiveSong.isVideo || song.isVideo
             // Offered only when a video is playing so the user can switch to its audio cut.

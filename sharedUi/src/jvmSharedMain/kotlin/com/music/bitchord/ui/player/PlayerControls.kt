@@ -493,8 +493,8 @@ private const val HEARD_WINDOW_MS = 20_000L
 
 private const val BEST_PART_FADE_MS = 280
 
-/** Thinner than the menu's slab, so the glass reads as glass over the artwork. */
-private const val GLASS_SLAB_ALPHA = 0.38f
+/** Matched to the app-wide frosted bar/menu slab alpha. */
+private const val GLASS_SLAB_ALPHA = com.music.bitchord.ui.components.MENU_FROST_ALPHA
 
 /** The slab alone, with no blur under it, thick enough to hold the glyph on any cover. */
 private const val GLASS_FLAT_ALPHA = 0.72f

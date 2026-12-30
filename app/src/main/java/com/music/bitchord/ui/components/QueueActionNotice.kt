@@ -55,9 +55,9 @@ fun QueueActionNoticeHost(
                 EnterTransition.None togetherWith ExitTransition.None
             } else {
                 (fadeIn(ExpressiveMotion.fastEffects()) +
-                    slideInVertically(ExpressiveMotion.defaultSpatial()) { height -> height / 2 }) togetherWith
+                    slideInVertically(ExpressiveMotion.fastSpatial()) { height -> height / 2 }) togetherWith
                     (fadeOut(ExpressiveMotion.fastEffects()) +
-                        slideOutVertically(ExpressiveMotion.fastEffects()) { height -> height / 2 })
+                        slideOutVertically(ExpressiveMotion.fastSpatial()) { height -> height / 2 })
             }
         },
         contentKey = { it?.id },
@@ -66,16 +66,16 @@ fun QueueActionNoticeHost(
     ) { current ->
         if (current != null) {
             Surface(
-                color = if (hazeState != null) Color.Transparent else Color(0xFF282828),
-                contentColor = Color.White,
-                shape = RoundedCornerShape(if (hazeState != null) 16.dp else 5.dp),
+                color = if (hazeState != null) Color.Transparent else MaterialTheme.colorScheme.inverseSurface,
+                contentColor = if (hazeState != null) Color.White else MaterialTheme.colorScheme.inverseOnSurface,
+                shape = RoundedCornerShape(24.dp),
                 shadowElevation = if (hazeState != null) 0.dp else 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 8.dp)
                     .then(
-                        if (hazeState != null) Modifier.playerBarSurface(RoundedCornerShape(16.dp), hazeState)
+                        if (hazeState != null) Modifier.playerBarSurface(RoundedCornerShape(24.dp), hazeState)
                         else Modifier,
                     )
                     .semantics { liveRegion = LiveRegionMode.Polite },

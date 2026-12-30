@@ -80,11 +80,7 @@ internal fun AudioPopupCard(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        val popupFrostFill = lerp(
-            MaterialTheme.colorScheme.surfaceContainer,
-            MaterialTheme.colorScheme.primaryContainer,
-            0.28f,
-        )
+        val popupFrostFill = expressiveGlassTint()
         Column(
             modifier = Modifier
                 .width(POPUP_WIDTH)

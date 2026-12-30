@@ -653,6 +653,7 @@ internal fun AlertScaffold(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val shape = RoundedCornerShape(ALERT_CORNER)
 
+    val tint = LocalGlassTintOverride.current?.tint ?: expressiveGlassTint()
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -671,11 +672,11 @@ internal fun AlertScaffold(
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur || !frosted) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
+                        Modifier.background(tint)
                     } else {
                         Modifier.optimizedHazeEffect(
                             state = hazeState,
-                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
+                            style = menuFrost(tint),
                         )
                     },
                 )

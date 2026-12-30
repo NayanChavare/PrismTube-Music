@@ -254,8 +254,6 @@
     <string name="clear_image_cache_subtitle">คืนพื้นที่ที่ใช้โดยปกอัลบั้ม</string>
     <string name="play_next_on_swipe">ปัดเพื่อเล่นต่อไป</string>
     <string name="dont_repeat_songs">ไม่เล่นเพลงซ้ำในเซสชันปัจจุบัน</string>
-    <string name="stop_music_on_close">หยุดเพลงเมื่อปิดจากหน้าแอปล่าสุด</string>
-    <string name="stop_music_on_close_subtitle">หยุดการเล่นเมื่อปัดแอปออกจากหน้าแอปล่าสุด</string>
     <string name="hide_volume_bar">ซ่อนแถบระดับเสียง</string>
     <string name="hide_volume_bar_subtitle">เอาแถบเลื่อนระดับเสียงออกจากเครื่องเล่นหลัก</string>
     <string name="hide_player_handle">ซ่อนแถบจับของเครื่องเล่น</string>
@@ -890,9 +888,7 @@
     <string name="square_video_thumbnails">Square video thumbnails</string>
     <string name="square_video_thumbnails_subtitle">Show music videos as squares everywhere, including the player</string>
     <string name="prefer_music_only">Prefer music-only version</string>
-    <string name="prefer_music_only_subtitle">Music videos play as their audio version, and the next track in the queue is converted ahead of time so Automix and crossfade work</string>
-    <string name="smart_version_alignment">จัดตำแหน่งเสียงอัจฉริยะ</string>
-    <string name="smart_version_alignment_subtitle">วิเคราะห์รูปคลื่นเสียงเพื่อหาจุดเล่นที่ตรงกันพอดี</string>
+    <string name="prefer_music_only_subtitle">Play music videos as audio</string>
 
     <string name="equalizer_footer">Shapes the sound inside PrismTube Music, before it reaches the system.</string>
 

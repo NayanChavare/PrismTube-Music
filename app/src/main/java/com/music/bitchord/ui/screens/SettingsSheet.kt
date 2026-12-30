@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.BuildConfig
+
 import com.music.bitchord.ui.components.expressivePressScale
 
 import com.music.bitchord.ui.icons.SfIcons
@@ -263,7 +265,6 @@ fun SettingsScreen(
     val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
     val syncDownloadedPlaylists by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
     val downloadLikedSongs by AppSettings.downloadLikedSongs.collectAsStateWithLifecycle()
-    val stopOnTaskRemoved by AppSettings.stopOnTaskRemoved.collectAsStateWithLifecycle()
     val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
     val hidePlayerHandle by AppSettings.hidePlayerHandle.collectAsStateWithLifecycle()
     val hideStatusBarInPlayer by AppSettings.hideStatusBarInPlayer.collectAsStateWithLifecycle()
@@ -280,7 +281,6 @@ fun SettingsScreen(
     val hideHomeVideos by AppSettings.hideHomeVideos.collectAsStateWithLifecycle()
     val hideTopPicks by AppSettings.hideTopPicks.collectAsStateWithLifecycle()
     val hideHomeMoods by AppSettings.hideHomeMoods.collectAsStateWithLifecycle()
-    val smartVersionAlignment by AppSettings.smartVersionAlignment.collectAsStateWithLifecycle()
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
     val localMusicFolderUri by AppSettings.localMusicFolderUri.collectAsStateWithLifecycle()
     val webdavUrl by AppSettings.webdavUrl.collectAsStateWithLifecycle()
@@ -350,7 +350,8 @@ fun SettingsScreen(
                 onQueryChange = { searchQuery = it },
                 onSubmit = {},
                 placeholder = stringResource(R.string.settings_search_hint),
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
+                prominent = true,
+                modifier = Modifier.padding(start = GROUP_INSET, end = GROUP_INSET, bottom = 6.dp),
             )
 
             SearchableSettingsGroup(search) {
@@ -994,21 +995,6 @@ fun SettingsScreen(
                     onClick = { AppSettings.setDontRepeatSuggestions(!dontRepeatSuggestions) },
                 )
             }
-            val stopMusicOnCloseTitle = stringResource(R.string.stop_music_on_close)
-            row(stopMusicOnCloseTitle, "notification", "background") {
-                SettingsRow(
-                    icon = SfIcons.MusicOff,
-                    title = stopMusicOnCloseTitle,
-                    subtitle = stringResource(R.string.stop_music_on_close_subtitle),
-                    trailing = {
-                        IosSwitch(
-                            checked = stopOnTaskRemoved,
-                            onCheckedChange = AppSettings::setStopOnTaskRemoved,
-                        )
-                    },
-                    onClick = { AppSettings.setStopOnTaskRemoved(!stopOnTaskRemoved) },
-                )
-            }
             val hideVolumeBarTitle = stringResource(R.string.hide_volume_bar)
             row(hideVolumeBarTitle, "volume", "player") {
                 SettingsRow(
@@ -1084,21 +1070,6 @@ fun SettingsScreen(
                     onClick = { AppSettings.setHideSongStatus(!hideSongStatus) },
                 )
             }
-            val smartAlignmentTitle = stringResource(R.string.smart_version_alignment)
-            row(smartAlignmentTitle, "alignment", "sync", "waveform", "video", "audio", "skit", "intro") {
-                SettingsRow(
-                    icon = SfIcons.GraphicEq,
-                    title = smartAlignmentTitle,
-                    subtitle = stringResource(R.string.smart_version_alignment_subtitle),
-                    trailing = {
-                        IosSwitch(
-                            checked = smartVersionAlignment,
-                            onCheckedChange = AppSettings::setSmartVersionAlignment,
-                        )
-                    },
-                    onClick = { AppSettings.setSmartVersionAlignment(!smartVersionAlignment) },
-                )
-            }
             val spoofStreamsTitle = stringResource(R.string.spoof_video_streams)
             row(spoofStreamsTitle, "morphe", "spoof", "client", "stream", "playback") {
                 SettingsRow(
@@ -1125,20 +1096,22 @@ fun SettingsScreen(
                     )
                 }
             }
-            val showNerdStatsTitle = stringResource(R.string.show_nerd_stats)
-            row(showNerdStatsTitle, "debug", "bitrate", "codec") {
-                SettingsRow(
-                    icon = SfIcons.BarChart,
-                    title = showNerdStatsTitle,
-                    subtitle = stringResource(R.string.show_nerd_stats_subtitle),
-                    trailing = {
-                        IosSwitch(
-                            checked = nerdStats,
-                            onCheckedChange = AppSettings::setShowNerdStats,
-                        )
-                    },
-                    onClick = { AppSettings.setShowNerdStats(!nerdStats) },
-                )
+            if (BuildConfig.FLAVOR == "dev") {
+                val showNerdStatsTitle = stringResource(R.string.show_nerd_stats)
+                row(showNerdStatsTitle, "debug", "bitrate", "codec") {
+                    SettingsRow(
+                        icon = SfIcons.BarChart,
+                        title = showNerdStatsTitle,
+                        subtitle = stringResource(R.string.show_nerd_stats_subtitle),
+                        trailing = {
+                            IosSwitch(
+                                checked = nerdStats,
+                                onCheckedChange = AppSettings::setShowNerdStats,
+                            )
+                        },
+                        onClick = { AppSettings.setShowNerdStats(!nerdStats) },
+                    )
+                }
             }
             val appIconTitle = stringResource(R.string.app_icon)
             row(appIconTitle, "icon", "launcher", "logo") {
@@ -1515,8 +1488,8 @@ private val ExpressiveItemGap = 2.dp
 @Composable
 private fun settingsGroupShape() = ExpressiveGroupShape
 
-private fun settingsSegmentShape(index: Int, count: Int): RoundedCornerShape {
-    if (count <= 1) return ExpressiveGroupShape
+private fun settingsSegmentShape(index: Int, count: Int, selected: Boolean = false): RoundedCornerShape {
+    if (selected || count <= 1) return ExpressiveGroupShape
     val top = if (index == 0) ExpressiveItemOuterRadius else ExpressiveItemInnerRadius
     val bottom = if (index == count - 1) ExpressiveItemOuterRadius else ExpressiveItemInnerRadius
     return RoundedCornerShape(
@@ -1682,7 +1655,7 @@ internal fun SettingsPageTitle(text: String) {
  * plain-language [footer] below. Rows are separated by [RowDivider].
  */
 @Composable
-private fun SettingsSectionHeader(header: String?, topSpacing: Dp) {
+internal fun SettingsSectionHeader(header: String?, topSpacing: Dp = 26.dp) {
     if (header != null) {
         Text(
             text = header,
@@ -1701,7 +1674,7 @@ private fun SettingsSectionHeader(header: String?, topSpacing: Dp) {
 }
 
 @Composable
-private fun SettingsSectionFooter(footer: String?) {
+internal fun SettingsSectionFooter(footer: String?) {
     if (footer != null) {
         Text(
             text = footer,
@@ -1852,7 +1825,7 @@ internal fun SettingsRow(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (badge != null) {
@@ -2233,12 +2206,16 @@ fun SpatialAudioSettingsPage(
         ) {
             presetOptions.forEachIndexed { idx, (value, label) ->
                 val isSelected = idx == selectedPreset
+                val activeRow = isSelected && controlsEnabled
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 64.dp)
-                        .clip(settingsSegmentShape(idx, totalCards))
-                        .background(settingsCardColor())
+                        .clip(settingsSegmentShape(idx, totalCards, selected = isSelected))
+                        .background(
+                            if (activeRow) MaterialTheme.colorScheme.primaryContainer
+                            else settingsCardColor(),
+                        )
                         .graphicsLayer { alpha = if (controlsEnabled) 1f else 0.38f }
                         .clickable(enabled = controlsEnabled) {
                             AppSettings.setSpatialStrength(value)
@@ -2250,8 +2227,8 @@ fun SpatialAudioSettingsPage(
                         text = label,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                        color = if (isSelected && controlsEnabled) {
-                            MaterialTheme.colorScheme.primary
+                        color = if (activeRow) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onBackground
                         },
@@ -2261,7 +2238,11 @@ fun SpatialAudioSettingsPage(
                         Icon(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = if (activeRow) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -2346,7 +2327,6 @@ fun SettingsChoicePage(
                     // which sources a rung consults is read per stream off the
                     // connection in force; see [AudioQuality.permits].
                     if (wifi) AppSettings.setAudioQualityWifi(quality) else AppSettings.setAudioQualityCellular(quality)
-                    onChosen()
                 }
                 if (!wifi) {
                     val dataSaver by AppSettings.dataSaver.collectAsStateWithLifecycle()
@@ -2472,11 +2452,16 @@ internal fun <T> ChoiceGroup(
     ) {
         options.forEachIndexed { index, option ->
             val available = enabled(option)
+            val isSelected = option == selected
+            val activeCard = isSelected && available
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(settingsSegmentShape(index, options.size))
-                    .background(settingsCardColor())
+                    .clip(settingsSegmentShape(index, options.size, selected = isSelected))
+                    .background(
+                        if (activeCard) MaterialTheme.colorScheme.primaryContainer
+                        else settingsCardColor(),
+                    )
                     .clickable(enabled = available) {
                         if (HapticsSettings.enabled) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2484,7 +2469,7 @@ internal fun <T> ChoiceGroup(
                         onSelect(option)
                     }
                     .alpha(if (available) 1f else 0.45f)
-                    .heightIn(min = 52.dp)
+                    .heightIn(min = 60.dp)
                     .padding(horizontal = ROW_INSET, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2492,24 +2477,42 @@ internal fun <T> ChoiceGroup(
                     Text(
                         text = label(option),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                        color = if (activeCard) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onBackground
+                        },
                     )
                     detail?.invoke(option)?.takeIf { it.isNotEmpty() }?.let { detailText ->
                         Text(
                             text = detailText,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (activeCard) {
+                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                 }
-                if (option == selected) {
-                    Spacer(Modifier.width(12.dp))
-                    Icon(
-                        SfIcons.Check,
-                        contentDescription = stringResource(R.string.selected),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
+                Spacer(Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier.size(20.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            SfIcons.Check,
+                            contentDescription = stringResource(R.string.selected),
+                            tint = if (activeCard) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }

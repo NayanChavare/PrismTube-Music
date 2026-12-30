@@ -1887,7 +1887,7 @@ class PlaybackService : MediaLibraryService() {
         // fetched or measured — so it is used whether or not smart alignment
         // is on, and the measurement is skipped.
         val officialMap = YtMusicRepository.versionTimeMap(sourceSong.videoId, targetSong.videoId)
-        val measureAlignment = officialMap == null && AppSettings.smartVersionAlignment.value
+        val measureAlignment = officialMap == null
         // The bar's sheen still covers the whole swap — standby buffering and
         // the fade — for a mapped cut. Switching back to the version a switch
         // came from has no resolve in front of it, so without this the only
@@ -6026,25 +6026,18 @@ class PlaybackService : MediaLibraryService() {
 
     /**
      * Called by Android when the user swipes this app's task away from the
-     * recent apps screen.
-     *
-     * When [AppSettings.stopOnTaskRemoved] is on we stop the player and let the
-     * service die naturally; otherwise we leave it running in the background so
-     * music continues past the swipe, which is the default Android behaviour for
-     * a foreground-service-backed media session.
+     * recent apps screen. Stops playback and lets the service shut down.
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        if (AppSettings.stopOnTaskRemoved.value) {
-            // A receiver left playing with nothing on the phone to drive it
-            // would run out its few queued tracks and stop on its own anyway;
-            // better to say so now than leave the TV on a casting screen.
-            if (castPlayback.active) CastController.disconnect(resumeHere = false)
-            // Both, or a swipe-away mid-crossfade leaves the outgoing track
-            // playing on its own out of a service that is on its way out.
-            eachPlayer { it.stop() }
-            stopSelf()
-        }
+        // A receiver left playing with nothing on the phone to drive it
+        // would run out its few queued tracks and stop on its own anyway;
+        // better to say so now than leave the TV on a casting screen.
+        if (castPlayback.active) CastController.disconnect(resumeHere = false)
+        // Both, or a swipe-away mid-crossfade leaves the outgoing track
+        // playing on its own out of a service that is on its way out.
+        eachPlayer { it.stop() }
+        stopSelf()
     }
 
 

@@ -84,13 +84,17 @@ private const val LIVE_FROST_INPUT_SCALE = 0.10f
 
 /**
  * How much of the tinted slab covers the frost on drawers, popups, and bars.
- * Measured directly against Android 17 QPR2 Quick Settings (`KawaseDualFilterV2`)
- * over pure white (#472B35 over #FFFFFF, #1F0F14 over #000000 -> α ≈ 0.84f).
+ * Balanced midpoint (`15%` pass-through bleed) between the softer volume-panel
+ * look (`0.80f`) and the heavier Notification shade backdrop (`0.90f`), paired
+ * with the `primaryContainer` tint in `expressiveGlassTint()`.
  */
-const val MENU_FROST_ALPHA = 0.84f
+const val MENU_FROST_ALPHA = 0.85f
 
-/** Blur radius synced to Android 17 QPR2 (`KawaseDualFilterV2`) frosted chrome. */
-val MENU_FROST_BLUR_RADIUS = 38.dp
+/**
+ * Blur radius matched to Android 17 QPR2 SystemUI's exact cap
+ * (`maxBlurRadius: 89.0 px` at `420 dpi` = `33.9.dp`).
+ */
+val MENU_FROST_BLUR_RADIUS = 34.dp
 
 /** The menu panel's charcoal, and the player's — which is dark whatever the theme. */
 val MenuFrostDark = Color(0xFF1C1C1E)

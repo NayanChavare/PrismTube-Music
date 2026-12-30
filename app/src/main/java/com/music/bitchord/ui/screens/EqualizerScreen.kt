@@ -6,22 +6,27 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.music.bitchord.ui.components.expressivePressScale
+import com.music.bitchord.ui.components.expressiveSegmentShape
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -43,6 +48,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -53,6 +59,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -115,28 +122,42 @@ fun EqualizerScreen(
             .padding(contentPadding),
     ) {
         SettingsPageTitle(stringResource(R.string.equalizer))
-        SettingsGroup(
-            footer = stringResource(R.string.equalizer_footer),
-            topSpacing = 0.dp,
+        // Material 3 Expressive hero toggle pill matching Android 17 QPR2 MainSwitch
+        // (identical to SpatialAudioSettingsPage): container stays primaryContainer
+        // even when OFF; only the switch flips off and controls below dim.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = GROUP_INSET)
+                .heightIn(min = 72.dp)
+                .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(36.dp))
+                .clip(RoundedCornerShape(36.dp))
+                .clickable(
+                    onClick = {
+                        haptics.play(if (!enabled) Haptic.ToggleOn else Haptic.ToggleOff)
+                        AppSettings.setEqualizerEnabled(!enabled)
+                    },
+                )
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            SettingsRow(
-                icon = SfIcons.Tune,
-                title = stringResource(R.string.equalizer),
-                trailing = {
-                    IosSwitch(
-                        checked = enabled,
-                        onCheckedChange = {
-                            haptics.play(if (it) Haptic.ToggleOn else Haptic.ToggleOff)
-                            AppSettings.setEqualizerEnabled(it)
-                        },
-                    )
-                },
-                onClick = {
-                    haptics.play(if (!enabled) Haptic.ToggleOn else Haptic.ToggleOff)
-                    AppSettings.setEqualizerEnabled(!enabled)
+            Text(
+                text = stringResource(R.string.equalizer),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(16.dp))
+            IosSwitch(
+                checked = enabled,
+                onCheckedChange = {
+                    haptics.play(if (it) Haptic.ToggleOn else Haptic.ToggleOff)
+                    AppSettings.setEqualizerEnabled(it)
                 },
             )
         }
+        SettingsSectionFooter(stringResource(R.string.equalizer_footer))
 
         // Off, the whole apparatus below reads as unavailable rather than
         // merely idle. Each control is told so itself rather than having its
@@ -162,34 +183,47 @@ fun EqualizerScreen(
 
             when (mode) {
                 EqualizerMode.DYNAMIC -> {
-                    SettingsGroup(
-                        header = stringResource(R.string.equalizer_tone),
-                        footer = stringResource(
-                            if (focused) R.string.equalizer_focused_footer else R.string.equalizer_broad_footer,
-                        ),
+                    SettingsSectionHeader(stringResource(R.string.equalizer_tone))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = GROUP_INSET),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        TonePad(
-                            x = toneX,
-                            y = toneY,
-                            onChange = { newX, newY -> AppSettings.setEqualizerTone(newX, newY) },
-                            enabled = enabled,
-                        )
-                        ToneReadout(x = toneX, y = toneY)
-                        RowDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(expressiveSegmentShape(0, 3))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        ) {
+                            TonePad(
+                                x = toneX,
+                                y = toneY,
+                                onChange = { newX, newY -> AppSettings.setEqualizerTone(newX, newY) },
+                                enabled = enabled,
+                            )
+                            ToneReadout(x = toneX, y = toneY)
+                        }
                         ChoiceRow(
                             label = stringResource(R.string.equalizer_broad),
                             selected = !focused,
-                            onClick = { AppSettings.setEqualizerFocused(false) },
                             enabled = enabled,
+                            shape = expressiveSegmentShape(1, 3, selected = !focused),
+                            onClick = { AppSettings.setEqualizerFocused(false) },
                         )
-                        RowDivider()
                         ChoiceRow(
                             label = stringResource(R.string.equalizer_focused),
                             selected = focused,
-                            onClick = { AppSettings.setEqualizerFocused(true) },
                             enabled = enabled,
+                            shape = expressiveSegmentShape(2, 3, selected = focused),
+                            onClick = { AppSettings.setEqualizerFocused(true) },
                         )
                     }
+                    SettingsSectionFooter(
+                        stringResource(
+                            if (focused) R.string.equalizer_focused_footer else R.string.equalizer_broad_footer,
+                        ),
+                    )
                 }
 
                 EqualizerMode.MANUAL -> {
@@ -202,24 +236,41 @@ fun EqualizerScreen(
                             enabled = enabled,
                         )
                     }
-                    SettingsGroup(
-                        header = stringResource(R.string.equalizer_bands),
-                        footer = stringResource(R.string.equalizer_bands_footer),
+                    SettingsSectionHeader(stringResource(R.string.equalizer_bands))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = GROUP_INSET),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        BandSliders(
-                            bands = bands,
-                            onChange = { AppSettings.setEqualizerBands(it) },
-                            enabled = enabled,
-                        )
-                        RowDivider()
-                        DestructiveRow(
-                            label = stringResource(R.string.equalizer_reset),
-                            enabled = enabled,
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(expressiveSegmentShape(0, 2))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
                         ) {
-                            haptics.play(Haptic.Select)
-                            AppSettings.setEqualizerPreset(EqualizerPreset.FLAT)
+                            BandSliders(
+                                bands = bands,
+                                onChange = { AppSettings.setEqualizerBands(it) },
+                                enabled = enabled,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(expressiveSegmentShape(1, 2))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        ) {
+                            DestructiveRow(
+                                label = stringResource(R.string.equalizer_reset),
+                                enabled = enabled,
+                            ) {
+                                haptics.play(Haptic.Select)
+                                AppSettings.setEqualizerPreset(EqualizerPreset.FLAT)
+                            }
                         }
                     }
+                    SettingsSectionFooter(stringResource(R.string.equalizer_bands_footer))
                 }
             }
 
@@ -463,14 +514,22 @@ private fun ChoiceRow(
     label: String,
     selected: Boolean,
     enabled: Boolean,
+    shape: androidx.compose.foundation.shape.RoundedCornerShape,
     onClick: () -> Unit,
 ) {
     val haptics = rememberHaptics()
     val interactionSource = remember { MutableInteractionSource() }
+    val active = selected && enabled
+    val fg = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onBackground
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .expressivePressScale(interactionSource, enabled = enabled, targetScale = 0.97f)
+            .clip(shape)
+            .background(
+                if (active) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceVariant,
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.foundation.LocalIndication.current,
@@ -487,14 +546,14 @@ private fun ChoiceRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = fg,
             modifier = Modifier.weight(1f),
         )
         if (selected) {
             Icon(
                 imageVector = SfIcons.Check,
                 contentDescription = stringResource(R.string.selected),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = fg,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -572,9 +631,9 @@ private fun BandFader(
     onChange: (Float) -> Unit,
 ) {
     val haptics = rememberHaptics()
-    val trackColor = MaterialTheme.colorScheme.outline
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val fillColor = MaterialTheme.colorScheme.primary
-    val knobColor = MaterialTheme.colorScheme.background
+    val handleColor = MaterialTheme.colorScheme.primary
     val range = EqLayout.MANUAL_RANGE_DB
     // See [TonePad]: the gesture block outlives the composition that made it.
     // [onChange] too, and that one matters most: the caller's lambda closes
@@ -626,37 +685,63 @@ private fun BandFader(
         val inset = KNOB_RADIUS.toPx()
         val usable = size.height - inset * 2
         val centreY = inset + usable / 2
-        val trackWidth = TRACK_WIDTH.toPx()
-        val centreX = size.width / 2
+        val trackW = 12.dp.toPx()
+        val cornerR = CornerRadius(trackW / 2f)
+        val handleW = 26.dp.toPx()
+        val handleH = 4.dp.toPx()
+        val gap = 5.dp.toPx()
+        val stopR = 2.dp.toPx()
+        val centreX = size.width / 2f
         val knobY = inset + usable * (1f - (value / range + 1f) / 2f)
+        val top = inset
+        val bottom = inset + usable
+        val gTop = knobY - handleH / 2f - gap
+        val gBot = knobY + handleH / 2f + gap
 
-        drawRoundRect(
-            color = trackColor,
-            topLeft = Offset(centreX - trackWidth / 2, inset),
-            size = Size(trackWidth, usable),
-            cornerRadius = CornerRadius(trackWidth / 2),
-        )
-        if (abs(value) > 0.05f) {
+        // Inactive track split around handle gap
+        if (gTop > top) {
             drawRoundRect(
-                color = fillColor,
-                topLeft = Offset(centreX - trackWidth / 2, minOf(centreY, knobY)),
-                size = Size(trackWidth, abs(centreY - knobY)),
-                cornerRadius = CornerRadius(trackWidth / 2),
+                color = trackColor,
+                topLeft = Offset(centreX - trackW / 2f, top),
+                size = Size(trackW, gTop - top),
+                cornerRadius = cornerR,
             )
         }
-        // The zero line, drawn over the track so it survives a full-scale fill.
-        drawLine(
-            color = trackColor.copy(alpha = 0.9f),
-            start = Offset(centreX - trackWidth, centreY),
-            end = Offset(centreX + trackWidth, centreY),
-            strokeWidth = 1.dp.toPx(),
+        if (bottom > gBot) {
+            drawRoundRect(
+                color = trackColor,
+                topLeft = Offset(centreX - trackW / 2f, gBot),
+                size = Size(trackW, bottom - gBot),
+                cornerRadius = cornerR,
+            )
+        }
+        // Active M3E bar running from center (0 dB) toward handle, stopping at gap
+        if (abs(value) > 0.05f) {
+            val actTop = if (knobY < centreY) gBot else centreY
+            val actBot = if (knobY < centreY) centreY else gTop
+            if (actBot > actTop) {
+                drawRoundRect(
+                    color = fillColor,
+                    topLeft = Offset(centreX - trackW / 2f, actTop),
+                    size = Size(trackW, actBot - actTop),
+                    cornerRadius = cornerR,
+                )
+            }
+        }
+        // M3E end stop dots
+        if (gTop > top + trackW * 0.6f) {
+            drawCircle(fillColor, radius = stopR, center = Offset(centreX, top + trackW / 2f))
+        }
+        if (bottom > gBot + trackW * 0.6f) {
+            drawCircle(fillColor, radius = stopR, center = Offset(centreX, bottom - trackW / 2f))
+        }
+        // M3E horizontal pill handle
+        drawRoundRect(
+            color = handleColor,
+            topLeft = Offset(centreX - handleW / 2f, knobY - handleH / 2f),
+            size = Size(handleW, handleH),
+            cornerRadius = CornerRadius(handleH / 2f),
         )
-        drawCircle(
-            color = Color.Black.copy(alpha = 0.18f),
-            radius = inset + 1.5f,
-            center = Offset(centreX, knobY + 1.5f),
-        )
-        drawCircle(color = knobColor, radius = inset, center = Offset(centreX, knobY))
     }
 }
 
@@ -707,9 +792,9 @@ private fun BalanceControl(
     onChange: (Float) -> Unit,
 ) {
     val haptics = rememberHaptics()
-    val trackColor = MaterialTheme.colorScheme.outline
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val fillColor = MaterialTheme.colorScheme.primary
-    val knobColor = MaterialTheme.colorScheme.background
+    val handleColor = MaterialTheme.colorScheme.primary
     // See [TonePad]: the gesture block outlives the composition that made it.
     val latest by rememberUpdatedState(balance)
     val currentOnChange by rememberUpdatedState(onChange)
@@ -738,7 +823,7 @@ private fun BalanceControl(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(KNOB_RADIUS * 2 + 8.dp)
+                .height(40.dp)
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     awaitEachGesture {
@@ -746,7 +831,7 @@ private fun BalanceControl(
                         down.consume()
                         var last = latest
                         fun report(offset: Offset) {
-                            val inset = KNOB_RADIUS.toPx()
+                            val inset = 8.dp.toPx()
                             val usable = (size.width - inset * 2).coerceAtLeast(1f)
                             val fraction = ((offset.x - inset) / usable).coerceIn(0f, 1f)
                             val raw = fraction * 2f - 1f
@@ -773,33 +858,66 @@ private fun BalanceControl(
                     }
                 },
         ) {
-            val inset = KNOB_RADIUS.toPx()
+            val inset = 8.dp.toPx()
             val usable = size.width - inset * 2
-            val centreY = size.height / 2
-            val centreX = inset + usable / 2
-            val trackHeight = TRACK_WIDTH.toPx()
+            val centreY = size.height / 2f
+            val centreX = inset + usable / 2f
+            val trackH = 14.dp.toPx()
+            val cornerR = CornerRadius(trackH / 2f)
+            val handleW = 4.dp.toPx()
+            val handleH = 34.dp.toPx()
+            val gap = 6.dp.toPx()
+            val stopR = 2.dp.toPx()
             val knobX = inset + usable * (balance + 1f) / 2f
+            val left = inset
+            val right = inset + usable
+            val gLeft = knobX - handleW / 2f - gap
+            val gRight = knobX + handleW / 2f + gap
 
-            drawRoundRect(
-                color = trackColor,
-                topLeft = Offset(inset, centreY - trackHeight / 2),
-                size = Size(usable, trackHeight),
-                cornerRadius = CornerRadius(trackHeight / 2),
-            )
-            if (abs(balance) > 0.004f) {
+            // Inactive M3E thick track split around handle gap
+            if (gLeft > left) {
                 drawRoundRect(
-                    color = fillColor,
-                    topLeft = Offset(minOf(centreX, knobX), centreY - trackHeight / 2),
-                    size = Size(abs(centreX - knobX), trackHeight),
-                    cornerRadius = CornerRadius(trackHeight / 2),
+                    color = trackColor,
+                    topLeft = Offset(left, centreY - trackH / 2f),
+                    size = Size(gLeft - left, trackH),
+                    cornerRadius = cornerR,
                 )
             }
-            drawCircle(
-                color = Color.Black.copy(alpha = 0.18f),
-                radius = inset + 1.5f,
-                center = Offset(knobX, centreY + 1.5f),
+            if (right > gRight) {
+                drawRoundRect(
+                    color = trackColor,
+                    topLeft = Offset(gRight, centreY - trackH / 2f),
+                    size = Size(right - gRight, trackH),
+                    cornerRadius = cornerR,
+                )
+            }
+            // Active M3E bar growing from center (0.00) toward handle
+            if (abs(balance) > 0.004f) {
+                val actLeft = if (knobX < centreX) gRight else centreX
+                val actRight = if (knobX < centreX) centreX else gLeft
+                if (actRight > actLeft) {
+                    drawRoundRect(
+                        color = fillColor,
+                        topLeft = Offset(actLeft, centreY - trackH / 2f),
+                        size = Size(actRight - actLeft, trackH),
+                        cornerRadius = cornerR,
+                    )
+                }
+            }
+            // End stop indicator dots matching Android 17 QPR2 system sliders
+            if (gLeft > left + trackH * 0.6f) {
+                drawCircle(fillColor, radius = stopR, center = Offset(left + trackH / 2f, centreY))
+            }
+            if (right > gRight + trackH * 0.6f) {
+                drawCircle(fillColor, radius = stopR, center = Offset(right - trackH / 2f, centreY))
+            }
+            // M3E vertical pill handle
+            drawRoundRect(
+                color = handleColor,
+                topLeft = Offset(knobX - handleW / 2f, centreY - handleH / 2f),
+                size = Size(handleW, handleH),
+                cornerRadius = CornerRadius(handleW / 2f),
             )
-            drawCircle(color = knobColor, radius = inset, center = Offset(knobX, centreY))
         }
     }
 }

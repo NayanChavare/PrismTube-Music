@@ -16,7 +16,7 @@ enum class AudioQuality(
     LOW(64, "Low", "~64 kbps · smallest download", "29 MB/hr"),
     MEDIUM(Int.MAX_VALUE, "Medium", "Best available · ~171 kbps Opus", "77 MB/hr"),
     HIGH(Int.MAX_VALUE, "High", "Best YouTube Music Opus audio", "77 MB/hr"),
-    LOSSLESS(Int.MAX_VALUE, "Best", "Highest quality YouTube Music stream", "115 MB/hr"),
+    LOSSLESS(Int.MAX_VALUE, "Best", "Best YouTube Music stream", "115 MB/hr"),
     ;
 }
 

@@ -145,11 +145,7 @@ fun iosMenuColors(): IosMenuColors {
         )
     }
     if (LocalMaterialExpressive.current) {
-        val fill = if (isLight) {
-            lerpColor(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
-        } else {
-            lerpColor(scheme.surfaceContainer, scheme.primaryContainer, 0.28f)
-        }
+        val fill = expressiveGlassTint()
         return IosMenuColors(
             dark = !isLight,
             fill = fill,
@@ -198,12 +194,9 @@ fun Modifier.iosMenuPanel(
     castsShadow: Boolean = true,
 ): Modifier {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val hazeFrost = translucent && !reduceDynamicBlur && hazeState != null
     val fill = fillOverride ?: if (hazeFrost) {
-        // Thinner on a dark panel while its rows are blended, which takes them
-        // further into the colour behind; plain rows want the denser slab back.
-        colors.fill.copy(alpha = if (!colors.dark) 0.72f else if (plain) 0.80f else 0.60f)
+        colors.fill.copy(alpha = MENU_FROST_ALPHA)
     } else {
         colors.fill
     }
@@ -625,15 +618,17 @@ fun <T : Any> IosMenuPopover(
         } else {
             if (hangsDown) 0f else 1f
         }
-        val glidePx = 10.dp.toPx()
+        val glidePx = 6.dp.toPx()
 
         val growth: GraphicsLayerScope.() -> Unit = {
             val p = progress.value
             val clamped = p.coerceIn(0f, 1f)
-            alpha = (clamped * 1.8f).coerceIn(0f, 1f)
+            alpha = (clamped * 2.2f).coerceIn(0f, 1f)
             if (!reduceMotion) {
                 transformOrigin = TransformOrigin(pivotX, pivotY)
-                val scale = lerp(0.72f, 1f, p)
+                // Keep scale gentle and clamped so Haze's sampled backdrop
+                // does not warp or zoom past 1x during spring overshoot.
+                val scale = lerp(0.92f, 1f, clamped)
                 scaleX = scale
                 scaleY = scale
                 translationY = (if (hangsDown) -glidePx else glidePx) * (1f - clamped)
@@ -642,16 +637,7 @@ fun <T : Any> IosMenuPopover(
         layout(width, height) {
             scrimPlaceable.place(0, 0)
             shadowPlate.placeWithLayer(panelX, panelY, layerBlock = growth)
-            panel.placeWithLayer(panelX, panelY) {
-                growth()
-                // Drawn full size into a layer of its own, and only that
-                // picture scaled. Scaled as it was drawn, the panel's
-                // continuous corners — a path, not a rounded rect — were
-                // rasterized again on the CPU for its clips and rim at every
-                // new scale, and uploaded again, frame after frame of the
-                // growth. At one size the masks are made once and kept.
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
+            panel.placeWithLayer(panelX, panelY, layerBlock = growth)
         }
     }
 }

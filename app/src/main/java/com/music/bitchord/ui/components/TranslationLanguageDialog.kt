@@ -118,6 +118,7 @@ fun TranslationLanguageDialog(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        val tint = LocalGlassTintOverride.current?.tint ?: expressiveGlassTint()
         Column(
             modifier = Modifier
                 .width(ALERT_WIDTH)
@@ -125,11 +126,11 @@ fun TranslationLanguageDialog(
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
+                        Modifier.background(tint)
                     } else {
                         Modifier.optimizedHazeEffect(
                             state = hazeState,
-                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
+                            style = menuFrost(tint),
                         )
                     },
                 )

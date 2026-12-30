@@ -1,6 +1,8 @@
 package com.music.bitchord.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -42,6 +44,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
@@ -312,11 +315,30 @@ private fun ReorderRow(
             },
         )
     }
+    val liftScale by animateFloatAsState(
+        targetValue = if (lifted) 1.02f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "reorderLiftScale",
+    )
+    val liftElevation by animateDpAsState(
+        targetValue = if (lifted) 8.dp else 0.dp,
+        animationSpec = ExpressiveMotion.fastEffects(),
+        label = "reorderLiftElevation",
+    )
+    val liftShape = RoundedCornerShape(if (lifted) 16.dp else 0.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = liftScale
+                scaleY = liftScale
+            }
+            .shadow(liftElevation, liftShape)
             // Opaque when lifted: it is drawn over the rows it passes.
-            .background(if (lifted) palette.elevated.compositeOver(palette.background) else Color.Transparent)
+            .background(
+                if (lifted) palette.elevated.compositeOver(palette.background) else Color.Transparent,
+                liftShape,
+            )
             .then(gestures)
             .padding(start = 22.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

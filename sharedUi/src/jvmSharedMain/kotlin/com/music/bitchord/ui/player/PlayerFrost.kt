@@ -153,11 +153,11 @@ fun Modifier.playerMenuSurface(
     val frost = LocalPlayerFrost.current
     val overlayPalette = LocalPlayerOverlayPalette.current
     val fill = overlayPalette?.background ?: lerp(
-        MaterialTheme.colorScheme.surfaceContainer,
+        MaterialTheme.colorScheme.surfaceContainerLow,
         MaterialTheme.colorScheme.primaryContainer,
-        0.28f,
+        0.52f,
     )
-    val effectiveAlpha = if (overlayPalette != null) slabAlpha.coerceAtMost(0.64f) else slabAlpha
+    val effectiveAlpha = slabAlpha
     return clip(shape).then(
         when {
             reduceDynamicBlur || (frost == null && hazeState == null) -> Modifier.background(fill)
@@ -169,16 +169,12 @@ fun Modifier.playerMenuSurface(
 }
 
 /**
- * The ⋯ menu's own panel — its thinner slab and hairline rim — for the bars laid
- * over the player's lists: the queue's selection bar and Undo notice, and the
- * share-lyrics bar. Blurs every source under it, since each sits inside the
- * player's own (see [liveMenuFrost]); without that it drew nothing at all.
+ * The ⋯ menu's own panel — matched to the unified `menuFrost` alpha and
+ * hairline rim — for bars laid over the player's lists: the queue's selection
+ * bar and Undo notice, and the share-lyrics bar.
  */
 @Composable
 fun Modifier.playerBarSurface(shape: Shape, hazeState: HazeState?): Modifier {
-    val plain by PlayerSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    // Thinner than the menu's 60%: the menu's frost also draws the colour up 1.8×,
-    // which haze can't, so the same slab here reads as near-solid charcoal.
-    return playerMenuSurface(shape, hazeState, slabAlpha = if (plain) 0.70f else 0.45f)
+    return playerMenuSurface(shape, hazeState, slabAlpha = MENU_FROST_ALPHA)
         .border(0.5.dp, Color.White.copy(alpha = 0.10f), shape)
 }

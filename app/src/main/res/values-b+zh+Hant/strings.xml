@@ -232,8 +232,6 @@
     <string name="clear_image_cache_subtitle">釋放專輯封面佔用的空間</string>
     <string name="play_next_on_swipe">滑動時下一首播放</string>
     <string name="dont_repeat_songs">本次會話中不重複播放歌曲</string>
-    <string name="stop_music_on_close">從最近任務中關閉時停止音樂</string>
-    <string name="stop_music_on_close_subtitle">從最近任務中划走應用時停止播放</string>
     <string name="hide_volume_bar">隱藏音量條</string>
     <string name="hide_volume_bar_subtitle">從主播放器中移除音量滑塊</string>
     <string name="hide_player_handle">隱藏播放器拉桿</string>
@@ -1081,9 +1079,7 @@
     <string name="square_video_thumbnails">Square video thumbnails</string>
     <string name="square_video_thumbnails_subtitle">Show music videos as squares everywhere, including the player</string>
     <string name="prefer_music_only">Prefer music-only version</string>
-    <string name="prefer_music_only_subtitle">Music videos play as their audio version, and the next track in the queue is converted ahead of time so Automix and crossfade work</string>
-    <string name="smart_version_alignment">智慧音訊對齊</string>
-    <string name="smart_version_alignment_subtitle">分析音訊波形，精確匹配對應的播放時刻</string>
+    <string name="prefer_music_only_subtitle">Play music videos as audio</string>
 
     <string name="equalizer_footer">Shapes the sound inside PrismTube Music， before it reaches the system.</string>
 

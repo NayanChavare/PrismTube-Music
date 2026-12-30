@@ -195,12 +195,12 @@ private fun materialExpressiveColorScheme(context: Context, darkTheme: Boolean):
         if (darkTheme) ExpressiveFallbackDarkColors else ExpressiveFallbackLightColors
     }
     return if (darkTheme) {
-        // Android 17 QPR2 true-tone dark mode: wallpaper-tinted tonal canvas
-        // with deeper primaryContainer hue on cards and frosted surfaces.
+        // Android 17 QPR2 true-tone dark mode (measured #211719 canvas / #36292C card):
+        // calm dark wallpaper-tinted canvas with crisply elevated primaryContainer-tinted cards.
         base.copy(
-            background = lerp(base.surfaceContainerLow, base.primaryContainer, 0.12f),
-            surface = lerp(base.surfaceContainer, base.primaryContainer, 0.14f),
-            surfaceVariant = lerp(base.surfaceContainerHigh, base.primaryContainer, 0.18f),
+            background = lerp(base.surfaceContainerLow, base.primaryContainer, 0.06f),
+            surface = lerp(base.surfaceContainer, base.primaryContainer, 0.12f),
+            surfaceVariant = lerp(base.surfaceContainerHigh, base.primaryContainer, 0.20f),
             outline = lerp(base.outline, base.primary, 0.20f),
         )
     } else {

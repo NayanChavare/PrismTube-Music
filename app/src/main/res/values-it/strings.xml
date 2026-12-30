@@ -278,8 +278,6 @@
     <string name="clear_image_cache_subtitle">Libera lo spazio usato dalle copertine</string>
     <string name="play_next_on_swipe">Riproduci dopo con swipe</string>
     <string name="dont_repeat_songs">Non ripetere i brani nella sessione corrente</string>
-    <string name="stop_music_on_close">Interrompi la musica chiudendo dai recenti</string>
-    <string name="stop_music_on_close_subtitle">Interrompe la riproduzione quando l\'app viene rimossa dalle app recenti</string>
     <string name="hide_volume_bar">Nascondi barra volume</string>
     <string name="hide_volume_bar_subtitle">Rimuove il cursore del volume dal player principale</string>
     <string name="hide_player_handle">Nascondi maniglia del player</string>
@@ -1045,9 +1043,7 @@
     <string name="square_video_thumbnails">Square video thumbnails</string>
     <string name="square_video_thumbnails_subtitle">Show music videos as squares everywhere, including the player</string>
     <string name="prefer_music_only">Prefer music-only version</string>
-    <string name="prefer_music_only_subtitle">Music videos play as their audio version, and the next track in the queue is converted ahead of time so Automix and crossfade work</string>
-    <string name="smart_version_alignment">Allineamento audio intelligente</string>
-    <string name="smart_version_alignment_subtitle">Analizza le forme d\'onda per trovare l\'esatto punto di riproduzione corrispondente</string>
+    <string name="prefer_music_only_subtitle">Play music videos as audio</string>
 
     <string name="equalizer_footer">Shapes the sound inside PrismTube Music, before it reaches the system.</string>
 

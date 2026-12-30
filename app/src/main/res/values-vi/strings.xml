@@ -271,8 +271,6 @@
     <string name="clear_image_cache_subtitle">Giải phóng dung lượng do ảnh bìa album sử dụng</string>
     <string name="play_next_on_swipe">Phát tiếp khi vuốt</string>
     <string name="dont_repeat_songs">Không lặp lại bài hát trong phiên hiện tại</string>
-    <string name="stop_music_on_close">Dừng nhạc khi đóng khỏi ứng dụng gần đây</string>
-    <string name="stop_music_on_close_subtitle">Dừng phát nhạc khi vuốt đóng khỏi danh sách ứng dụng gần đây</string>
     <string name="hide_volume_bar">Ẩn thanh âm lượng</string>
     <string name="hide_volume_bar_subtitle">Bỏ thanh trượt âm lượng khỏi trình phát chính</string>
     <string name="hide_player_handle">Ẩn tay kéo trình phát</string>
@@ -858,10 +856,8 @@
     <string name="square_video_thumbnails">Square video thumbnails</string>
     <string name="square_video_thumbnails_subtitle">Show music videos as squares everywhere, including the player</string>
     <string name="prefer_music_only">Prefer music-only version</string>
-    <string name="prefer_music_only_subtitle">Music videos play as their audio version, and the next track in the queue is converted ahead of time so Automix and crossfade work</string>
-    <string name="smart_version_alignment">Smart audio alignment</string>
+    <string name="prefer_music_only_subtitle">Play music videos as audio</string>
 
-    <string name="smart_version_alignment_subtitle">Analyze audio waveforms to match the exact corresponding playback moment</string>
 
     <string name="equalizer_footer">Shapes the sound inside PrismTube Music, before it reaches the system.</string>
 

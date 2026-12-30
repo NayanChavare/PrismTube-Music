@@ -86,8 +86,7 @@ fun rememberSeamlessGlassTint(
         else -> GLASS_EDGE_COLOR
     }
     val baseMenuFill = when {
-        expressive && isLight -> lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
-        expressive -> lerp(scheme.surfaceContainer, scheme.primaryContainer, 0.28f)
+        expressive -> expressiveGlassTint()
         isLight -> Color(0xFFF6F6F7)
         else -> Color(0xFF1C1C1E)
     }
@@ -216,7 +215,9 @@ internal fun expressiveGlassTint(): Color {
     return if (isLight) {
         lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
     } else {
-        lerp(scheme.surfaceContainer, scheme.primaryContainer, 0.28f)
+        // Matched to Android 17 QPR2 Notification shade glow (#361A24): deeper
+        // base with stronger primaryContainer saturation instead of flat grey.
+        lerp(scheme.surfaceContainerLow, scheme.primaryContainer, 0.52f)
     }
 }
 

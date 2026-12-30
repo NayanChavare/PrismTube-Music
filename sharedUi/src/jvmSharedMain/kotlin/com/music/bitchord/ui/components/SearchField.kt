@@ -67,6 +67,12 @@ fun SearchField(
     focusRequester: FocusRequester = remember { FocusRequester() },
     /** What the empty field says it is for — the one part that changes per screen. */
     placeholder: String = stringResource(Res.string.search_hint),
+    /**
+     * Android 17 QPR2 Settings-style prominent search well (`56.dp`, recessed
+     * `surfaceContainerLowest` fill with subtle outline) so it stands cleanly
+     * apart from the rounded preference cards beneath it.
+     */
+    prominent: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
@@ -79,13 +85,19 @@ fun SearchField(
     }
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
+    val idleCorner = if (prominent) 28.dp else 23.dp
     val corner by animateDpAsState(
-        targetValue = if (focused) 14.dp else 23.dp,
+        targetValue = if (focused) 16.dp else idleCorner,
         animationSpec = ExpressiveMotion.defaultSpatial(),
         label = "searchFieldCorner",
     )
+    val idleBorder = if (prominent) {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.26f)
+    } else {
+        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.0f)
+    }
     val borderColor by animateColorAsState(
-        targetValue = if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.0f),
+        targetValue = if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.78f) else idleBorder,
         animationSpec = ExpressiveMotion.fastEffects(),
         label = "searchFieldBorder",
     )
@@ -99,9 +111,13 @@ fun SearchField(
                 } else {
                     // Fixed height prevents the row from growing when text is entered
                     Modifier
-                        .height(46.dp)
+                        .height(if (prominent) 56.dp else 46.dp)
                         .clip(fieldShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, fieldShape)
+                        .background(
+                            if (prominent) MaterialTheme.colorScheme.surfaceContainerLowest
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                            fieldShape,
+                        )
                         .border(1.dp, borderColor, fieldShape)
                 },
             )

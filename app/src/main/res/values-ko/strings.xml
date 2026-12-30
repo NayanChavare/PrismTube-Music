@@ -289,9 +289,7 @@
     <string name="square_video_thumbnails">Square video thumbnails</string>
     <string name="square_video_thumbnails_subtitle">Show music videos as squares everywhere, including the player</string>
     <string name="prefer_music_only">Prefer music-only version</string>
-    <string name="prefer_music_only_subtitle">Music videos play as their audio version, and the next track in the queue is converted ahead of time so Automix and crossfade work</string>
-    <string name="smart_version_alignment">스마트 오디오 정렬</string>
-    <string name="smart_version_alignment_subtitle">오디오 파형을 분석해 정확히 일치하는 재생 시점을 맞춥니다</string>
+    <string name="prefer_music_only_subtitle">Play music videos as audio</string>
     <string name="equalizer">이퀄라이저</string>
     <string name="equalizer_subtitle">음색, 음역대 7개, 좌우 균형</string>
     <string name="equalizer_footer">음원이 시스템에 도달하기 전에 PrismTube Music에서 다듬습니다.</string>
@@ -362,8 +360,6 @@
     <string name="clear_image_cache_subtitle">앨범 아트워크가 차지한 공간을 확보합니다</string>
     <string name="play_next_on_swipe">밀어서 다음에 재생</string>
     <string name="dont_repeat_songs">현재 세션에서는 다시 재생하지 않기</string>
-    <string name="stop_music_on_close">최근 앱에서 닫으면 음악 중지</string>
-    <string name="stop_music_on_close_subtitle">최근 앱 화면에서 민 경우 재생을 중지합니다</string>
     <string name="hide_volume_bar">음량 막대 숨김</string>
     <string name="hide_volume_bar_subtitle">메인 플레이어에서 음량 슬라이더를 제거합니다</string>
     <string name="hide_player_handle">플레이어 핸들 숨김</string>
