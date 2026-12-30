@@ -393,6 +393,7 @@ object InnertubeParser {
             section.o("musicShelfRenderer")?.let { shelf ->
                 shelf.a("contents").orEmpty().forEach { row ->
                     parseResponsiveListItem(row.o("musicResponsiveListItemRenderer"), credit)
+                        ?.takeUnless { it.isVideo }
                         ?.let(songs::add)
                 }
                 if (moreSongs == null) {

@@ -1263,7 +1263,9 @@ object YtMusicRepository {
         val fullSongs = fullSongsDeferred.await()
         val fullShelves = shelvesDeferred.awaitAll()
         val resolvedSongs = if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs
-        page.copy(songs = resolvedSongs, sections = fullShelves)
+        // Keep music-video uploads out of the artist's Top songs shelf (they have their own Videos shelf).
+        val audioOnly = resolvedSongs.filterNot { it.isVideo }.ifEmpty { resolvedSongs }
+        page.copy(songs = audioOnly, sections = fullShelves)
     }
 
     /**

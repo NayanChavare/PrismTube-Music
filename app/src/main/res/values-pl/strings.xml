@@ -162,7 +162,6 @@
     <string name="spatial_audio_strength_immersive">Max</string>
     <string name="spatial_audio_reset">Reset to defaults</string>
     <string name="spatial_audio_footer">Pure Dolby Atmos (E-AC-3 JOC) streams bypass strength scaling and play natively.</string>
-    <string name="animated_cover_cellular">Odtwarzaj animowaną okładkę w sieci komórkowej</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">Twoje top utwory, artyści, albumy i gatunki</string>
     <string name="work_out_genres">Gatunki do ćwiczeń</string>
@@ -228,11 +227,8 @@
     <string name="reduce_dynamic_blur_subtitle">Zastępuje matowe szkło jednolitymi wypełnieniami w całej aplikacji</string>
     <string name="disable_blend_effects">Wyłącz efekty mieszania</string>
     <string name="disable_blend_effects_subtitle">Pokazuje ikony, tekst i ciemne menu odtwarzacza w czystej bieli zamiast barwić je kolorem okładki</string>
-    <string name="full_screen_cover_art">Pełnoekranowa okładka</string>
-    <string name="animated_cover_art">Animowana okładka</string>
     <string name="synced_lyrics">Zsynchronizowany tekst</string>
     <string name="synced_lyrics_subtitle">Podświetla słowa na odtwarzaczu w miarę ich śpiewania</string>
-    <string name="lyrics_sources">Źródła tekstów</string>
     <string name="song_cache_limit">Limit pamięci podręcznej utworów</string>
     <string name="clear_song_cache">Wyczyść pamięć podręczną utworów</string>
     <string name="clear_song_cache_subtitle">Zwalnia miejsce zajmowane przez pobrane pliki audio</string>
@@ -259,10 +255,6 @@
     <string name="system">System</string>
     <string name="light">Jasny</string>
     <string name="dark">Ciemny</string>
-    <string name="full_screen_cover_art_subtitle">Wyświetla okładkę na całym ekranie odtwarzacza zamiast kwadratowej okładki</string>
-    <string name="full_screen_detail_cover">Pełnoekranowa okładka albumu/playlisty</string>
-    <string name="full_screen_detail_cover_subtitle">Wyświetla okładki albumów i playlist do krawędzi strony zamiast w ramce</string>
-    <string name="animated_cover_art_subtitle">Odtwarza animowaną okładkę dostępną w niektórych wydaniach zamiast statycznej</string>
     <string name="dont_repeat_songs_subtitle">AutoPlay nie zaproponuje utworu, który został już odtworzony lub zaproponowany w tej sesji</string>
     <string name="download_quality_subtitle">%1$s na utwór, niezależnie od połączenia</string>
     <string name="filter_non_music_audio">Filtruj dźwięk inny niż muzyka</string>
@@ -381,7 +373,6 @@
     <string name="listenbrainz_token">Token ListenBrainz</string>
     <string name="listenbrainz_token_description">Wklej token użytkownika ListenBrainz, aby włączyć scrobbling.</string>
     <string name="listening_history">Historia odtwarzania</string>
-    <string name="lyrics_sources_order">Źródła są sprawdzane w tej kolejności. Przeciągnij, aby zmienić ich kolejność. Pierwsze źródło z tekstami wygrywa, chyba że preferowane są teksty zsynchronizowane do sylab.</string>
     <string name="max_delay">Maksymalne opóźnienie</string>
     <string name="max_delay_subtitle">Maksymalne opóźnienie scrobble w sekundach</string>
     <string name="min_song_duration">Minimalny czas trwania piosenki</string>
@@ -627,7 +618,6 @@
     <string name="automix_model_delete_warning">Zwolni to %1$d MB i wyłączy Automix. Ponowne włączenie Automix pobierze model jeszcze raz.</string>
     <string name="advanced_automix">Zaawansowany Automix</string>
     <string name="advanced_automix_subtitle">Miksuje jak DJ: utrzymuje zgrane bity, każdą zmianę robi w rytm i tnie między utworami, które do siebie nie pasują. Bez dodatkowego przetwarzania.</string>
-    <string name="no_lyrics_sources_enabled">Brak. Teksty nie zostaną pobrane.</string>
     <string name="song_cache_large_subtitle">Zachowuje maksymalnie %1$s pobranego dźwięku na dysku. To może zająć znaczną część wolnego miejsca.</string>
     <string name="song_cache_limit_subtitle">Trzyma pobrany dźwięk na dysku do natychmiastowego przeglądania i odtwarzania</string>
     <string name="replay_genres_enabled_subtitle">Pobiera z Last.fm gatunki artysty. Wysłane zostaje tylko imię/nazwa artysty.</string>
@@ -1386,12 +1376,6 @@
     <string name="spotify_sign_in">Zaloguj się przez Spotify</string>
     <string name="spotify_use_spdc_token">Użyj tokena sp_dc</string>
     <string name="spotify_track_unavailable">Nie znaleziono tego utworu w YouTube Music</string>
-    <string name="artist_signatures">Podpisy artystów</string>
-    <string name="artist_signatures_subtitle">Pokazuje własnoręczny podpis, gdy Apple Music nie ma logo tytułowego</string>
-    <string name="artist_signatures_url">Adres URL interfejsu API podpisów</string>
-    <string name="artist_signatures_url_hint">https://signatures.example.com</string>
-    <string name="artist_signatures_unconfigured">Nieskonfigurowano — dotknij, aby ustawić adres URL interfejsu API</string>
-    <string name="artist_signatures_test_failed">Nie można połączyć się z API pod tym adresem URL</string>
     <string name="search_source_addons">Dodatki</string>
     <string name="search_addons_none">Brak włączonych dodatków. Dodaj jeden w Ustawienia → Źródła.</string>
     <string name="app_icon">Ikona aplikacji</string>
@@ -1521,8 +1505,6 @@
     <string name="no_playlists_match">Brak playlist pasujących do „%1$s”</string>
     <string name="hide_lyrics_preview">Ukryj tekst</string>
     <string name="hide_lyrics_preview_subtitle">Ukrywa wiersz tekstu w odtwarzaczu</string>
-    <string name="show_total_duration">Pokazuj całkowity czas</string>
-    <string name="show_total_duration_subtitle">Pokazuje pełną długość utworu zamiast pozostałego czasu</string>
     <string name="sleep_timer_fade_out">Wyciszanie przed pauzą</string>
     <string name="sleep_timer_fade_out_subtitle">Stopniowo ścisza dźwięk przez ostatnie 30 sekund</string>
     <string name="disable_spotify_canvas">Wyłącz Spotify Canvas</string>
@@ -1743,8 +1725,10 @@
     <string name="settings_downloads_subtitle">Jakość, tylko Wi-Fi, playlisty i polubione</string>
     <string name="settings_playback_subtitle">Wyjście, korektor, przenikanie i głośność</string>
     <string name="settings_content_subtitle">Tylko muzyka, strona główna i region</string>
-    <string name="settings_appearance_subtitle">Motyw, okładki, efekty i teksty</string>
+    <string name="settings_appearance_subtitle">Motyw, efekty i tłumaczenie</string>
     <string name="settings_local_music_subtitle">Foldery lokalne, WebDAV i SMB</string>
     <string name="settings_misc_subtitle">Odtwarzacz, kolejka, spoofing i ikona</string>
     <string name="settings_language_subtitle">Język interfejsu aplikacji</string>
+    <string name="data_saver">Oszczędzanie danych</string>
+    <string name="data_saver_subtitle">Wyłącz animowane okładki w sieci komórkowej</string>
 </resources>

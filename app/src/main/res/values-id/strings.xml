@@ -154,7 +154,6 @@
     <string name="spatial_audio_strength_immersive">Max</string>
     <string name="spatial_audio_reset">Reset to defaults</string>
     <string name="spatial_audio_footer">Pure Dolby Atmos (E-AC-3 JOC) streams bypass strength scaling and play natively.</string>
-    <string name="animated_cover_cellular">Putar sampul animasi lewat data seluler</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">Lagu, artis, album, dan genre teratas Anda</string>
     <string name="work_out_genres">Hitung genre</string>
@@ -225,11 +224,8 @@
     <string name="reduce_dynamic_blur_subtitle">Mengganti kaca buram dengan warna solid di seluruh aplikasi</string>
     <string name="disable_blend_effects">Nonaktifkan efek campuran</string>
     <string name="disable_blend_effects_subtitle">Menampilkan ikon, teks, dan menu gelap pemutar dalam warna putih polos, tanpa diwarnai sampul</string>
-    <string name="full_screen_cover_art">Sampul layar penuh</string>
-    <string name="animated_cover_art">Sampul animasi</string>
     <string name="synced_lyrics">Lirik tersinkron</string>
     <string name="synced_lyrics_subtitle">Menyorot kata-kata di pemutar saat dinyanyikan</string>
-    <string name="lyrics_sources">Sumber lirik</string>
     <string name="song_cache_limit">Batas cache lagu</string>
     <string name="clear_song_cache">Bersihkan cache lagu</string>
     <string name="clear_song_cache_subtitle">Membebaskan ruang yang digunakan oleh audio yang diunduh</string>
@@ -256,10 +252,6 @@
     <string name="system">Sistem</string>
     <string name="light">Terang</string>
     <string name="dark">Gelap</string>
-    <string name="full_screen_cover_art_subtitle">Membuat sampul memenuhi tepi pemutar alih-alih berbentuk persegi</string>
-    <string name="full_screen_detail_cover">Sampul album/playlist layar penuh</string>
-    <string name="full_screen_detail_cover_subtitle">Membuat sampul album dan playlist memenuhi tepi halaman alih-alih berbingkai</string>
-    <string name="animated_cover_art_subtitle">Memutar video berulang yang disertakan beberapa rilisan alih-alih sampul diam</string>
     <string name="dont_repeat_songs_subtitle">Putar Otomatis tidak akan menyarankan lagu yang sudah diputar atau disarankan dalam sesi ini</string>
     <string name="download_quality_subtitle">%1$s per trek, apa pun koneksinya</string>
     <string name="filter_non_music_audio">Filter audio non-musik</string>
@@ -405,7 +397,6 @@
     <string name="listenbrainz_token">Token ListenBrainz</string>
     <string name="listenbrainz_token_description">Tempel token pengguna ListenBrainz Anda untuk mengaktifkan scrobbling.</string>
     <string name="listening_history">Riwayat mendengarkan</string>
-    <string name="lyrics_sources_order">Sumber dicoba dalam urutan ini. Seret untuk mengatur ulang urutannya. Sumber pertama yang memiliki lirik akan digunakan, kecuali lirik per suku kata diprioritaskan.</string>
     <string name="max_delay">Penundaan maksimum</string>
     <string name="max_delay_subtitle">Penundaan scrobble maksimum dalam detik</string>
     <string name="min_song_duration">Durasi lagu minimum</string>
@@ -657,7 +648,6 @@
     <string name="automix_model_delete_warning">Ini mengosongkan %1$d MB dan menonaktifkan Automix. Mengaktifkan Automix lagi akan mengunduh model kembali.</string>
     <string name="advanced_automix">Automix Lanjutan</string>
     <string name="advanced_automix_subtitle">Mencampur seperti DJ: menjaga ketukan tetap selaras, melakukan setiap perpindahan tepat di ketukan, dan memotong antar lagu yang tidak cocok. Tanpa pemrosesan tambahan.</string>
-    <string name="no_lyrics_sources_enabled">Tidak ada. Lirik tidak akan diambil.</string>
     <string name="song_cache_large_subtitle">Menyimpan hingga %1$s audio yang diunduh di disk. Ini dapat memakan porsi ruang kosong yang cukup besar.</string>
     <string name="song_cache_limit_subtitle">Menyimpan audio yang diunduh di disk untuk pencarian posisi dan pemutaran ulang instan</string>
     <string name="replay_genres_enabled_subtitle">Meminta genre artis dari Last.fm. Hanya nama artis yang dikirim.</string>
@@ -1323,12 +1313,6 @@
     <string name="spotify_sign_in">Masuk dengan Spotify</string>
     <string name="spotify_use_spdc_token">Gunakan token sp_dc</string>
     <string name="spotify_track_unavailable">Lagu itu tidak ditemukan di YouTube Music</string>
-    <string name="artist_signatures">Tanda tangan artis</string>
-    <string name="artist_signatures_subtitle">Menampilkan tanda tangan tulisan tangan saat Apple Music tidak memiliki logo judul</string>
-    <string name="artist_signatures_url">URL API tanda tangan</string>
-    <string name="artist_signatures_url_hint">https://signatures.example.com</string>
-    <string name="artist_signatures_unconfigured">Belum dikonfigurasi — ketuk untuk mengatur URL API</string>
-    <string name="artist_signatures_test_failed">Tidak dapat menjangkau API di URL tersebut</string>
     <string name="search_source_addons">Addon</string>
     <string name="search_addons_none">Tidak ada addon yang aktif. Tambahkan satu di Pengaturan → Sumber.</string>
     <string name="app_icon">Ikon aplikasi</string>
@@ -1458,8 +1442,6 @@
     <string name="no_playlists_match">Tidak ada playlist yang cocok dengan “%1$s”</string>
     <string name="hide_lyrics_preview">Sembunyikan lirik</string>
     <string name="hide_lyrics_preview_subtitle">Menyembunyikan baris lirik di pemutar</string>
-    <string name="show_total_duration">Tampilkan durasi total</string>
-    <string name="show_total_duration_subtitle">Menampilkan durasi penuh lagu, bukan sisa waktu</string>
     <string name="sleep_timer_fade_out">Pelankan sebelum jeda</string>
     <string name="sleep_timer_fade_out_subtitle">Menurunkan volume perlahan selama 30 detik terakhir</string>
     <string name="disable_spotify_canvas">Nonaktifkan Spotify Canvas</string>
@@ -1662,8 +1644,10 @@
     <string name="settings_downloads_subtitle">Kualitas, khusus Wi-Fi, playlist, dan disukai</string>
     <string name="settings_playback_subtitle">Output, equalizer, crossfade, dan loudness</string>
     <string name="settings_content_subtitle">Hanya musik, beranda, dan wilayah</string>
-    <string name="settings_appearance_subtitle">Tema, sampul, efek, dan lirik</string>
+    <string name="settings_appearance_subtitle">Tema, efek, dan terjemahan</string>
     <string name="settings_local_music_subtitle">Folder lokal, WebDAV, dan SMB</string>
     <string name="settings_misc_subtitle">UI pemutar, antrean, spoofing, dan ikon</string>
     <string name="settings_language_subtitle">Bahasa tampilan aplikasi</string>
+    <string name="data_saver">Penghemat data</string>
+    <string name="data_saver_subtitle">Matikan sampul animasi saat menggunakan data seluler</string>
 </resources>

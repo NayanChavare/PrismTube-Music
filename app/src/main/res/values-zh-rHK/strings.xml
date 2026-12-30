@@ -154,7 +154,6 @@
     <string name="spatial_audio_strength_immersive">Max</string>
     <string name="spatial_audio_reset">Reset to defaults</string>
     <string name="spatial_audio_footer">Pure Dolby Atmos (E-AC-3 JOC) streams bypass strength scaling and play natively.</string>
-    <string name="animated_cover_cellular">在移動資料下播放動態封面</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">你的熱門歌曲、藝人、專輯和流派</string>
     <string name="work_out_genres">推算流派</string>
@@ -225,11 +224,8 @@
     <string name="reduce_dynamic_blur_subtitle">在整個應用中用純色填充替代磨砂玻璃效果</string>
     <string name="disable_blend_effects">關閉混合效果</string>
     <string name="disable_blend_effects_subtitle">播放器圖示、文字和深色選單以純白顯示，不再混入封面顏色</string>
-    <string name="full_screen_cover_art">全屏封面</string>
-    <string name="animated_cover_art">動態封面</string>
     <string name="synced_lyrics">同步歌詞</string>
     <string name="synced_lyrics_subtitle">隨著演唱在播放器上高亮顯示歌詞</string>
-    <string name="lyrics_sources">歌詞來源</string>
     <string name="song_cache_limit">歌曲快取上限</string>
     <string name="clear_song_cache">清除歌曲快取</string>
     <string name="clear_song_cache_subtitle">釋放已下載音訊佔用的空間</string>
@@ -256,10 +252,6 @@
     <string name="system">跟隨系統</string>
     <string name="light">淺色</string>
     <string name="dark">深色</string>
-    <string name="full_screen_cover_art_subtitle">讓封面延伸至播放器邊緣，而不是顯示為方形</string>
-    <string name="full_screen_detail_cover">全屏專輯/播放清單封面</string>
-    <string name="full_screen_detail_cover_subtitle">讓專輯和播放清單封面延伸至頁面邊緣，而不是顯示為方形</string>
-    <string name="animated_cover_art_subtitle">播放部分發行版自帶的迴圈影片，而不是靜態封面</string>
     <string name="dont_repeat_songs_subtitle">自動播放不會在本次會話中重複推薦已播放或已推薦過的歌曲</string>
     <string name="download_quality_subtitle">無論何種網路連線，每首曲目均為%1$s</string>
     <string name="filter_non_music_audio">過濾非音樂音訊</string>
@@ -405,7 +397,6 @@
     <string name="listenbrainz_token">ListenBrainz 令牌</string>
     <string name="listenbrainz_token_description">貼上你的 ListenBrainz 使用者令牌以啟用 Scrobbling。</string>
     <string name="listening_history">收聽記錄</string>
-    <string name="lyrics_sources_order">系統會按此順序嘗試各個來源。拖動即可調整順序。除非優先使用逐字歌詞，否則會採用第一個找到歌詞的來源。</string>
     <string name="max_delay">最大延遲</string>
     <string name="max_delay_subtitle">Scrobble 的最大延遲（秒）</string>
     <string name="min_song_duration">最短歌曲時長</string>
@@ -657,7 +648,6 @@
     <string name="automix_model_delete_warning">這將釋放 %1$d MB 並關閉 Automix。再次開啟 Automix 時會重新下載模型。</string>
     <string name="advanced_automix">高階自動混音</string>
     <string name="advanced_automix_subtitle">像 DJ 一樣混音：保持節拍同步，每次切換都踩在拍子上，並在不搭的歌曲之間直接切換。無需額外處理。</string>
-    <string name="no_lyrics_sources_enabled">無。將不會獲取歌詞。</string>
     <string name="song_cache_large_subtitle">最多在磁碟上保留 %1$s 的已下載音訊，這可能會佔用較多可用空間。</string>
     <string name="song_cache_limit_subtitle">將已下載的音訊保留在磁碟上，以便即時跳轉和重播</string>
     <string name="replay_genres_enabled_subtitle">向 Last.fm 請求藝人的流派資訊，僅會傳送藝人名稱。</string>
@@ -1339,12 +1329,6 @@
     <string name="app_icon">應用程式圖示</string>
     <string name="app_icon_default">預設</string>
     <string name="progressive_blur">漸進模糊</string>
-    <string name="artist_signatures">演出者簽名</string>
-    <string name="artist_signatures_subtitle">當 Apple Music 沒有標題標誌時顯示手寫簽名</string>
-    <string name="artist_signatures_url">簽名 API URL</string>
-    <string name="artist_signatures_url_hint">https://signatures.example.com</string>
-    <string name="artist_signatures_unconfigured">尚未設定 — 點選設定 API URL</string>
-    <string name="artist_signatures_test_failed">無法連接該 URL 的 API</string>
     <string name="show_queue_history">顯示佇列記錄</string>
     <string name="show_queue_history_subtitle">在佇列中「正在播放」上方顯示最多 25 首已播放的歌曲</string>
     <string name="not_enough_this_week">本週再多播放幾首歌曲即可解鎖你的 Replay。</string>
@@ -1458,8 +1442,6 @@
     <string name="no_playlists_match">沒有符合「%1$s」的播放列表</string>
     <string name="hide_lyrics_preview">隱藏歌詞</string>
     <string name="hide_lyrics_preview_subtitle">隱藏播放器上的歌詞行</string>
-    <string name="show_total_duration">顯示總時長</string>
-    <string name="show_total_duration_subtitle">顯示歌曲的完整長度，而非剩餘時間</string>
     <string name="sleep_timer_fade_out">暫停前淡出</string>
     <string name="sleep_timer_fade_out_subtitle">在最後 30 秒內逐漸降低音量</string>
     <string name="disable_spotify_canvas">停用 Spotify Canvas</string>
@@ -1657,4 +1639,6 @@
     <string name="artwork_theme_neon">霓虹</string>
     <string name="amoled_mode">AMOLED</string>
     <string name="amoled_mode_subtitle">Use pure black monochrome theme instead of Material 3 Expressive</string>
+    <string name="data_saver">節省數據</string>
+    <string name="data_saver_subtitle">在流動數據下關閉動態封面</string>
 </resources>

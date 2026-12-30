@@ -169,7 +169,6 @@
     <string name="spatial_audio_strength_immersive">Max</string>
     <string name="spatial_audio_reset">Reset to defaults</string>
     <string name="spatial_audio_footer">Pure Dolby Atmos (E-AC-3 JOC) streams bypass strength scaling and play natively.</string>
-    <string name="animated_cover_cellular">Воспроизводить анимированную обложку через мобильные данные</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">Ваши любимые песни, исполнители, альбомы и жанры</string>
     <string name="work_out_genres">Определять жанры</string>
@@ -240,11 +239,8 @@
     <string name="reduce_dynamic_blur_subtitle">Заменяет матовое стекло сплошной заливкой во всём приложении</string>
     <string name="disable_blend_effects">Отключить эффекты смешивания</string>
     <string name="disable_blend_effects_subtitle">Показывает значки, текст и тёмные меню плеера чисто белыми, не окрашивая их в цвета обложки</string>
-    <string name="full_screen_cover_art">Обложка на весь экран</string>
-    <string name="animated_cover_art">Анимированная обложка</string>
     <string name="synced_lyrics">Синхронизированный текст</string>
     <string name="synced_lyrics_subtitle">Подсвечивает слова в плеере по мере исполнения</string>
-    <string name="lyrics_sources">Источники текстов</string>
     <string name="song_cache_limit">Лимит кэша песен</string>
     <string name="clear_song_cache">Очистить кэш песен</string>
     <string name="clear_song_cache_subtitle">Освобождает место, занятое загруженным аудио</string>
@@ -271,10 +267,6 @@
     <string name="system">Системная</string>
     <string name="light">Светлая</string>
     <string name="dark">Тёмная</string>
-    <string name="full_screen_cover_art_subtitle">Растягивает обложку до краёв плеера вместо квадратного варианта</string>
-    <string name="full_screen_detail_cover">Обложка альбома/плейлиста на весь экран</string>
-    <string name="full_screen_detail_cover_subtitle">Растягивает обложки альбомов и плейлистов до краёв страницы вместо рамки</string>
-    <string name="animated_cover_art_subtitle">Воспроизводит зацикленное видео, которое есть у некоторых релизов вместо неподвижной обложки</string>
     <string name="dont_repeat_songs_subtitle">Автовоспроизведение не будет предлагать уже сыгранную или предложенную в этой сессии песню</string>
     <string name="download_quality_subtitle">%1$s за трек, независимо от соединения</string>
     <string name="filter_non_music_audio">Фильтровать немузыкальное аудио</string>
@@ -438,7 +430,6 @@
     <string name="listenbrainz_token">Токен ListenBrainz</string>
     <string name="listenbrainz_token_description">Вставьте токен пользователя ListenBrainz, чтобы включить скробблинг.</string>
     <string name="listening_history">История прослушивания</string>
-    <string name="lyrics_sources_order">Источники пробуются в этом порядке. Перетащите, чтобы изменить порядок. Побеждает первый источник с текстом, если только не приоритизирован текст по слогам.</string>
     <string name="max_delay">Максимальная задержка</string>
     <string name="max_delay_subtitle">Максимальная задержка скробблинга в секундах</string>
     <string name="min_song_duration">Минимальная длительность песни</string>
@@ -701,7 +692,6 @@
     <string name="automix_model_delete_warning">Будет освобождено %1$d МБ, а Automix выключится. При повторном включении модель скачается снова.</string>
     <string name="advanced_automix">Расширенный автомикс</string>
     <string name="advanced_automix_subtitle">Сводит как диджей: держит биты синхронно, делает каждый переход в долю и режет между треками, которые не сочетаются. Без дополнительной обработки.</string>
-    <string name="no_lyrics_sources_enabled">Ничего. Текст песен не будет загружаться.</string>
     <string name="song_cache_large_subtitle">Хранит на диске до %1$s загруженного аудио. Это может занять заметную часть свободного места.</string>
     <string name="song_cache_limit_subtitle">Хранит загруженное аудио на диске для мгновенной перемотки и повторного прослушивания</string>
     <string name="replay_genres_enabled_subtitle">Запрашивает у Last.fm жанры исполнителя. Отправляется только имя исполнителя.</string>
@@ -1378,12 +1368,6 @@
     <string name="spotify_sign_in">Войти через Spotify</string>
     <string name="spotify_use_spdc_token">Использовать токен sp_dc</string>
     <string name="spotify_track_unavailable">Не удалось найти этот трек на YouTube Music</string>
-    <string name="artist_signatures">Подписи исполнителей</string>
-    <string name="artist_signatures_subtitle">Показывает подпись от руки, если в Apple Music нет заголовочного логотипа</string>
-    <string name="artist_signatures_url">URL API подписей</string>
-    <string name="artist_signatures_url_hint">https://signatures.example.com</string>
-    <string name="artist_signatures_unconfigured">Не настроено — нажмите, чтобы задать URL API</string>
-    <string name="artist_signatures_test_failed">Не удалось связаться с API по этому URL</string>
     <string name="search_source_addons">Аддоны</string>
     <string name="search_addons_none">Нет включённых аддонов. Добавьте аддон в Настройки → Источники.</string>
     <string name="app_icon">Значок приложения</string>
@@ -1513,8 +1497,6 @@
     <string name="no_playlists_match">Нет плейлистов по запросу «%1$s»</string>
     <string name="hide_lyrics_preview">Скрыть текст</string>
     <string name="hide_lyrics_preview_subtitle">Скрывает строку текста в плеере</string>
-    <string name="show_total_duration">Показывать общую длительность</string>
-    <string name="show_total_duration_subtitle">Показывает полную длительность трека вместо оставшегося времени</string>
     <string name="sleep_timer_fade_out">Затухание перед паузой</string>
     <string name="sleep_timer_fade_out_subtitle">Плавно уменьшает громкость в последние 30 секунд</string>
     <string name="disable_spotify_canvas">Отключить Spotify Canvas</string>
@@ -1735,8 +1717,10 @@
     <string name="settings_downloads_subtitle">Качество, только Wi-Fi, плейлисты и избранное</string>
     <string name="settings_playback_subtitle">Вывод, эквалайзер, кроссфейд и громкость</string>
     <string name="settings_content_subtitle">Только музыка, главная и регион</string>
-    <string name="settings_appearance_subtitle">Тема, обложки, эффекты и тексты</string>
+    <string name="settings_appearance_subtitle">Тема, эффекты и перевод</string>
     <string name="settings_local_music_subtitle">Локальные папки, WebDAV и SMB</string>
     <string name="settings_misc_subtitle">Плеер, очередь, спуфинг и иконка</string>
     <string name="settings_language_subtitle">Язык интерфейса приложения</string>
+    <string name="data_saver">Экономия трафика</string>
+    <string name="data_saver_subtitle">Отключить анимированные обложки по мобильной сети</string>
 </resources>

@@ -213,7 +213,7 @@
     <string name="dolby_atmos_subtitle">Play the more immersive, surround version of a song when there is one.</string>
     <string name="dolby_atmos_unavailable">This device can\'t play Atmos, so these songs play in their usual version</string>
     <string name="spatial_audio">Spatial audio</string>
-    <string name="spatial_audio_subtitle">Pure Dolby Atmos, or enhanced stereo for headphones &amp; speakers</string>
+    <string name="spatial_audio_subtitle">Pure Dolby Atmos, or enhanced stereo</string>
     <string name="spatial_audio_atmos_subtitle">Playing pure Dolby Atmos for this track</string>
     <string name="spatial_audio_use">Use Spatial audio</string>
     <string name="spatial_audio_strength">Strength</string>
@@ -229,11 +229,10 @@
     <string name="settings_downloads_subtitle">Quality, Wi-Fi-only, playlists and liked</string>
     <string name="settings_playback_subtitle">Output, equalizer, crossfade and loudness</string>
     <string name="settings_content_subtitle">Music-only, home shelves and region</string>
-    <string name="settings_appearance_subtitle">Theme, artwork, effects and lyrics</string>
+    <string name="settings_appearance_subtitle">Theme, effects and translation</string>
     <string name="settings_local_music_subtitle">On-device folders, WebDAV and SMB</string>
     <string name="settings_misc_subtitle">Player UI, queue behavior, spoofing and icon</string>
     <string name="settings_language_subtitle">App display language</string>
-    <string name="animated_cover_cellular">Play animated cover over cellular</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">Your top songs, artists, albums and genres</string>
     <string name="work_out_genres">Work out genres</string>
@@ -392,7 +391,6 @@
     <string name="disable_blend_effects">Disable blend effects</string>
     <string name="disable_blend_effects_subtitle">Shows player icons, text and dark menus in plain white instead of tinting them with the artwork</string>
     <string name="progressive_blur">Progressive Blur</string>
-    <string name="full_screen_cover_art">Full-screen cover art</string>
     <string name="player_theme">Player theme</string>
     <string name="player_theme_default">Default</string>
     <string name="player_theme_legacy">Legacy</string>
@@ -400,18 +398,10 @@
     <string name="player_theme_default_subtitle">The cover\'s own colours carry on below it</string>
     <string name="player_theme_simple_subtitle">A soft blur of the cover behind the whole player</string>
     <string name="player_theme_legacy_subtitle">Brings back the drifting colour blobs behind the player from v1.5</string>
-    <string name="animated_cover_art">Animated cover art</string>
-    <string name="artist_signatures">Artist signatures</string>
-    <string name="artist_signatures_subtitle">Shows a handwritten signature when Apple Music has no title logo</string>
-    <string name="artist_signatures_url">Signature API URL</string>
-    <string name="artist_signatures_url_hint">https://signatures.example.com</string>
-    <string name="artist_signatures_unconfigured">Not configured — tap to set the API URL</string>
-    <string name="artist_signatures_test_failed">Could not reach the API at that URL</string>
     <string name="synced_lyrics">Synced lyrics</string>
     <string name="synced_lyrics_subtitle">Lights up the words on the player as they’re sung</string>
     <string name="hide_lyrics_preview">Hide Lyrics Preview</string>
     <string name="hide_lyrics_preview_subtitle">Hides the lyrics line on the main player screen</string>
-    <string name="lyrics_sources">Lyrics sources</string>
     <string name="song_cache_limit">Song cache limit</string>
     <string name="clear_song_cache">Clear song cache</string>
     <string name="clear_song_cache_subtitle">Frees space used by downloaded audio</string>
@@ -440,12 +430,6 @@
     <string name="system">System</string>
     <string name="light">Light</string>
     <string name="dark">Dark</string>
-    <string name="full_screen_cover_art_subtitle">Runs the cover to the edges of the player instead of a square sleeve</string>
-    <string name="full_screen_detail_cover">Full-screen album/playlist cover</string>
-    <string name="full_screen_detail_cover_subtitle">Runs album and playlist covers to the edges of the page instead of a framed sleeve</string>
-    <string name="show_total_duration">Show total duration</string>
-    <string name="show_total_duration_subtitle">Shows the song\'s full length instead of the time remaining</string>
-    <string name="animated_cover_art_subtitle">Plays the looping video some releases ship instead of a still sleeve</string>
     <string name="dont_repeat_songs_subtitle">AutoPlay won’t suggest a song already played or suggested this session</string>
     <string name="download_quality_subtitle">%1$s per track, whatever the connection</string>
     <string name="filter_non_music_audio">Filter non-music audio</string>
@@ -668,7 +652,6 @@
     <string name="listenbrainz_token">ListenBrainz token</string>
     <string name="listenbrainz_token_description">Paste your ListenBrainz user token to enable scrobbling.</string>
     <string name="listening_history">Listening history</string>
-    <string name="lyrics_sources_order">Sources are tried in this order. Drag to reorder them. The first source with lyrics wins unless syllable lyrics are prioritized.</string>
     <string name="max_delay">Maximum delay</string>
     <string name="max_delay_subtitle">Maximum scrobble delay in seconds</string>
     <string name="min_song_duration">Minimum song duration</string>
@@ -943,7 +926,6 @@
     <string name="automix_model_delete_warning">This frees %1$d MB and turns Automix off. Turning Automix on again downloads the model again.</string>
     <string name="advanced_automix">Advanced Automix</string>
     <string name="advanced_automix_subtitle">Mixes like a DJ: keeps the beats locked, makes each move on the beat, and cuts between songs that won\'t blend. No extra processing.</string>
-    <string name="no_lyrics_sources_enabled">None. Lyrics will not be fetched.</string>
     <string name="song_cache_large_subtitle">Keeps up to %1$s of downloaded audio on disk. This can take a noticeable share of your free space.</string>
     <string name="song_cache_limit_subtitle">Keeps downloaded audio on disk for instant seeking and replays</string>
     <string name="replay_genres_enabled_subtitle">Asks Last.fm for an artist’s genres. Only the artist name is sent.</string>
@@ -1563,4 +1545,6 @@
     <string name="artwork_theme_ultraviolet">Violet</string>
     <string name="artwork_theme_crimson">Crimson</string>
     <string name="artwork_theme_neon">Neon</string>
+    <string name="data_saver">Data saver</string>
+    <string name="data_saver_subtitle">Turn off animated cover art on mobile data</string>
 </resources>

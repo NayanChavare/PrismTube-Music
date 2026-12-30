@@ -190,7 +190,6 @@
     <string name="spatial_audio_strength_immersive">Max</string>
     <string name="spatial_audio_reset">Reset to defaults</string>
     <string name="spatial_audio_footer">Pure Dolby Atmos (E-AC-3 JOC) streams bypass strength scaling and play natively.</string>
-    <string name="animated_cover_cellular">Riproduci copertina animata con dati mobili</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">I tuoi brani, artisti, album e generi più ascoltati</string>
     <string name="work_out_genres">Rileva i generi</string>
@@ -270,11 +269,8 @@
     <string name="reduce_dynamic_blur_subtitle">Sostituisce il vetro smerigliato con riempimenti pieni in tutta l\'app</string>
     <string name="disable_blend_effects">Disattiva effetti di fusione</string>
     <string name="disable_blend_effects_subtitle">Mostra icone, testo e menu scuri del player in bianco pieno invece di colorarli con la copertina</string>
-    <string name="full_screen_cover_art">Copertina a tutto schermo</string>
-    <string name="animated_cover_art">Copertina animata</string>
     <string name="synced_lyrics">Testi sincronizzati</string>
     <string name="synced_lyrics_subtitle">Evidenzia le parole sul player mentre vengono cantate</string>
-    <string name="lyrics_sources">Sorgenti testi</string>
     <string name="song_cache_limit">Limite cache brani</string>
     <string name="clear_song_cache">Svuota cache brani</string>
     <string name="clear_song_cache_subtitle">Libera lo spazio usato dall\'audio scaricato</string>
@@ -301,10 +297,6 @@
     <string name="system">Sistema</string>
     <string name="light">Chiaro</string>
     <string name="dark">Scuro</string>
-    <string name="full_screen_cover_art_subtitle">Estende la copertina fino ai bordi del player invece di un quadrato</string>
-    <string name="full_screen_detail_cover">Copertina album/playlist a tutto schermo</string>
-    <string name="full_screen_detail_cover_subtitle">Estende le copertine di album e playlist fino ai bordi della pagina invece di incorniciarle</string>
-    <string name="animated_cover_art_subtitle">Riproduce il video in loop fornito da alcune release invece di una copertina statica</string>
     <string name="dont_repeat_songs_subtitle">AutoPlay non suggerirà un brano già riprodotto o suggerito in questa sessione</string>
     <string name="download_quality_subtitle">%1$s per brano, indipendentemente dalla connessione</string>
     <string name="filter_non_music_audio">Filtra audio non musicale</string>
@@ -463,7 +455,6 @@
     <string name="listenbrainz_token">Token ListenBrainz</string>
     <string name="listenbrainz_token_description">Incolla il tuo token utente ListenBrainz per attivare lo scrobbling.</string>
     <string name="listening_history">Cronologia di ascolto</string>
-    <string name="lyrics_sources_order">Le sorgenti vengono provate in quest\'ordine. Trascina per riordinarle. Vince la prima sorgente con testi disponibili, a meno che i testi sillabici non siano prioritari.</string>
     <string name="max_delay">Ritardo massimo</string>
     <string name="max_delay_subtitle">Ritardo massimo dello scrobble in secondi</string>
     <string name="min_song_duration">Durata minima del brano</string>
@@ -721,7 +712,6 @@
     <string name="automix_model_delete_warning">Libera %1$d MB e disattiva Automix. Riattivando Automix il modello verrà scaricato di nuovo.</string>
     <string name="advanced_automix">Automix avanzato</string>
     <string name="advanced_automix_subtitle">Mixa come un DJ: tiene i battiti allineati, fa ogni passaggio sul tempo e taglia tra i brani che non si fondono. Nessuna elaborazione aggiuntiva.</string>
-    <string name="no_lyrics_sources_enabled">Nessuna. I testi non verranno recuperati.</string>
     <string name="song_cache_large_subtitle">Mantiene fino a %1$s di audio scaricato sul disco. Questo può occupare una quota significativa dello spazio libero.</string>
     <string name="song_cache_limit_subtitle">Mantiene l\'audio scaricato sul disco per ricerca istantanea e replay</string>
     <string name="replay_genres_enabled_subtitle">Chiede a Last.fm i generi di un artista. Viene inviato solo il nome dell\'artista.</string>
@@ -1288,12 +1278,6 @@
     <string name="spotify_sign_in">Accedi con Spotify</string>
     <string name="spotify_use_spdc_token">Usa token sp_dc</string>
     <string name="spotify_track_unavailable">Impossibile trovare quel brano su YouTube Music</string>
-    <string name="artist_signatures">Firme degli artisti</string>
-    <string name="artist_signatures_subtitle">Mostra una firma a mano quando Apple Music non ha un logo del titolo</string>
-    <string name="artist_signatures_url">URL dell\'API delle firme</string>
-    <string name="artist_signatures_url_hint">https://signatures.example.com</string>
-    <string name="artist_signatures_unconfigured">Non configurato — tocca per impostare l\'URL dell\'API</string>
-    <string name="artist_signatures_test_failed">Impossibile raggiungere l\'API a questo URL</string>
     <string name="search_source_addons">Addon</string>
     <string name="search_addons_none">Nessun addon attivo. Aggiungine uno in Impostazioni → Fonti.</string>
     <string name="app_icon">Icona dell’app</string>
@@ -1423,8 +1407,6 @@
     <string name="no_playlists_match">Nessuna playlist corrisponde a “%1$s”</string>
     <string name="hide_lyrics_preview">Nascondi testo</string>
     <string name="hide_lyrics_preview_subtitle">Nasconde la riga del testo nel player</string>
-    <string name="show_total_duration">Mostra durata totale</string>
-    <string name="show_total_duration_subtitle">Mostra la durata completa del brano invece del tempo rimanente</string>
     <string name="sleep_timer_fade_out">Dissolvenza prima della pausa</string>
     <string name="sleep_timer_fade_out_subtitle">Abbassa gradualmente il volume negli ultimi 30 secondi</string>
     <string name="disable_spotify_canvas">Disattiva Spotify Canvas</string>
@@ -1638,8 +1620,10 @@
     <string name="settings_downloads_subtitle">Qualità, solo Wi-Fi, playlist e preferiti</string>
     <string name="settings_playback_subtitle">Uscita, equalizzatore, crossfade e loudness</string>
     <string name="settings_content_subtitle">Solo musica, home e regione</string>
-    <string name="settings_appearance_subtitle">Tema, copertine, effetti e testi</string>
+    <string name="settings_appearance_subtitle">Tema, effetti e traduzione</string>
     <string name="settings_local_music_subtitle">Cartelle locali, WebDAV e SMB</string>
     <string name="settings_misc_subtitle">Player, coda, spoofing e icona</string>
     <string name="settings_language_subtitle">Lingua di visualizzazione dell’app</string>
+    <string name="data_saver">Risparmio dati</string>
+    <string name="data_saver_subtitle">Disattiva le copertine animate su rete dati mobile</string>
 </resources>

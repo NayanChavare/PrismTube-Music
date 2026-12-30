@@ -154,7 +154,6 @@
     <string name="spatial_audio_strength_immersive">Max</string>
     <string name="spatial_audio_reset">Reset to defaults</string>
     <string name="spatial_audio_footer">Pure Dolby Atmos (E-AC-3 JOC) streams bypass strength scaling and play natively.</string>
-    <string name="animated_cover_cellular">モバイルデータでアニメーションカバーを再生</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">よく聴いた曲、アーティスト、アルバム、ジャンル</string>
     <string name="work_out_genres">ジャンルを推定</string>
@@ -225,11 +224,8 @@
     <string name="reduce_dynamic_blur_subtitle">アプリ全体ですりガラス効果を単色の塗りつぶしに置き換えます</string>
     <string name="disable_blend_effects">ブレンド効果をオフ</string>
     <string name="disable_blend_effects_subtitle">プレーヤーのアイコン、テキスト、ダークメニューをアートワークの色に染めず、白で表示します</string>
-    <string name="full_screen_cover_art">全画面カバーアート</string>
-    <string name="animated_cover_art">アニメーションカバーアート</string>
     <string name="synced_lyrics">同期歌詞</string>
     <string name="synced_lyrics_subtitle">歌われている歌詞をプレイヤー上でハイライト表示します</string>
-    <string name="lyrics_sources">歌詞のソース</string>
     <string name="song_cache_limit">曲キャッシュの上限</string>
     <string name="clear_song_cache">曲のキャッシュを削除</string>
     <string name="clear_song_cache_subtitle">ダウンロードした音声が使用している容量を解放します</string>
@@ -256,10 +252,6 @@
     <string name="system">システム</string>
     <string name="light">ライト</string>
     <string name="dark">ダーク</string>
-    <string name="full_screen_cover_art_subtitle">正方形のジャケットの代わりにカバーをプレイヤーの端まで広げます</string>
-    <string name="full_screen_detail_cover">アルバム/プレイリストの全画面カバー</string>
-    <string name="full_screen_detail_cover_subtitle">アルバムとプレイリストのカバーを枠に収めず、ページの端まで広げます</string>
-    <string name="animated_cover_art_subtitle">静止画のジャケットの代わりに一部のリリースが持つループ動画を再生します</string>
     <string name="dont_repeat_songs_subtitle">オートプレイは、このセッションで既に再生または提案された曲を再度提案しません</string>
     <string name="download_quality_subtitle">接続にかかわらず、1トラックあたり%1$s</string>
     <string name="filter_non_music_audio">音楽以外の音声を除外</string>
@@ -405,7 +397,6 @@
     <string name="listenbrainz_token">ListenBrainzトークン</string>
     <string name="listenbrainz_token_description">スクロブリングを有効にするには、ListenBrainzのユーザートークンを貼り付けてください。</string>
     <string name="listening_history">再生履歴</string>
-    <string name="lyrics_sources_order">ソースはこの順番で試されます。ドラッグして並べ替えられます。音節単位の歌詞が優先されていない限り、歌詞が見つかった最初のソースが採用されます。</string>
     <string name="max_delay">最大遅延</string>
     <string name="max_delay_subtitle">スクロブルまでの最大遅延（秒）</string>
     <string name="min_song_duration">最小の曲の長さ</string>
@@ -657,7 +648,6 @@
     <string name="automix_model_delete_warning">%1$d MB が解放され、Automix はオフになります。再びオンにするとモデルが再度ダウンロードされます。</string>
     <string name="advanced_automix">高度なオートミックス</string>
     <string name="advanced_automix_subtitle">DJ のようにミックスします。ビートを揃え、切り替えを拍に合わせ、合わない曲同士はカットでつなぎます。追加の処理は不要です。</string>
-    <string name="no_lyrics_sources_enabled">なし。歌詞は取得されません。</string>
     <string name="song_cache_large_subtitle">ダウンロードした音声を最大%1$sまでディスクに保持します。空き容量をかなり使用することがあります。</string>
     <string name="song_cache_limit_subtitle">即座にシークや再生ができるよう、ダウンロードした音声をディスクに保持します</string>
     <string name="replay_genres_enabled_subtitle">Last.fmにアーティストのジャンルを問い合わせます。送信されるのはアーティスト名のみです。</string>
@@ -1324,12 +1314,6 @@
     <string name="spotify_sign_in">Spotify でサインイン</string>
     <string name="spotify_use_spdc_token">sp_dc トークンを使用</string>
     <string name="spotify_track_unavailable">その曲は YouTube Music で見つかりません</string>
-    <string name="artist_signatures">アーティストの署名</string>
-    <string name="artist_signatures_subtitle">Apple Musicにタイトルロゴがない場合に手書きの署名を表示します</string>
-    <string name="artist_signatures_url">署名APIのURL</string>
-    <string name="artist_signatures_url_hint">https://signatures.example.com</string>
-    <string name="artist_signatures_unconfigured">未設定 — APIのURLを設定するにはタップしてください</string>
-    <string name="artist_signatures_test_failed">そのURLでAPIに到達できませんでした</string>
     <string name="search_source_addons">アドオン</string>
     <string name="search_addons_none">有効なアドオンがありません。設定 → ソースで追加してください。</string>
     <string name="app_icon">アプリアイコン</string>
@@ -1459,8 +1443,6 @@
     <string name="no_playlists_match">「%1$s」に一致するプレイリストはありません</string>
     <string name="hide_lyrics_preview">歌詞を非表示</string>
     <string name="hide_lyrics_preview_subtitle">プレーヤーの歌詞の行を非表示にします</string>
-    <string name="show_total_duration">合計時間を表示</string>
-    <string name="show_total_duration_subtitle">残り時間の代わりに曲の長さを表示します</string>
     <string name="sleep_timer_fade_out">一時停止前にフェードアウト</string>
     <string name="sleep_timer_fade_out_subtitle">最後の30秒で音量を徐々に下げます</string>
     <string name="disable_spotify_canvas">Spotify Canvasを無効にする</string>
@@ -1663,8 +1645,10 @@
     <string name="settings_downloads_subtitle">音質、Wi-Fi限定、プレイリスト、高評価</string>
     <string name="settings_playback_subtitle">出力、イコライザー、クロスフェード、音量</string>
     <string name="settings_content_subtitle">音楽のみ、ホーム棚、地域</string>
-    <string name="settings_appearance_subtitle">テーマ、アートワーク、効果、歌詞</string>
+    <string name="settings_appearance_subtitle">テーマ、エフェクト、翻訳</string>
     <string name="settings_local_music_subtitle">ローカルフォルダ、WebDAV、SMB</string>
     <string name="settings_misc_subtitle">プレーヤーUI、キュー、スプーフィング、アイコン</string>
     <string name="settings_language_subtitle">アプリの表示言語</string>
+    <string name="data_saver">データセーバー</string>
+    <string name="data_saver_subtitle">モバイルデータ通信時にアニメーションカバーをオフにします</string>
 </resources>

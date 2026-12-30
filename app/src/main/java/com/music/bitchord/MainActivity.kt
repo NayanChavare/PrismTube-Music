@@ -190,7 +190,6 @@ import com.music.bitchord.ui.screens.libraryDeviceItems
 import com.music.bitchord.ui.screens.libraryLinks
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
 import com.music.bitchord.ui.screens.HISTORY_FOLDER_BROWSE_ID
-import com.music.bitchord.ui.screens.SignatureApiEditor
 import com.music.bitchord.ui.screens.SettingsScreen
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.playback.AudioCache
@@ -290,7 +289,6 @@ import com.music.bitchord.ui.components.topBarContentPadding
 import com.music.bitchord.ui.components.topBarHeight
 import com.music.bitchord.ui.components.AppLanguageDialog
 import com.music.bitchord.ui.components.TranslationLanguageDialog
-import com.music.bitchord.ui.components.LyricsSourcesDialog
 import com.music.bitchord.ui.components.ServerEditorHost
 import com.music.bitchord.ui.components.UpdateAvailableDialog
 import com.music.bitchord.ui.components.WebDavConflictAlert
@@ -637,9 +635,7 @@ private fun BitChordApp(
     // and the mini player, like every other alert in the app.
     var confirmBitPerfect by remember { mutableStateOf<BitPerfectMode?>(null) }
     var confirmFixedVolume by remember { mutableStateOf(false) }
-    var editingSignatureApi by remember { mutableStateOf(false) }
     var librarySortMenuOpen by remember { mutableStateOf(false) }
-    var showLyricsSources by remember { mutableStateOf(false) }
     var showAppLanguage by remember { mutableStateOf(false) }
     var showTranslationLanguage by remember { mutableStateOf(false) }
     var showAccountSelector by remember { mutableStateOf(false) }
@@ -1018,7 +1014,6 @@ private fun BitChordApp(
             browseActions != null ||
             browseMenuOrigin != null ||
             (showUpdateDialog && onboardingComplete && updateNotice != null) ||
-            showLyricsSources ||
             songSortMenuOpen ||
             folderMenuOpen ||
             showAccountSelector ||
@@ -1027,7 +1022,6 @@ private fun BitChordApp(
             showWebDavEditor ||
             showSmbEditor ||
             uploadConflict != null ||
-            editingSignatureApi ||
             confirmBitPerfect != null ||
             confirmFixedVolume ||
             dacVolumeLevel != null
@@ -2667,7 +2661,6 @@ private fun BitChordApp(
         // so outranks all of these while it is up.
         BackHandler(enabled = canGoBack, onBack = goBack)
         BackHandler(enabled = showUpdateDialog) { showUpdateDialog = false }
-        BackHandler(enabled = editingSignatureApi) { editingSignatureApi = false }
 
         // On a tablet the page and the player stand side by side rather than
         // one over the other: everything a phone stacks in a single column —
@@ -2899,12 +2892,10 @@ private fun BitChordApp(
                                 onSignOut = { viewModel.signOut() },
                                 onAccountScrobbling = { navigator.push(AppRoute.AccountScrobbling) },
                                 onEqualizer = { navigator.push(AppRoute.Equalizer) },
-                                onLyricsSources = { showLyricsSources = true },
                                 onTranslationLanguage = { showTranslationLanguage = true },
                                 onEditWebDav = { showWebDavEditor = true },
                                 onEditSmb = { showSmbEditor = true },
                                 onAppLanguage = { showAppLanguage = true },
-                                onEditSignatureApi = { editingSignatureApi = true },
                                 onConfirmBitPerfect = { confirmBitPerfect = it },
                                 onConfirmFixedVolume = { confirmFixedVolume = true },
                                 contentPadding = listPadding,
@@ -4529,8 +4520,6 @@ private fun BitChordApp(
             showUpdateDialog = showUpdateDialog,
             updateNotice = updateNotice,
             onDismissUpdateDialog = { showUpdateDialog = false },
-            showLyricsSources = showLyricsSources,
-            onDismissLyricsSources = { showLyricsSources = false },
             showAccountSelector = showAccountSelector,
             googleAccounts = googleAccounts,
             activeAccountId = activeAccountId,
@@ -4558,8 +4547,6 @@ private fun BitChordApp(
             showSmbEditor = showSmbEditor,
             onDismissSmbEditor = { showSmbEditor = false },
             uploadConflict = uploadConflict,
-            editingSignatureApi = editingSignatureApi,
-            onDismissSignatureApi = { editingSignatureApi = false },
             confirmBitPerfect = confirmBitPerfect,
             onDismissBitPerfect = { confirmBitPerfect = null },
             confirmFixedVolume = confirmFixedVolume,
@@ -5241,8 +5228,6 @@ private fun AppDialogsHost(
     showUpdateDialog: Boolean,
     updateNotice: AppUpdateChecker.UpdateInfo?,
     onDismissUpdateDialog: () -> Unit,
-    showLyricsSources: Boolean,
-    onDismissLyricsSources: () -> Unit,
     showAccountSelector: Boolean,
     googleAccounts: List<com.music.bitchord.auth.GoogleAccountSession>,
     activeAccountId: String?,
@@ -5261,8 +5246,6 @@ private fun AppDialogsHost(
     showSmbEditor: Boolean,
     onDismissSmbEditor: () -> Unit,
     uploadConflict: com.music.bitchord.data.webdav.WebDavUploads.ConflictRequest?,
-    editingSignatureApi: Boolean,
-    onDismissSignatureApi: () -> Unit,
     confirmBitPerfect: BitPerfectMode?,
     onDismissBitPerfect: () -> Unit,
     confirmFixedVolume: Boolean,
@@ -5297,14 +5280,6 @@ private fun AppDialogsHost(
                 },
             )
         }
-    }
-
-    if (showLyricsSources) {
-        BackHandler { onDismissLyricsSources() }
-        LyricsSourcesDialog(
-            hazeState = hazeState,
-            onDismiss = onDismissLyricsSources,
-        )
     }
 
     if (showAccountSelector) {
@@ -5452,13 +5427,6 @@ private fun AppDialogsHost(
             onKeepBoth = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.KEEP_BOTH) },
             onSkip = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) },
             onDismiss = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) },
-        )
-    }
-
-    if (editingSignatureApi) {
-        SignatureApiEditor(
-            hazeState = hazeState,
-            onDismiss = onDismissSignatureApi,
         )
     }
 

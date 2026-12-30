@@ -169,7 +169,9 @@ object LyricsTranslation {
             memory.put(cacheKey, it)
         }
         if (cached != null && cached.version == CACHE_VERSION && cached.texts.size == slots.size) {
-            return if (sameLanguage(cached.sourceLanguage, target)) {
+            val totalWeight = slots.sumOf { it.text.length }
+            val changedMixedLines = hasNonLatinSlots(slots) && unchangedWeight(slots, cached.texts) < totalWeight
+            return if (sameLanguage(cached.sourceLanguage, target) && !changedMixedLines) {
                 Result.SameLanguage(cached.sourceLanguage)
             } else {
                 Result.Translated(
@@ -230,7 +232,9 @@ object LyricsTranslation {
         memory.put(cacheKey, entry)
         writeCache(cacheKey, entry)
 
-        return if (sameLanguage(source, target)) {
+        val totalWeight = slots.sumOf { it.text.length }
+        val changedMixedLines = hasNonLatinSlots(slots) && unchangedWeight(slots, translated) < totalWeight
+        return if (sameLanguage(source, target) && !changedMixedLines) {
             Result.SameLanguage(source)
         } else {
             Result.Translated(
@@ -249,7 +253,7 @@ object LyricsTranslation {
         if (lines.isEmpty()) return RomanizationResult.Unavailable
         val slots = flatten(lines)
         if (slots.isEmpty()) return RomanizationResult.Unavailable
-        if (!hasNonLatinLetters(slots)) return RomanizationResult.AlreadyRomanized
+        if (!hasNonLatinSlots(slots)) return RomanizationResult.AlreadyRomanized
 
         // Romanization always ends in Latin script. The translation destination
         // is still sent as `tl` because the web endpoint requires it, but it is
@@ -489,7 +493,10 @@ object LyricsTranslation {
         return latin > 0 && latin >= other * 4
     }
 
-    private fun hasNonLatinLetters(slots: List<TextSlot>): Boolean = slots.any { slot ->
+    /** True if any lyric or backing line contains non-Latin letters (e.g. Hindi, CJK, Korean, Arabic). */
+    fun hasNonLatinLetters(lines: List<LyricLine>): Boolean = hasNonLatinSlots(flatten(lines))
+
+    private fun hasNonLatinSlots(slots: List<TextSlot>): Boolean = slots.any { slot ->
         slot.text.codePoints().anyMatch { codePoint ->
             Character.isLetter(codePoint) &&
                 Character.UnicodeScript.of(codePoint) != Character.UnicodeScript.LATIN
@@ -566,8 +573,20 @@ object LyricsTranslation {
 
     /** Returns the canonical source language code (e.g. "en") for [lines], or null if unavailable. */
     suspend fun detectLanguage(trackId: String, lines: List<LyricLine>): String? {
-        val sampleSlots = flatten(lines).filterNot { it.sectionHeader }.take(6)
-        if (sampleSlots.isEmpty()) return null
+        val eligible = flatten(lines).filterNot { it.sectionHeader }
+        if (eligible.isEmpty()) return null
+        // Sample evenly across start, middle, and end so mixed-language songs
+        // that open in English aren't misclassified before their foreign lines.
+        val sampleSlots = if (eligible.size <= 9) {
+            eligible
+        } else {
+            val mid = eligible.size / 2
+            listOf(
+                eligible[0], eligible[1], eligible[2],
+                eligible[(mid - 1).coerceAtLeast(3)], eligible[mid], eligible[(mid + 1).coerceAtMost(eligible.lastIndex - 3)],
+                eligible[eligible.lastIndex - 2], eligible[eligible.lastIndex - 1], eligible[eligible.lastIndex],
+            ).distinctBy { it.lineIndex to it.background }
+        }
         val sampleText = buildString {
             for (slot in sampleSlots) {
                 if (length + slot.text.length > 400 && isNotEmpty()) break

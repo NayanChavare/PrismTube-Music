@@ -405,7 +405,7 @@ object AppSettings {
     val equalizerPreset = MutableStateFlow(EqualizerPreset.FLAT)
 
     val playbackSpeed = MutableStateFlow(1.0f)
-    val themeMode = MutableStateFlow(ThemeMode.DARK)
+    val themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     val amoledMode = MutableStateFlow(false)
 
     /** Keep playing similar music once the queue runs out. */
@@ -532,39 +532,15 @@ object AppSettings {
      * but it is the better default, and most tracks resolve to no canvas at
      * all. See [CanvasRepository][com.music.bitchord.data.canvas.CanvasRepository].
      */
+    /** Always on: looping cover art videos play on Wi-Fi, and on mobile data unless [dataSaver] is on. */
     val animatedCanvas = MutableStateFlow(true)
-    val canvasOverCellular = MutableStateFlow(false)
+    val dataSaver = MutableStateFlow(false)
+    val canvasOverCellular = MutableStateFlow(true)
 
-    /**
-     * Secondary artist art: a user-hosted artist-signature API used only when
-     * Apple Music has no title logo. Blank URL means unconfigured and the
-     * lookup is skipped entirely — there is no hosted default.
-     */
-    val signatureApiEnabled = MutableStateFlow(false)
-    val signatureApiUrl = MutableStateFlow("")
-
-    /**
-     * Blows the player's cover art out to a full-bleed banner running off the
-     * top of the screen, rather than sitting it in a square card.
-     *
-     * The treatment motion artwork has always had, applied to still sleeves too.
-     * Off restores the card: the sleeve keeps its corners, its shadow and its
-     * shrink-while-paused, and only a clip goes full-bleed. Phones only either
-     * way — see the hero notes in
-     * [NowPlayingScreen][com.music.bitchord.ui.player.NowPlayingScreen].
-     */
+    /** Always on: full-bleed cover art in the player. */
     val fullBleedArtwork = MutableStateFlow(true)
 
-    /**
-     * The album and playlist page's answer to [fullBleedArtwork]: the sleeve
-     * runs edge to edge off the top of the screen and dissolves into the page
-     * colour, instead of sitting framed in the middle. Everything under it —
-     * the page colour, title, credit and buttons — stays as it is. Off by
-     * default, the framed sleeve being the page's own look.
-     */
-    val fullBleedDetailArtwork = MutableStateFlow(false)
-
-    /** Shows the track's total duration at the end of the player scrubber. */
+    /** Always on: track's total duration at the end of the player scrubber. */
     val showTotalDuration = MutableStateFlow(true)
 
     /**
@@ -862,8 +838,8 @@ object AppSettings {
         equalizerPreset.value = EqualizerPreset.matching(equalizerBands.value)
         playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
         themeMode.value = runCatching {
-            ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
-        }.getOrDefault(ThemeMode.DARK)
+            ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "SYSTEM")
+        }.getOrDefault(ThemeMode.SYSTEM)
         amoledMode.value = when {
             prefs.contains(KEY_AMOLED_MODE) -> prefs.getBoolean(KEY_AMOLED_MODE, false)
             prefs.contains(KEY_MATERIAL_EXPRESSIVE) -> !prefs.getBoolean(KEY_MATERIAL_EXPRESSIVE, true)
@@ -907,13 +883,12 @@ object AppSettings {
         lyricsBlur.value = false
         lyricsOffsetMs.value = 0
         translationLanguage.value = prefs.getString(KEY_TRANSLATION_LANGUAGE, "").orEmpty()
-        animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
-        canvasOverCellular.value = prefs.getBoolean(KEY_CANVAS_OVER_CELLULAR, false)
-        signatureApiEnabled.value = prefs.getBoolean(KEY_SIGNATURE_API_ENABLED, false)
-        signatureApiUrl.value = normalizeSignatureApiUrl(prefs.getString(KEY_SIGNATURE_API_URL, "").orEmpty())
-        fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
-        fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
-        showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, true)
+        animatedCanvas.value = true
+        val savedDataSaver = prefs.getBoolean(KEY_DATA_SAVER, false)
+        dataSaver.value = savedDataSaver
+        canvasOverCellular.value = !savedDataSaver
+        fullBleedArtwork.value = true
+        showTotalDuration.value = true
         // The old legacy mesh switch answers until a theme has been picked.
         playerTheme.value = runCatching {
             PlayerTheme.valueOf(prefs.getString(KEY_PLAYER_THEME, null).orEmpty())
@@ -1502,41 +1477,10 @@ object AppSettings {
         setPrioritizeSyllableSync(false)
     }
 
-    fun setAnimatedCanvas(value: Boolean) {
-        animatedCanvas.value = value
-        prefs.edit().putBoolean(KEY_ANIMATED_CANVAS, value).apply()
-    }
-
-    fun setCanvasOverCellular(value: Boolean) {
-        canvasOverCellular.value = value
-        prefs.edit().putBoolean(KEY_CANVAS_OVER_CELLULAR, value).apply()
-    }
-
-    fun setSignatureApiEnabled(value: Boolean) {
-        signatureApiEnabled.value = value
-        prefs.edit().putBoolean(KEY_SIGNATURE_API_ENABLED, value).apply()
-    }
-
-    /** Normalizes (trim + strip trailing slash); blank forgets the provider. */
-    fun setSignatureApiUrl(value: String) {
-        val normalized = normalizeSignatureApiUrl(value)
-        signatureApiUrl.value = normalized
-        prefs.edit().putString(KEY_SIGNATURE_API_URL, normalized).apply()
-    }
-
-    fun setFullBleedArtwork(value: Boolean) {
-        fullBleedArtwork.value = value
-        prefs.edit().putBoolean(KEY_FULL_BLEED_ARTWORK, value).apply()
-    }
-
-    fun setFullBleedDetailArtwork(value: Boolean) {
-        fullBleedDetailArtwork.value = value
-        prefs.edit().putBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, value).apply()
-    }
-
-    fun setShowTotalDuration(value: Boolean) {
-        showTotalDuration.value = value
-        prefs.edit().putBoolean(KEY_SHOW_TOTAL_DURATION, value).apply()
+    fun setDataSaver(value: Boolean) {
+        dataSaver.value = value
+        canvasOverCellular.value = !value
+        prefs.edit().putBoolean(KEY_DATA_SAVER, value).apply()
     }
 
     fun setPlayerTheme(value: PlayerTheme) {
@@ -1968,13 +1912,7 @@ object AppSettings {
     private const val KEY_PROGRESSIVE_BLUR = "progressive_blur"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"
-    private const val KEY_ANIMATED_CANVAS = "animated_canvas"
-    private const val KEY_CANVAS_OVER_CELLULAR = "canvas_over_cellular"
-    private const val KEY_SIGNATURE_API_ENABLED = "signature_api_enabled"
-    private const val KEY_SIGNATURE_API_URL = "signature_api_url"
-    private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
-    private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
-    private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
+    private const val KEY_DATA_SAVER = "data_saver"
     private const val KEY_PLAYER_THEME = "player_theme"
     private const val KEY_LEGACY_MESH_GRADIENT = "legacy_mesh_gradient"
     private const val KEY_LAST_PLAYER_SCREEN = "last_player_screen"

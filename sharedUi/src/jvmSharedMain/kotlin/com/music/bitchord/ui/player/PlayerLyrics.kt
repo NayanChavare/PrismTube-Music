@@ -3401,10 +3401,13 @@ internal fun rememberLyricsTranslation(
         val source = lyrics?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
         detectedSourceLanguage = PlayerPlatform.host.detectLyricsLanguage(trackId, source)
     }
+    val hasNonLatin = remember(lyrics) {
+        lyrics?.let(LyricsTranslation::hasNonLatinLetters) == true
+    }
     val matchesTargetLanguage =
         (detectedSourceLanguage?.let { LyricsTranslation.isSameLanguage(it, translationLanguage) } == true) ||
             translationState is LyricsTranslationUiState.SameLanguage
-    val hideTranslationControls = !showingTranslation && !showingRomanization && matchesTargetLanguage
+    val hideTranslationControls = !showingTranslation && !showingRomanization && !hasNonLatin && matchesTargetLanguage
     var translationTransition by remember(trackId) { mutableIntStateOf(0) }
     var translationJob by remember(trackId, translationLanguage, lyrics) {
         mutableStateOf<Job?>(null)

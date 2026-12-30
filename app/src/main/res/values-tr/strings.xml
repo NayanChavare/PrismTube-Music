@@ -172,7 +172,6 @@
     <string name="spatial_audio_strength_immersive">Max</string>
     <string name="spatial_audio_reset">Reset to defaults</string>
     <string name="spatial_audio_footer">Pure Dolby Atmos (E-AC-3 JOC) streams bypass strength scaling and play natively.</string>
-    <string name="animated_cover_cellular">Mobil veri ile hareketli kapağı oynat</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">En çok dinlediğin şarkılar, sanatçılar, albümler ve türler</string>
     <string name="work_out_genres">Türleri belirle</string>
@@ -252,11 +251,8 @@
     <string name="reduce_dynamic_blur_subtitle">Uygulama genelinde buzlu camı düz dolgularla değiştirir</string>
     <string name="disable_blend_effects">Karışım efektlerini kapat</string>
     <string name="disable_blend_effects_subtitle">Oynatıcı simgelerini, metni ve koyu menüleri kapak rengiyle boyamak yerine düz beyaz gösterir</string>
-    <string name="full_screen_cover_art">Tam ekran kapak resmi</string>
-    <string name="animated_cover_art">Hareketli kapak resmi</string>
     <string name="synced_lyrics">Senkronize sözler</string>
     <string name="synced_lyrics_subtitle">Söylenirken oynatıcıdaki kelimeleri aydınlatır</string>
-    <string name="lyrics_sources">Söz kaynakları</string>
     <string name="song_cache_limit">Şarkı önbelleği sınırı</string>
     <string name="clear_song_cache">Şarkı önbelleğini temizle</string>
     <string name="clear_song_cache_subtitle">İndirilen sesin kullandığı alanı boşaltır</string>
@@ -283,10 +279,6 @@
     <string name="system">Sistem</string>
     <string name="light">Açık</string>
     <string name="dark">Koyu</string>
-    <string name="full_screen_cover_art_subtitle">Kapağı kare bir kılıf yerine oynatıcının kenarlarına kadar uzatır</string>
-    <string name="full_screen_detail_cover">Tam ekran albüm/çalma listesi kapağı</string>
-    <string name="full_screen_detail_cover_subtitle">Albüm ve çalma listesi kapaklarını çerçeve yerine sayfanın kenarlarına kadar uzatır</string>
-    <string name="animated_cover_art_subtitle">Bazı sürümlerin geldiği döngülü videoyu sabit bir kılıf yerine oynatır</string>
     <string name="dont_repeat_songs_subtitle">AutoPlay bu oturumda zaten çalınmış veya önerilmiş bir şarkıyı önermez</string>
     <string name="download_quality_subtitle">Bağlantı ne olursa olsun parça başına %1$s</string>
     <string name="filter_non_music_audio">Müzik olmayan sesleri filtrele</string>
@@ -445,7 +437,6 @@
     <string name="listenbrainz_token">ListenBrainz belirteci</string>
     <string name="listenbrainz_token_description">Scrobbling\'i etkinleştirmek için ListenBrainz kullanıcı belirtecinizi yapıştırın.</string>
     <string name="listening_history">Dinleme geçmişi</string>
-    <string name="lyrics_sources_order">Kaynaklar bu sırayla denenir. Yeniden sıralamak için sürükleyin. Heceli sözler önceliklendirilmedikçe sözleri olan ilk kaynak kazanır.</string>
     <string name="max_delay">Maksimum gecikme</string>
     <string name="max_delay_subtitle">Saniye cinsinden maksimum scrobble gecikmesi</string>
     <string name="min_song_duration">Minimum şarkı süresi</string>
@@ -703,7 +694,6 @@
     <string name="automix_model_delete_warning">Bu işlem %1$d MB yer açar ve Automix\'i kapatır. Automix yeniden açıldığında model tekrar indirilir.</string>
     <string name="advanced_automix">Gelişmiş Automix</string>
     <string name="advanced_automix_subtitle">Bir DJ gibi miksler: ritimleri senkron tutar, her geçişi vuruşta yapar ve uyuşmayan şarkılar arasında keser. Ek işlem yok.</string>
-    <string name="no_lyrics_sources_enabled">Yok. Sözler alınmayacak.</string>
     <string name="song_cache_large_subtitle">Diskte %1$s\'a kadar indirilen sesi tutar. Bu, boş alanının önemli bir kısmını kaplayabilir.</string>
     <string name="song_cache_limit_subtitle">Anında atlama ve tekrar dinleme için indirilen sesi diskte tutar</string>
     <string name="replay_genres_enabled_subtitle">Last.fm\'den bir sanatçının türlerini ister. Yalnızca sanatçı adı gönderilir.</string>
@@ -1315,12 +1305,6 @@
     <string name="song_info_unavailable">Mevcut değil</string>
     <string name="song_info_error">Bazı bilgiler yüklenemedi.</string>
     <string name="song_info_retry">Tekrar dene</string>
-    <string name="artist_signatures">Sanatçı imzaları</string>
-    <string name="artist_signatures_subtitle">Apple Music\'te başlık logosu yokken el yazısı imza gösterir</string>
-    <string name="artist_signatures_url">İmza API URL\'si</string>
-    <string name="artist_signatures_url_hint">https://signatures.example.com</string>
-    <string name="artist_signatures_unconfigured">Yapılandırılmadı — API URL\'sini ayarlamak için dokunun</string>
-    <string name="artist_signatures_test_failed">Bu URL\'de API\'ye ulaşılamadı</string>
     <string name="search_source_addons">Eklentiler</string>
     <string name="search_addons_none">Etkin eklenti yok. Ayarlar → Kaynaklar bölümünden bir tane ekleyin.</string>
     <string name="app_icon">Uygulama simgesi</string>
@@ -1441,8 +1425,6 @@
     <string name="no_playlists_match">“%1$s” ile eşleşen çalma listesi yok</string>
     <string name="hide_lyrics_preview">Şarkı sözlerini gizle</string>
     <string name="hide_lyrics_preview_subtitle">Oynatıcıdaki şarkı sözü satırını gizler</string>
-    <string name="show_total_duration">Toplam süreyi göster</string>
-    <string name="show_total_duration_subtitle">Kalan süre yerine şarkının tam uzunluğunu gösterir</string>
     <string name="sleep_timer_fade_out">Duraklatmadan önce sesi azalt</string>
     <string name="sleep_timer_fade_out_subtitle">Son 30 saniyede sesi yavaş yavaş kısar</string>
     <string name="disable_spotify_canvas">Spotify Canvas\'ı devre dışı bırak</string>
@@ -1651,8 +1633,10 @@
     <string name="settings_downloads_subtitle">Kalite, yalnızca Wi-Fi, listeler ve beğenilenler</string>
     <string name="settings_playback_subtitle">Çıkış, ekolayzır, geçiş ve ses seviyesi</string>
     <string name="settings_content_subtitle">Yalnızca müzik, ana sayfa ve bölge</string>
-    <string name="settings_appearance_subtitle">Tema, kapak, efektler ve şarkı sözleri</string>
+    <string name="settings_appearance_subtitle">Tema, efektler ve çeviri</string>
     <string name="settings_local_music_subtitle">Yerel klasörler, WebDAV ve SMB</string>
     <string name="settings_misc_subtitle">Oynatıcı, sıra, spoofing ve simge</string>
     <string name="settings_language_subtitle">Uygulama görüntüleme dili</string>
+    <string name="data_saver">Veri tasarrufu</string>
+    <string name="data_saver_subtitle">Mobil veride animasyonlu kapak resmini kapat</string>
 </resources>

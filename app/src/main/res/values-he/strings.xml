@@ -161,7 +161,6 @@
     <string name="spatial_audio_strength_immersive">Max</string>
     <string name="spatial_audio_reset">Reset to defaults</string>
     <string name="spatial_audio_footer">Pure Dolby Atmos (E-AC-3 JOC) streams bypass strength scaling and play natively.</string>
-    <string name="animated_cover_cellular">הפעלת עטיפה מונפשת ברשת הסלולרית</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">השירים, האמנים, האלבומים והז\'אנרים המובילים שלך</string>
     <string name="work_out_genres">חישוב ז\'אנרים</string>
@@ -231,11 +230,8 @@
     <string name="reduce_dynamic_blur_subtitle">מחליף אפקט זכוכית מטושטשת במילוי אחיד בכל האפליקציה</string>
     <string name="disable_blend_effects">השבתת אפקטי מיזוג</string>
     <string name="disable_blend_effects_subtitle">מציג את סמלי הנגן, הטקסט והתפריטים הכהים בלבן רגיל במקום לצבוע אותם בצבעי העטיפה</string>
-    <string name="full_screen_cover_art">עטיפת אלבום במסך מלא</string>
-    <string name="animated_cover_art">עטיפת אלבום מונפשת</string>
     <string name="synced_lyrics">מילות שיר מסונכרנות</string>
     <string name="synced_lyrics_subtitle">מדגיש את המילים בנגן בזמן שהן מושרות</string>
-    <string name="lyrics_sources">מקורות מילות שיר</string>
     <string name="song_cache_limit">מגבלת מטמון שירים</string>
     <string name="clear_song_cache">ניקוי מטמון שירים</string>
     <string name="clear_song_cache_subtitle">משחרר שטח שתפוס על ידי אודיו שהורד</string>
@@ -262,10 +258,6 @@
     <string name="system">מערכת</string>
     <string name="light">בהיר</string>
     <string name="dark">כהה</string>
-    <string name="full_screen_cover_art_subtitle">מותח את העטיפה עד לקצוות הנגן במקום עטיפה מרובעת</string>
-    <string name="full_screen_detail_cover">עטיפת אלבום/פלייליסט במסך מלא</string>
-    <string name="full_screen_detail_cover_subtitle">מותח את עטיפות האלבומים והפלייליסטים עד לקצוות העמוד במקום עטיפה ממוסגרת</string>
-    <string name="animated_cover_art_subtitle">מנגן את סרטון הלופ שמגיע עם חלק מההוצאות במקום עטיפה סטטית</string>
     <string name="dont_repeat_songs_subtitle">ההשמעה האוטומטית לא תציע שיר שכבר הושמע או הוצע בהפעלה הנוכחית</string>
     <string name="download_quality_subtitle">%1$s לרצועה, ללא קשר לחיבור</string>
     <string name="filter_non_music_audio">סנן שמע שאינו מוזיקה</string>
@@ -384,7 +376,6 @@
     <string name="listenbrainz_token">אסימון ListenBrainz</string>
     <string name="listenbrainz_token_description">הדבק את אסימון המשתמש של ListenBrainz כדי להפעיל scrobbling.</string>
     <string name="listening_history">היסטוריית האזנה</string>
-    <string name="lyrics_sources_order">המקורות נבדקים בסדר זה. גרור כדי לשנות סדר. המקור הראשון עם מילים מנצח, אלא אם ניתנת עדיפות למילים לפי הברות.</string>
     <string name="max_delay">השהיה מקסימלית</string>
     <string name="max_delay_subtitle">עיכוב scrobble מקסימלי בשניות</string>
     <string name="min_song_duration">משך שיר מינימלי</string>
@@ -628,7 +619,6 @@
     <string name="automix_model_delete_warning">פעולה זו תפנה %1$d MB ותכבה את Automix. הפעלה מחדש של Automix תוריד את המודל שוב.</string>
     <string name="advanced_automix">Automix מתקדם</string>
     <string name="advanced_automix_subtitle">מערבב כמו די-ג׳יי: שומר על הקצב מסונכרן, מבצע כל מעבר על הפעמה וחותך בין שירים שלא מתמזגים. ללא עיבוד נוסף.</string>
-    <string name="no_lyrics_sources_enabled">אין. מילים לא יורדו.</string>
     <string name="song_cache_large_subtitle">שומר עד %1$s של שמע שהורד בכונן. זה יכול לתפוס נתח משמעותי מהמקום הפנוי שלך.</string>
     <string name="song_cache_limit_subtitle">שומר שמע שהורד בכונן לחיפוש מיידי ולהשמעות חוזרות</string>
     <string name="replay_genres_enabled_subtitle">מבקש מ-Last.fm את הז\'אנרים של האמן. רק שם האמן נשלח.</string>
@@ -1355,12 +1345,6 @@
     <string name="spotify_sign_in">התחברות עם Spotify</string>
     <string name="spotify_use_spdc_token">שימוש באסימון sp_dc</string>
     <string name="spotify_track_unavailable">לא נמצא שיר כזה ב-YouTube Music</string>
-    <string name="artist_signatures">חתימות של אמנים</string>
-    <string name="artist_signatures_subtitle">מציג חתימה בכתב יד כאשר ל-Apple Music אין לוגו כותרת</string>
-    <string name="artist_signatures_url">כתובת API של חתימות</string>
-    <string name="artist_signatures_url_hint">https://signatures.example.com</string>
-    <string name="artist_signatures_unconfigured">לא מוגדר — הקש כדי להגדיר את כתובת ה-API</string>
-    <string name="artist_signatures_test_failed">לא ניתן היה להתחבר ל-API בכתובת זו</string>
     <string name="search_source_addons">תוספים</string>
     <string name="search_addons_none">אין תוספים מופעלים. אפשר להוסיף אחד בהגדרות ← מקורות.</string>
     <string name="app_icon">סמל האפליקציה</string>
@@ -1490,8 +1474,6 @@
     <string name="no_playlists_match">אין פלייליסטים שתואמים ל־“%1$s”</string>
     <string name="hide_lyrics_preview">הסתרת מילות השיר</string>
     <string name="hide_lyrics_preview_subtitle">מסתיר את שורת מילות השיר בנגן</string>
-    <string name="show_total_duration">הצגת משך כולל</string>
-    <string name="show_total_duration_subtitle">מציג את האורך המלא של השיר במקום הזמן שנותר</string>
     <string name="sleep_timer_fade_out">עמעום לפני השהיה</string>
     <string name="sleep_timer_fade_out_subtitle">מנמיך את עוצמת הקול בהדרגה ב־30 השניות האחרונות</string>
     <string name="disable_spotify_canvas">השבתת Spotify Canvas</string>
@@ -1701,8 +1683,10 @@
     <string name="settings_downloads_subtitle">איכות, Wi-Fi בלבד, פלייליסטים ומועדפים</string>
     <string name="settings_playback_subtitle">פלט, אקולייזר, מעבר מדורג ועוצמה</string>
     <string name="settings_content_subtitle">מוזיקה בלבד, מדפי בית ואזור</string>
-    <string name="settings_appearance_subtitle">ערכת נושא, עטיפות, אפקטים ומילים</string>
+    <string name="settings_appearance_subtitle">ערכת נושא, אפקטים ותרגום</string>
     <string name="settings_local_music_subtitle">תיקיות מקומיות, WebDAV ו-SMB</string>
     <string name="settings_misc_subtitle">ממשק נגן, תור, זיוף וסמל</string>
     <string name="settings_language_subtitle">שפת תצוגת האפליקציה</string>
+    <string name="data_saver">חיסכון בנתונים</string>
+    <string name="data_saver_subtitle">כבה עטיפות מונפשות בחיבור נתונים סלולרי</string>
 </resources>

@@ -430,42 +430,12 @@ fun DetailScreen(
             appleArt = AppleArtistArtRepository.artFor(page.browseId, page.title) { page.appleCatalogue() } ?: appleArt
         }
     }
-    // Secondary provider: handwritten signature from the user's own
-    // artist-signature API. Drawn only when Apple has no title logo.
-    val signatureEnabled by AppSettings.signatureApiEnabled.collectAsStateWithLifecycle()
-    val signatureBaseUrl by AppSettings.signatureApiUrl.collectAsStateWithLifecycle()
-    val signatureUpdates by ArtistSignatureRepository.updates.collectAsStateWithLifecycle()
-    var signature by remember(page.browseId) { mutableStateOf<ArtistSignature?>(null) }
-    // Opened from a track, the title is the whole credit ("A, B & C") until the
-    // page loads and swaps in the one artist's name. Searching a credit finds
-    // nobody, so a title that reads as several artists waits for that swap; any
-    // other name starts the moment the page opens.
-    val nameSettled = !page.title.looksLikeCredit() || page.songs !is UiState.Loading
-    LaunchedEffect(page.browseId, page.title, nameSettled, signatureEnabled, signatureBaseUrl, signatureUpdates) {
-        if (!isArtist || !nameSettled) return@LaunchedEffect
-        val base = ArtistSignatureRepository.effectiveBaseUrl(signatureEnabled, signatureBaseUrl)
-        if (base == null) {
-            signature = null
-            return@LaunchedEffect
-        }
-        // Bounded retries with backoff: a sleeping self-hosted API needs
-        // ~30-60s to wake (Render free tier), and a single miss here would
-        // otherwise stand until the page is reopened. Genuine misses aren't
-        // cached, so retrying is cheap. Covers roughly a full wake cycle.
-        val backoff = listOf(0L, 5_000L, 15_000L, 30_000L)
-        for (wait in backoff) {
-            if (wait > 0) delay(wait)
-            signature = ArtistSignatureRepository.cached(page.title, base)
-                ?: ArtistSignatureRepository.signatureFor(page.title, base)
-                ?: signature
-            if (signature != null) return@LaunchedEffect
-        }
-    }
-    val canvasEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
+    // Artist signatures are permanently off.
+    val signature: ArtistSignature? = null
     // Keep YouTube's fresh artist banner photo unless Apple Music has an
     // animated video clip to play on top of it — never swap a newer YouTube
     // portrait for an older static Apple Music photo.
-    val appleBannerArt = appleArt?.takeIf { !it.videoUrl.isNullOrBlank() && canvasEnabled }
+    val appleBannerArt = appleArt?.takeIf { !it.videoUrl.isNullOrBlank() }
     val palette = rememberArtworkPalette(
         imageUrl = appleBannerArt?.heroUrl ?: page.thumbnailUrl,
         keyColors = appleBannerArt?.keyColors(),
@@ -530,12 +500,11 @@ fun DetailScreen(
     // Animated cover art on the header, the same feature the player has.
     // Albums only: a playlist's artwork is a collage and an artist page's is a
     // photograph, and neither is something a label publishes a canvas for.
-    val fullBleedArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val credit = page.headerLines(songs.size).first.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
     var canvas by remember(page.browseId) { mutableStateOf<CanvasArtwork?>(null) }
-    LaunchedEffect(page.browseId, page.title, credit, canvasEnabled) {
+    LaunchedEffect(page.browseId, page.title, credit) {
         if (isArtist) return@LaunchedEffect
-        if (!canvasEnabled || page.type != BrowseType.ALBUM) {
+        if (page.type != BrowseType.ALBUM) {
             canvas = null
             return@LaunchedEffect
         }
@@ -543,8 +512,8 @@ fun DetailScreen(
     }
     // An artist's clip comes with the same Apple lookup as its photograph.
     val artistVideo = appleArt?.videoUrl
-    LaunchedEffect(artistVideo, canvasEnabled) {
-        if (isArtist) canvas = artistVideo?.takeIf { canvasEnabled }?.let { CanvasArtwork(url = it) }
+    LaunchedEffect(artistVideo) {
+        if (isArtist) canvas = artistVideo?.let { CanvasArtwork(url = it) }
     }
     val visibleCanvas = canvas
 
@@ -609,7 +578,7 @@ fun DetailScreen(
                 // mini-player on shorter landscape screens without altering portrait.
                 val sleeveMaxHeight = if (maxWidth > maxHeight) 0.36f else SLEEVE_MAX_HEIGHT
                 val sleeveSize = (maxWidth * SLEEVE_FRACTION).coerceAtMost(maxHeight * sleeveMaxHeight)
-                val fullBleedSleeve = fullBleedArtwork && maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
+                val fullBleedSleeve = maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns

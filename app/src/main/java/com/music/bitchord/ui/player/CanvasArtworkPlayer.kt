@@ -621,7 +621,7 @@ internal fun AndroidCanvasArtworkPlayer(
                 frame.fadeFraction = bottomFade
                 frame.fadeEndPx = bottomFadeEndPx
             }
-            if (nowPlaying) frame.setTextureOpacity(view, visibility) else view.alpha = visibility
+            if (nowPlaying) frame.setTextureOpacity(view, visibility, hideWhenZero = rendered) else view.alpha = visibility
         },
         modifier = modifier.onSizeChanged { bounds = it },
     )
@@ -897,16 +897,25 @@ private class FadingBottomFrame(context: Context) : FrameLayout(context) {
         }
     }
 
-    fun setTextureOpacity(view: TextureView, opacity: Float) {
+    fun setTextureOpacity(view: TextureView, opacity: Float, hideWhenZero: Boolean = false) {
         val alpha = (opacity.coerceIn(0f, 1f) * 255).roundToInt()
-        if (alpha == textureOpacity) return
+        // Only hide once the first frame has rendered so initial mount still creates
+        // and updates its SurfaceTexture; hides immediately during Lyrics/Queue transitions.
+        val targetVisibility = if (hideWhenZero && alpha == 0) {
+            android.view.View.INVISIBLE
+        } else {
+            android.view.View.VISIBLE
+        }
+        if (alpha == textureOpacity && view.visibility == targetVisibility) return
         textureOpacity = alpha
+        view.visibility = targetVisibility
         if (alpha == 255) {
             view.setLayerPaint(null)
         } else {
             texturePaint.alpha = alpha
             view.setLayerPaint(texturePaint)
         }
+        view.invalidate()
     }
 
     /** Share of the height, from the bottom, over which the child dissolves. */

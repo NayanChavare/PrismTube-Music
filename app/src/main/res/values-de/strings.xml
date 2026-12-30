@@ -159,7 +159,6 @@
     <string name="spatial_audio_strength_immersive">Max</string>
     <string name="spatial_audio_reset">Reset to defaults</string>
     <string name="spatial_audio_footer">Pure Dolby Atmos (E-AC-3 JOC) streams bypass strength scaling and play natively.</string>
-    <string name="animated_cover_cellular">Animiertes Cover bei mobilen Daten abspielen</string>
     <string name="replay">Replay</string>
     <string name="replay_subtitle">Deine meistgehörten Songs, Künstler, Alben und Genres</string>
     <string name="work_out_genres">Genres ermitteln</string>
@@ -230,11 +229,8 @@
     <string name="reduce_dynamic_blur_subtitle">Ersetzt Milchglas-Effekte durch einfarbige Flächen in der ganzen App</string>
     <string name="disable_blend_effects">Mischeffekte deaktivieren</string>
     <string name="disable_blend_effects_subtitle">Zeigt Player-Symbole, Text und dunkle Menüs in reinem Weiß, statt sie mit dem Cover einzufärben</string>
-    <string name="full_screen_cover_art">Vollbild-Cover</string>
-    <string name="animated_cover_art">Animiertes Cover</string>
     <string name="synced_lyrics">Synchronisierte Songtexte</string>
     <string name="synced_lyrics_subtitle">Hebt die Wörter im Player passend zum Gesang hervor</string>
-    <string name="lyrics_sources">Songtext-Quellen</string>
     <string name="song_cache_limit">Song-Cache-Limit</string>
     <string name="clear_song_cache">Song-Cache leeren</string>
     <string name="clear_song_cache_subtitle">Gibt den von heruntergeladenem Audio belegten Speicher frei</string>
@@ -261,10 +257,6 @@
     <string name="system">System</string>
     <string name="light">Hell</string>
     <string name="dark">Dunkel</string>
-    <string name="full_screen_cover_art_subtitle">Zieht das Cover bis an die Ränder des Players statt es quadratisch darzustellen</string>
-    <string name="full_screen_detail_cover">Vollbild-Album-/Playlist-Cover</string>
-    <string name="full_screen_detail_cover_subtitle">Zieht Album- und Playlist-Cover bis an die Ränder der Seite statt sie gerahmt darzustellen</string>
-    <string name="animated_cover_art_subtitle">Spielt das Endlosvideo ab, das manche Veröffentlichungen anstelle eines Standbilds mitbringen</string>
     <string name="dont_repeat_songs_subtitle">Die automatische Wiedergabe schlägt in dieser Sitzung keinen bereits gespielten oder vorgeschlagenen Song erneut vor</string>
     <string name="download_quality_subtitle">%1$s pro Track, unabhängig von der Verbindung</string>
     <string name="filter_non_music_audio">Nicht-Musik-Audio filtern</string>
@@ -419,7 +411,6 @@
     <string name="listenbrainz_token">ListenBrainz-Token</string>
     <string name="listenbrainz_token_description">Füge deinen ListenBrainz-Benutzer-Token ein, um Scrobbling zu aktivieren.</string>
     <string name="listening_history">Hörverlauf</string>
-    <string name="lyrics_sources_order">Die Quellen werden in dieser Reihenfolge ausprobiert. Ziehe, um sie neu anzuordnen. Die erste Quelle mit Songtexten gewinnt, sofern nicht Silben-Songtexte priorisiert werden.</string>
     <string name="max_delay">Maximale Verzögerung</string>
     <string name="max_delay_subtitle">Maximale Scrobble-Verzögerung in Sekunden</string>
     <string name="min_song_duration">Mindestdauer des Songs</string>
@@ -676,7 +667,6 @@
     <string name="automix_model_delete_warning">Dadurch werden %1$d MB frei und Automix wird ausgeschaltet. Beim erneuten Einschalten wird das Modell wieder heruntergeladen.</string>
     <string name="advanced_automix">Erweiterter Automix</string>
     <string name="advanced_automix_subtitle">Mischt wie ein DJ: hält die Beats synchron, setzt jeden Übergang auf den Beat und schneidet zwischen Songs, die nicht zusammenpassen. Keine zusätzliche Verarbeitung.</string>
-    <string name="no_lyrics_sources_enabled">Keine. Songtexte werden nicht abgerufen.</string>
     <string name="song_cache_large_subtitle">Behält bis zu %1$s heruntergeladenes Audio auf dem Speicher. Das kann einen spürbaren Teil deines freien Speicherplatzes beanspruchen.</string>
     <string name="song_cache_limit_subtitle">Behält heruntergeladenes Audio auf dem Speicher für sofortiges Springen und Wiederholen</string>
     <string name="replay_genres_enabled_subtitle">Fragt Last.fm nach den Genres eines Künstlers. Nur der Künstlername wird gesendet.</string>
@@ -1346,12 +1336,6 @@
     <string name="spotify_sign_in">Bei Spotify anmelden</string>
     <string name="spotify_use_spdc_token">sp_dc-Token verwenden</string>
     <string name="spotify_track_unavailable">Diesen Titel gab es nicht auf YouTube Music</string>
-    <string name="artist_signatures">Künstlersignaturen</string>
-    <string name="artist_signatures_subtitle">Zeigt eine handschriftliche Signatur, wenn Apple Music kein Titellogo hat</string>
-    <string name="artist_signatures_url">Signatur-API-URL</string>
-    <string name="artist_signatures_url_hint">https://signatures.example.com</string>
-    <string name="artist_signatures_unconfigured">Nicht konfiguriert — tippen, um die API-URL festzulegen</string>
-    <string name="artist_signatures_test_failed">Die API war unter dieser URL nicht erreichbar</string>
     <string name="search_source_addons">Addons</string>
     <string name="search_addons_none">Es sind keine Addons aktiviert. Füge eines unter Einstellungen → Quellen hinzu.</string>
     <string name="app_icon">App-Symbol</string>
@@ -1481,8 +1465,6 @@
     <string name="no_playlists_match">Keine Playlists für „%1$s“</string>
     <string name="hide_lyrics_preview">Songtext ausblenden</string>
     <string name="hide_lyrics_preview_subtitle">Blendet die Songtextzeile im Player aus</string>
-    <string name="show_total_duration">Gesamtdauer anzeigen</string>
-    <string name="show_total_duration_subtitle">Zeigt die volle Länge des Songs statt der Restzeit</string>
     <string name="sleep_timer_fade_out">Vor dem Pausieren ausblenden</string>
     <string name="sleep_timer_fade_out_subtitle">Senkt die Lautstärke in den letzten 30 Sekunden langsam ab</string>
     <string name="disable_spotify_canvas">Spotify Canvas deaktivieren</string>
@@ -1691,8 +1673,10 @@
     <string name="settings_downloads_subtitle">Qualität, nur WLAN, Playlists und Likes</string>
     <string name="settings_playback_subtitle">Ausgabe, Equalizer, Überblendung und Lautstärke</string>
     <string name="settings_content_subtitle">Nur Musik, Startseite und Region</string>
-    <string name="settings_appearance_subtitle">Design, Cover, Effekte und Songtexte</string>
+    <string name="settings_appearance_subtitle">Design, Effekte und Übersetzung</string>
     <string name="settings_local_music_subtitle">Lokale Ordner, WebDAV und SMB</string>
     <string name="settings_misc_subtitle">Player-UI, Warteschlange, Spoofing und Icon</string>
     <string name="settings_language_subtitle">App-Anzeigesprache</string>
+    <string name="data_saver">Datensparmodus</string>
+    <string name="data_saver_subtitle">Animierte Cover über mobile Daten deaktivieren</string>
 </resources>

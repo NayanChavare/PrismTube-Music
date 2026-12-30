@@ -574,9 +574,41 @@ object LyricsRepository {
             LyricsSource.MEGALOBIZ -> Megalobiz.lyrics(title, artist)
             LyricsSource.GENIUS -> Genius.lyrics(title, artist)
         }
-        // An instrumental's "pure music, please enjoy" is no lyrics, whoever relays it.
-        return found?.takeUnless(KuGou::isInstrumentalNotice)
+        // Reject instrumental notices and credit-only responses, and trim leading/trailing
+        // metadata/credit headers so providers with only credits fall through to real lyrics.
+        return found?.let(::cleanAndValidateLyrics)
     }
+
+    /**
+     * Strips leading/trailing strict credit or metadata lines (e.g. "Written by: ...",
+     * "作词 : ...", "Copyright ...") and rejects responses that contain no real sung
+     * lyrics after stripping (including instrumental notices).
+     */
+    internal fun cleanAndValidateLyrics(lines: List<LyricLine>): List<LyricLine>? {
+        if (lines.isEmpty() || KuGou.isInstrumentalNotice(lines)) return null
+        val start = lines.indexOfFirst { it.text.isNotBlank() && !isCreditLine(it.text) }
+        if (start < 0) return null
+        val end = lines.indexOfLast { it.text.isNotBlank() && !isCreditLine(it.text) }
+        val trimmed = lines.subList(start, end + 1)
+        val sungCount = trimmed.count { line ->
+            val t = line.text.trim()
+            t.isNotEmpty() && !isCreditLine(t) && !Genius.isSectionHeader(t) && !KuGou.isInstrumentalNotice(listOf(line))
+        }
+        return trimmed.takeIf { sungCount > 0 }
+    }
+
+    private fun isCreditLine(raw: String): Boolean {
+        val text = raw.trim()
+        if (text.isEmpty()) return false
+        if (CREDIT_SYMBOL_PREFIX.containsMatchIn(text)) return true
+        return CREDIT_LABEL_LINE.matches(text)
+    }
+
+    private val CREDIT_SYMBOL_PREFIX = Regex("""^(?:©|℗|\(c\)|\(p\)|https?://|www\.)""", RegexOption.IGNORE_CASE)
+    private val CREDIT_LABEL_LINE = Regex(
+        """^(?:lyrics?(?:\s+by)?|lyricist|written(?:\s+by)?|words(?:\s+by)?|composed(?:\s+by)?|composer|music(?:\s+by)?|arranged(?:\s+by)?|arranger|produced(?:\s+by)?|producer|mixed(?:\s+by)?|mixing|mastered(?:\s+by)?|mastering|engineered(?:\s+by)?|engineer|recorded(?:\s+by)?|recording|performed(?:\s+by)?|vocals?|backing\s+vocals?|background\s+vocals?|publisher|publishing|copyright|license|source|synced\s+by|sync\s+by|lrc\s+by|edited\s+by|translated\s+by|transcribed\s+by|credits?|artist|singer|title|song|album|op|sp|isrc|作词|词|作曲|曲|编曲|制作人|制作|监制|统筹|混音|母带|录音|和声|和音|吉他|贝斯|鼓|键盘|弦乐|钢琴|提琴|演唱|歌手|原唱|翻唱|发行|出品|营销|策划|文案|封面|鸣谢|版权|歌词|작사|작곡|편곡|作詞|作曲|編曲)\s*[:：\-—–]\s*\S.*$""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /**
      * Whichever source won, its lines get the same last pass: the answering

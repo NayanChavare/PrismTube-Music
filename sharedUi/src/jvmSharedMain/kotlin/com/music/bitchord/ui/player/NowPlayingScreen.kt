@@ -2520,7 +2520,8 @@ fun NowPlayingScreen(
                         },
                         portraitRevealBounds = playerBounds,
                         presentationAlpha = {
-                            if (stillTakesOver()) 0f else clipTransitionAlpha()
+                            if (lyricsOpen || queueOpen || queueDragging || stillTakesOver()) 0f
+                            else clipTransitionAlpha()
                         },
                         resumeDelayMs = 0L,
                         startPositionMs = stillStart?.positionMs ?: 0L,
@@ -3351,7 +3352,7 @@ fun NowPlayingScreen(
                                             pausedForTransition = lyricsOpen || queueOpen || queueDragging ||
                                                 collapseStarted || dockMoving || overlayOpen.value,
                                             presentationAlpha = {
-                                                if (stillTakesOver()) 0f
+                                                if (lyricsOpen || queueOpen || queueDragging || stillTakesOver()) 0f
                                                 else if (clip.source == CanvasSource.APPLE && coverLoaded()) clipTransitionAlpha()
                                                 else 1f
                                             },
