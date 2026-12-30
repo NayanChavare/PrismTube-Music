@@ -20,8 +20,6 @@ import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.TopPick
-import com.music.bitchord.data.stats.ListeningStats
-import com.music.bitchord.data.stats.ReplayPeriod
 import android.util.Log
 import java.io.File
 import java.time.LocalDate
@@ -2337,24 +2335,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val shelves = (_home.value as? UiState.Success)?.data.orEmpty()
         return try {
-            TopPicks.build(shelves, localTaste())
+            TopPicks.build(shelves, TopPicks.LocalTaste())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("BitChord", "topPicks failed: ${e.message}")
             null
         }
-    }
-
-    /** This app's own Replay chart for the month — Top Picks' second opinion, and all it has signed out. */
-    private suspend fun localTaste(): TopPicks.LocalTaste {
-        val month = runCatching { ListeningStats.summary(ReplayPeriod.THIS_MONTH) }.getOrNull()
-            ?: return TopPicks.LocalTaste()
-        return TopPicks.LocalTaste(
-            artists = month.artists.take(10).map { ArtistRef(name = it.title, browseId = it.browseId) },
-            songs = month.songs.take(5).map { it.song },
-            genres = month.genres.take(3).map { it.title },
-        )
     }
 
     /**

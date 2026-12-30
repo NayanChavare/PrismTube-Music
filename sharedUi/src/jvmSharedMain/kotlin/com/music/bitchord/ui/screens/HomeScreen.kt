@@ -164,8 +164,6 @@ fun HomeScreen(
     onMoodsShowAll: () -> Unit = {},
     /** Whether the Top Picks and mood artwork may animate — see [LocalArtworkMotion]. */
     artworkMotion: Boolean = true,
-    /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
-    replayYear: ReplayYearBadge? = null,
 ) {
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -208,19 +206,9 @@ fun HomeScreen(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             // Home carries its brand mark inside TopBarBrandPill at top-left, so keep
-            // the feed clear below the top bar unless a Replay button is present.
-            contentPadding = if (title != null && replayYear != null) {
-                PaddingValues(
-                    top = (contentPadding.calculateTopPadding() - HOME_TITLE_LIFT).coerceAtLeast(0.dp),
-                    bottom = contentPadding.calculateBottomPadding(),
-                )
-            } else {
-                contentPadding
-            },
+            // the feed clear below the top bar.
+            contentPadding = contentPadding,
         ) {
-            if (title != null && replayYear != null) {
-                item { HomeTitle(replayYear) }
-            }
             if (!signedIn && onSignIn != null) {
                 item {
                     // Read in this item, so a scroll starting or ending
@@ -491,32 +479,6 @@ fun CompactTrackRow(
         }
     }
 }
-
-/**
- * Listen now's large heading, with the wordmark stacked above it.
- *
- * Only the home tab carries it — the top bar no longer shows the logo, so this
- * is where the app's mark lives. Its height is taken from the heading's own
- * font size rather than a fixed dp, so the two keep their proportion under the
- * system font scale.
- */
-@Composable
-private fun HomeTitle(
-    replayYear: ReplayYearBadge,
-    modifier: Modifier = Modifier,
-) {
-    val style = MaterialTheme.typography.displayLarge
-    val buttonHeight = with(LocalDensity.current) { (style.fontSize * LOGO_TO_FONT).toDp() } * 0.68f
-    Row(
-        modifier = modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ReplayYearButton(replayYear, height = buttonHeight)
-    }
-}
-
-/** The button's height scale against the display heading font size. */
-private const val LOGO_TO_FONT = 0.9f
 
 /**
  * Shared by the home feed, Explore and Library so headings line up across tabs.

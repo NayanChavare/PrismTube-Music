@@ -323,16 +323,12 @@ internal fun PlaybackQualityLabel(
 }
 
 /**
- * The foot of the sleeve: stats for nerds while that setting is on, and under
- * them the Best Part button while there is one to offer. Either can be there
- * without the other; with neither, nothing is drawn.
+ * The foot of the sleeve: stats for nerds while that setting is on.
  */
 @Composable
 internal fun SleeveNerdStats(
     song: Song,
     modifier: Modifier = Modifier,
-    /** The button under the stats; nothing where the player offers none. */
-    bestPart: @Composable () -> Unit = {},
 ) {
     val showNerdStats by PlayerSettings.showNerdStats.collectAsStateWithLifecycle()
     Column(
@@ -340,7 +336,6 @@ internal fun SleeveNerdStats(
         modifier = modifier,
     ) {
         if (showNerdStats) NerdStatsLines(song)
-        bestPart()
     }
 }
 
@@ -376,125 +371,8 @@ private fun NerdStatsLines(@Suppress("UNUSED_PARAMETER") song: Song) {
     }
 }
 
-/**
- * "Best Part": a glass pill on the artwork that skips to the part of the song
- * people replay most, or failing that to its chorus.
- *
- * Offered only while it is still ahead: once the playhead has reached the best
- * part, by the button or by just listening, it goes for the rest of the track.
- * A track with no best part known (no replay curve, no synced lyrics to find a
- * chorus in) never shows it, rather than guessing.
- *
- * The same material as the ⋯ menu: its frost, blurring the player under it,
- * with a light rim to read as glass over the artwork.
- */
-@Composable
-internal fun BestPartPill(
-    song: Song,
-    position: PlaybackPosition,
-    /** Blurred under the pill: the player's own haze. Null draws it flat. */
-    hazeState: HazeState?,
-    onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-    /**
-     * Whether a drawer or the ⋯ menu is up over the player. Those blur the
-     * player live themselves, so the pill goes flat under them rather than
-     * paying for a second live blur nobody can see.
-     */
-    overlayOpen: () -> Boolean = { false },
-) {
-    val enabled by PlayerSettings.showBestPart.collectAsStateWithLifecycle()
-    if (!enabled) return
-    val start by produceState<Long?>(null, song.videoId) {
-        value = runCatching { PlayerPlatform.host.bestPartMs(song) }.getOrNull()
-    }
-    // Remembered per track: having been heard is what puts the button away.
-    var heard by remember(song.videoId) { mutableStateOf(false) }
-    val at = start
-    // Read through derivedStateOf, so the pill recomposes as the playhead
-    // crosses the best part, not on every tick of it.
-    val ahead by remember(at, position) {
-        derivedStateOf { at != null && position.positionMs < at - AHEAD_SLACK_MS }
-    }
-    val reaching by remember(at, position) {
-        // Only a playhead inside the best part counts as hearing it. Further on
-        // is a reading left over from the last track, or a skip past it, and
-        // the button should come back for a seek to before it.
-        derivedStateOf { at != null && position.positionMs in (at - AHEAD_SLACK_MS)..(at + HEARD_WINDOW_MS) }
-    }
-    LaunchedEffect(reaching) { if (reaching) heard = true }
-
-    val haptics = rememberHaptics()
-    val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    AnimatedVisibility(
-        visible = at != null && ahead && !heard,
-        // A fade either way. The room it takes opens and closes around the
-        // fade, so the stats over it glide instead of jumping.
-        enter = expandVertically(ExpressiveMotion.defaultSpatial()) +
-            fadeIn(ExpressiveMotion.defaultEffects()),
-        exit = fadeOut(ExpressiveMotion.fastEffects()) +
-            shrinkVertically(ExpressiveMotion.defaultSpatial()),
-        modifier = modifier,
-    ) {
-        val shape = CircleShape
-        val label = stringResource(Res.string.best_part)
-        val description = stringResource(Res.string.best_part_description)
-        val chrome = LocalPlayerChrome.current
-        Box(
-            modifier = Modifier
-                .padding(top = 8.dp)
-                .clip(shape)
-                .glassFrost(hazeState, flat = reduceDynamicBlur || overlayOpen())
-                .clickable(role = Role.Button) {
-                    val target = at ?: return@clickable
-                    haptics.play(Haptic.Tap)
-                    heard = true
-                    onSeek(target)
-                }
-                .semantics { contentDescription = description },
-        ) {
-            // The star and ⋯ discs' own fill over the frost, so the three
-            // read as one material, then the rim over both.
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .vibrantChrome(chrome)
-                    .background(discFill(chrome)),
-            )
-            Box(Modifier.matchParentSize().glassRim(shape))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 12.dp, end = 15.dp, top = 7.dp, bottom = 7.dp),
-            ) {
-                Icon(
-                    imageVector = BitChordIcons.MusicNote,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(15.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.W700,
-                    color = Color.White,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-/** Just short of the best part already counts as there, so the pill doesn't flash back on a late reading. */
-private const val AHEAD_SLACK_MS = 400L
-
-/** How far into the best part a playhead still counts as having heard it. */
-private const val HEARD_WINDOW_MS = 20_000L
-
-private const val BEST_PART_FADE_MS = 280
-
-/** Matched to the app-wide frosted bar/menu slab alpha. */
-private const val GLASS_SLAB_ALPHA = com.music.bitchord.ui.components.MENU_FROST_ALPHA
+/** Thinner than the menu's slab, so the glass reads as glass over the artwork. */
+private const val GLASS_SLAB_ALPHA = 0.38f
 
 /** The slab alone, with no blur under it, thick enough to hold the glyph on any cover. */
 private const val GLASS_FLAT_ALPHA = 0.72f
@@ -930,7 +808,7 @@ internal fun discFill(chrome: Boolean, alpha: Float = CIRCLE_DISC_ALPHA): Color 
  */
 @Composable
 internal fun Modifier.glassFrost(hazeState: HazeState?, flat: Boolean): Modifier {
-    val fill = androidx.compose.ui.graphics.lerp(
+    val fill = LocalPlayerOverlayPalette.current?.background ?: androidx.compose.ui.graphics.lerp(
         MaterialTheme.colorScheme.surfaceContainer,
         MaterialTheme.colorScheme.primaryContainer,
         0.28f,
@@ -952,7 +830,7 @@ internal fun Modifier.glassFrost(hazeState: HazeState?, flat: Boolean): Modifier
 @Composable
 internal fun GlassDiscPair(
     hazeState: HazeState?,
-    /** See [BestPartPill]'s, which goes flat for the same reason. */
+    /** Goes flat while a drawer or menu blurs the player live. */
     overlayOpen: () -> Boolean,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
@@ -981,7 +859,7 @@ private val DiscPairShape = GenericShape { size, _ ->
 
 /**
  * Glass's edge: a hairline rim, brighter along the top where the light would
- * catch it. One rim for the Best Part pill and the star and ⋯ discs, so they
+ * catch it. Shared rim for the star and ⋯ discs, so they
  * read as the same material.
  */
 internal fun Modifier.glassRim(shape: Shape): Modifier = border(

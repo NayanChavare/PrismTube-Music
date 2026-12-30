@@ -2208,7 +2208,6 @@ fun NowPlayingScreen(
                                     // Faded with the player rather than flown with
                                     // the sleeve: the cover in the bar has none.
                                     .graphicsLayer { alpha = if (panelOpen) 0f else dockFade() },
-                                bestPart = { BestPartPill(song, position, playerHaze, onSeek, overlayOpen = { overlayOpen.value }) },
                             )
                         }
                     },
@@ -3445,8 +3444,6 @@ fun NowPlayingScreen(
                                             alpha = (1f - p() * 2f)
                                             translationY = BANNER_FOOT_DROP.toPx() * bannerShown()
                                         },
-                                    // Under the stats, or in their place with them off.
-                                    bestPart = { BestPartPill(song, position, playerHaze, onSeek, overlayOpen = { overlayOpen.value }) },
                                 )
                             }
                         }

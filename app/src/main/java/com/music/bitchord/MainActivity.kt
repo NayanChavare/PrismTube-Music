@@ -3259,7 +3259,6 @@ private fun BitChordApp(
                                     navigator.entries.isEmpty() &&
                                     detailStack.isEmpty() &&
                                     selectedMoodGenre == null,
-                                replayYear = null,
                                 onTopPickLongPress = { pick ->
                                     pick.browseId?.let { browseId ->
                                         onShelfLongPress(

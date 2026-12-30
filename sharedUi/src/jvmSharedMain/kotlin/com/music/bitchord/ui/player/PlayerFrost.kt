@@ -120,6 +120,7 @@ internal fun FrostedPlayerFrame(
             CompositionLocalProvider(
                 LocalPlayerChrome provides chrome,
                 LocalChromeSoftened provides softened,
+                LocalPlayerOverlayPalette provides overlayPalette,
                 content = content,
             )
         }
