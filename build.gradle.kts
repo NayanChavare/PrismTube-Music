@@ -8,8 +8,8 @@
  * No "v" in the name — the in-app updater reads it as a number; the "v" is the
  * release tag's alone.
  */
-extra["bitchordVersionCode"] = 40401099
-extra["bitchordVersionName"] = "4.4.1"
+extra["bitchordVersionCode"] = 40500099
+extra["bitchordVersionName"] = "4.5.0"
 
 /*
  * Bump this by hand before cutting each sideloaded test build ("beta2",
