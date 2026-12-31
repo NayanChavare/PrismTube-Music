@@ -49,13 +49,13 @@ class MediaWidgetActions : BroadcastReceiver() {
         fun release() {
             if (!done.compareAndSet(false, true)) return
             MediaController.releaseFuture(future)
-            runCatching { pending.finish() }
+            try { pending.finish() } catch (_: Throwable) {}
         }
 
         future.addListener(
             {
                 runCatching { future.get() }.getOrNull()?.let { controller ->
-                    runCatching { controller.execute(action) }
+                    try { controller.execute(action) } catch (_: Throwable) {}
                 }
                 // Not released on the spot. The command has been sent, but the
                 // service still has a stream to resolve before it goes foreground

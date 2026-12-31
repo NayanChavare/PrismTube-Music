@@ -101,7 +101,7 @@ data class CustomizeArtworkTarget(
     val fallbackThumbnailUrl: String?,
 )
 
-enum class ArtworkPatternStyle(@StringRes val labelRes: Int) {
+enum class ArtworkPatternStyle(@param:StringRes val labelRes: Int) {
     AURORA(R.string.artwork_style_aurora),
     RIBBON(R.string.artwork_style_ribbon),
     BAUHAUS(R.string.artwork_style_geometry),
@@ -114,7 +114,7 @@ enum class ArtworkPatternStyle(@StringRes val labelRes: Int) {
 
 data class ArtworkColorTheme(
     val id: String,
-    @StringRes val labelRes: Int,
+    @param:StringRes val labelRes: Int,
     val bgStart: Int,
     val bgEnd: Int,
     val accent1: Int,

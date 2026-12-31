@@ -66,7 +66,7 @@ class MediaWidgetPill : AppWidgetProvider() {
             try {
                 render(app, ids)
             } finally {
-                runCatching { pending.finish() }
+                try { pending.finish() } catch (_: Throwable) {}
             }
         }
     }
@@ -239,7 +239,7 @@ class MediaWidgetPill : AppWidgetProvider() {
         }
 
         private fun AppWidgetManager.push(id: Int, views: RemoteViews) {
-            runCatching { updateAppWidget(id, views) }
+            try { updateAppWidget(id, views) } catch (_: Throwable) {}
         }
 
         private val ACTIONS = listOf(

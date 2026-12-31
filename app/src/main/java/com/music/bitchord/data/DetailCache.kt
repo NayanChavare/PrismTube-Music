@@ -89,7 +89,7 @@ object DetailCache {
     }
 
     internal fun flushForTesting() {
-        runCatching { writeExecutor.submit { }.get() }
+        try { writeExecutor.submit { }.get() } catch (_: Throwable) {}
     }
 
     /** Returns true when this browse id belongs to a remote cacheable page. */
@@ -156,7 +156,7 @@ object DetailCache {
             json.decodeFromString<CachedDetailDto>(raw).toEntry()
         }.onFailure {
             Log.w(TAG, "failed reading detail cache for $browseId: ${it.message}")
-            runCatching { file.delete() }
+            try { file.delete() } catch (_: Throwable) {}
         }.getOrNull() ?: return null
         synchronized(memoryLock) {
             memory[key] = parsed
@@ -240,7 +240,7 @@ object DetailCache {
         }
         val file = cacheFile(scopeKey, browseId) ?: return
         writeExecutor.execute {
-            runCatching { file.delete() }
+            try { file.delete() } catch (_: Throwable) {}
         }
     }
 
@@ -253,7 +253,7 @@ object DetailCache {
         }
         val dir = scopeDir(scopeKey) ?: return
         writeExecutor.execute {
-            runCatching { dir.deleteRecursively() }
+            try { dir.deleteRecursively() } catch (_: Throwable) {}
         }
     }
 
@@ -270,16 +270,16 @@ object DetailCache {
         val root = rootDir ?: return
         writeExecutor.execute {
             matched.forEach { scope ->
-                runCatching { scopeDir(scope)?.deleteRecursively() }
+                try { scopeDir(scope)?.deleteRecursively() } catch (_: Throwable) {}
             }
             val encodedPrefix = encodePart("$accountId:")
-            runCatching {
+            try {
                 root.listFiles().orEmpty().forEach { dir ->
                     if (dir.isDirectory && dir.name.startsWith(encodedPrefix)) {
                         dir.deleteRecursively()
                     }
                 }
-            }
+            } catch (_: Throwable) {}
         }
     }
 

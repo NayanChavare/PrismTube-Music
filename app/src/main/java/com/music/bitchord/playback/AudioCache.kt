@@ -237,13 +237,13 @@ object AudioCache {
         // format is taken to be current rather than wiped.
         val format = state.getInt(KEY_CACHE_FORMAT, -1)
         if (format in 0 until CACHE_FORMAT) {
-            cache.keys.toList().forEach { runCatching { cache.removeResource(it) } }
+            cache.keys.toList().forEach { try { cache.removeResource(it) } catch (_: Throwable) {} }
             TrackLog.d(TAG, "cleared the song cache for cache format $CACHE_FORMAT")
         }
         if (format != CACHE_FORMAT) state.edit().putInt(KEY_CACHE_FORMAT, CACHE_FORMAT).apply()
         if (state.getInt(KEY_MATCHING_SCHEMA, 0) < MATCHING_SCHEMA) {
             val stale = cache.keys.filter { it.endsWith(ALT_SUFFIX) }
-            stale.forEach { runCatching { cache.removeResource(it) } }
+            stale.forEach { try { cache.removeResource(it) } catch (_: Throwable) {} }
             state.edit().putInt(KEY_MATCHING_SCHEMA, MATCHING_SCHEMA).apply()
             TrackLog.d(TAG, "invalidated ${stale.size} source cache entries after matcher upgrade")
         }
@@ -296,7 +296,7 @@ object AudioCache {
         analysisHeadWant.clear()
         renditionKeys.clear()
         scope.launch {
-            cache.keys.toList().forEach { runCatching { cache.removeResource(it) } }
+            cache.keys.toList().forEach { try { cache.removeResource(it) } catch (_: Throwable) {} }
             _contentsChanged.value++
             withContext(Dispatchers.Main) { onComplete() }
         }
@@ -605,19 +605,19 @@ object AudioCache {
             playable.forEach { song ->
                 val base = cacheKeyBaseOf(song.videoId)
                 keys.filter { it == base || it.startsWith("$base#") }.forEach { key ->
-                    runCatching {
+                    try {
                         val meta = cache.getContentMetadata(key)
-                        if (meta.get(META_ORIGIN, null as String?) == null) return@runCatching
+                        if (meta.get(META_ORIGIN, null as String?) == null) return@forEach
                         if (meta.get(META_TITLE, null as String?) != null &&
                             meta.get(META_ART, null as String?) != null
                         ) {
-                            return@runCatching
+                            return@forEach
                         }
                         cache.applyContentMetadataMutations(
                             key,
                             ContentMetadataMutations().also { describe(it, song, null) },
                         )
-                    }
+                    } catch (_: Throwable) {}
                 }
             }
         }
@@ -642,15 +642,15 @@ object AudioCache {
         if (!::cache.isInitialized || uri?.scheme != "bitchord") return
         scope.launch {
             val key = keyFactory.buildCacheKey(DataSpec(uri))
-            runCatching {
+            try {
                 val meta = cache.getContentMetadata(key)
-                if (meta.get(META_ORIGIN, null as String?) == null) return@runCatching
-                if (meta.get(META_PLAYED, null as String?) != null) return@runCatching
+                if (meta.get(META_ORIGIN, null as String?) == null) return@launch
+                if (meta.get(META_PLAYED, null as String?) != null) return@launch
                 cache.applyContentMetadataMutations(
                     key,
                     ContentMetadataMutations().set(META_PLAYED, "1"),
                 )
-            }
+            } catch (_: Throwable) {}
         }
     }
 
@@ -2016,7 +2016,7 @@ object AudioCache {
 
         private fun closeUpstream() {
             if (isOpen) {
-                runCatching { dataSource.close() }
+                try { dataSource.close() } catch (_: Throwable) {}
                 isOpen = false
             }
         }

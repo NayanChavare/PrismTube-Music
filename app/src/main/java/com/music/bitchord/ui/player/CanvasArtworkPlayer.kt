@@ -137,7 +137,6 @@ private class Teardown {
  * flashing a black square over it. [CanvasArtwork.fallbackUrl] gets one try if
  * the first rendition won't decode.
  */
-@OptIn(UnstableApi::class)
 @Composable
 internal fun AndroidCanvasArtworkPlayer(
     canvas: CanvasArtwork,
@@ -1014,7 +1013,7 @@ internal fun newCanvasDecoder(context: Context, maxVideoSizePx: Int? = null): Ex
             .build()
         return player
     } catch (e: Exception) {
-        runCatching { player.release() }
+        try { player.release() } catch (_: Throwable) {}
         throw e
     }
 }
@@ -1046,13 +1045,13 @@ internal object NowPlayingCanvasDecoders {
             if (closed) return
             closed = true
             try {
-                runCatching { player.stop() }
+                try { player.stop() } catch (_: Throwable) {}
             } finally {
                 returnSlot()
             }
             handler.postDelayed(
                 {
-                    runCatching { player.release() }
+                    try { player.release() } catch (_: Throwable) {}
                     released = true
                     afterRelease()
                 },

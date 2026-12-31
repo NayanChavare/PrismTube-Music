@@ -140,7 +140,7 @@ class PoTokenGenerator(
                     }
                 } catch (t: Throwable) {
                     if (shouldRecreate) {
-                        runCatching { generator.close() }
+                        try { generator.close() } catch (_: Throwable) {}
                         webPoTokenGenerator = null
                     }
                     throw t

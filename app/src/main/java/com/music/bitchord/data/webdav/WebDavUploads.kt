@@ -131,7 +131,7 @@ object WebDavUploads {
                     set(song.videoId, TrackState.Failed(it.message ?: "Upload failed"))
                     failed++
                 },
-            )
+            ).let { }
         }
         val summary = Summary(uploaded, skipped, failed)
         // Replaces the progress row in the shade with the batch result.
@@ -206,7 +206,7 @@ object WebDavUploads {
         return Sendable(
             UploadSource(stream, staged.length().takeIf { it > 0 } ?: -1),
         ) {
-            runCatching { stream.close() }
+            try { stream.close() } catch (_: Throwable) {}
             staged.delete()
         }
     }
@@ -221,7 +221,7 @@ object WebDavUploads {
                 retriever.setDataSource(context, uri)
             }
             retriever.embeddedPicture != null
-        }.getOrDefault(false).also { runCatching { retriever.release() } }
+        }.getOrDefault(false).also { try { retriever.release() } catch (_: Throwable) {} }
     }
 
     private suspend fun sendBytes(

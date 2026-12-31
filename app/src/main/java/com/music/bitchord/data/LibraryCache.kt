@@ -73,7 +73,7 @@ object LibraryCache {
     }
 
     internal fun flushForTesting() {
-        runCatching { writeExecutor.submit { }.get() }
+        try { writeExecutor.submit { }.get() } catch (_: Throwable) {}
     }
 
     fun isFresh(entry: CachedLibraryEntry, nowMs: Long = System.currentTimeMillis()): Boolean =
@@ -96,7 +96,7 @@ object LibraryCache {
             json.decodeFromString<CachedLibraryDto>(raw).toEntry()
         }.onFailure {
             Log.w(TAG, "failed reading library cache: ${it.message}")
-            runCatching { file.delete() }
+            try { file.delete() } catch (_: Throwable) {}
         }.getOrNull() ?: return null
         if (memory.size >= 16 && !memory.containsKey(scopeKey)) {
             val oldest = memory.entries.minByOrNull { it.value.cachedAtMs }?.key
@@ -182,12 +182,12 @@ object LibraryCache {
         pending.incrementAndGet()
         writeExecutor.execute {
             try {
-                victimScopes.forEach { scope -> runCatching { cacheFile(scope)?.delete() } }
-                runCatching {
+                victimScopes.forEach { scope -> try { cacheFile(scope)?.delete() } catch (_: Throwable) {} }
+                try {
                     root.listFiles().orEmpty().forEach { file ->
                         if (file.name.startsWith(encodedPrefix)) file.delete()
                     }
-                }
+                } catch (_: Throwable) {}
             } finally {
                 pending.decrementAndGet()
             }
@@ -201,9 +201,9 @@ object LibraryCache {
         pendingClearAll.incrementAndGet()
         writeExecutor.execute {
             try {
-                runCatching {
+                try {
                     root.listFiles().orEmpty().forEach { it.delete() }
-                }
+                } catch (_: Throwable) {}
             } finally {
                 pendingClearAll.decrementAndGet()
             }

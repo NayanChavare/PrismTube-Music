@@ -112,10 +112,10 @@ internal class MixerTransport private constructor(
     }
 
     override fun release() {
-        runCatching { track.removeOnRoutingChangedListener(routing) }
-        runCatching { manager.removeOnPreferredMixerAttributesChangedListener(mixerListener) }
-        runCatching { track.release() }
-        runCatching { manager.clearPreferredMixerAttributes(ATTRIBUTES, device) }
+        try { track.removeOnRoutingChangedListener(routing) } catch (_: Throwable) {}
+        try { manager.removeOnPreferredMixerAttributesChangedListener(mixerListener) } catch (_: Throwable) {}
+        try { track.release() } catch (_: Throwable) {}
+        try { manager.clearPreferredMixerAttributes(ATTRIBUTES, device) } catch (_: Throwable) {}
     }
 
     private fun checkRoute() {
@@ -217,8 +217,8 @@ internal class MixerTransport private constructor(
                     bufferSizeFrames = (track.bufferSizeInFrames).toLong(),
                 )
             } catch (error: Exception) {
-                runCatching { track?.release() }
-                runCatching { manager.clearPreferredMixerAttributes(ATTRIBUTES, usb) }
+                try { track?.release() } catch (_: Throwable) {}
+                try { manager.clearPreferredMixerAttributes(ATTRIBUTES, usb) } catch (_: Throwable) {}
                 throw error as? BitPerfectTransportException ?: BitPerfectTransportException("format", error)
             }
         }

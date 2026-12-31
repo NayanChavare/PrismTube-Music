@@ -223,7 +223,7 @@ object WebDavClient {
                 if (response.code != 207 && response.code !in 200..299) {
                     throw WebDavException("Listing failed with ${response.code}")
                 }
-                val body = response.body?.string().orEmpty()
+                val body = response.body.string()
                 if (body.isBlank()) return@runCatching emptyList()
                 parseMultistatus(body, dirUrl)
             }
@@ -294,7 +294,7 @@ object WebDavClient {
     }
 
     private fun DocumentBuilderFactory.harden(feature: String, value: Boolean) {
-        runCatching { setFeature(feature, value) }
+        try { setFeature(feature, value) } catch (_: Throwable) {}
     }
 
     fun resolveHref(baseUrl: String, href: String): String {

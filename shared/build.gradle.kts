@@ -2,12 +2,19 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
-    id("com.android.library")
+    id("com.android.kotlin.multiplatform.library")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 kotlin {
-    androidTarget {
+    android {
+        namespace = "com.music.bitchord.shared"
+        compileSdk = 37
+        // Without a minSdk the library's manifest has no <uses-sdk>, which the
+        // manifest merger reads as targetSdk < 4 and answers by granting every app
+        // that depends on it READ_PHONE_STATE — a permission nothing here uses.
+        minSdk = 31
+        withHostTest {}
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
@@ -24,7 +31,7 @@ kotlin {
     applyDefaultHierarchyTemplate()
 
     sourceSets {
-        val jvmSharedMain by creating {
+        val jvmSharedMain = create("jvmSharedMain") {
             dependsOn(commonMain.get())
             dependencies {
                 // The network stack the lyrics providers and the YouTube Music
@@ -44,7 +51,7 @@ kotlin {
 
         commonMain.dependencies {
             // Models in this module intentionally have no Android or Compose dependency.
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -52,16 +59,5 @@ kotlin {
         jvmTest.dependencies {
             implementation("com.squareup.okhttp3:mockwebserver:5.3.2")
         }
-    }
-}
-
-android {
-    namespace = "com.music.bitchord.shared"
-    compileSdk = 36
-    // Without a minSdk the library's manifest has no <uses-sdk>, which the
-    // manifest merger reads as targetSdk < 4 and answers by granting every app
-    // that depends on it READ_PHONE_STATE — a permission nothing here uses.
-    defaultConfig {
-        minSdk = 31
     }
 }

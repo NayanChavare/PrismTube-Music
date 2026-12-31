@@ -64,17 +64,17 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
     }
 
     private fun closeV8Runtime() {
-        runCatching { v8Isolate?.close() }
+        try { v8Isolate?.close() } catch (_: Throwable) {}
         v8Isolate = null
         libsLoaded = false
         loadedPlayerHash = null
-        runCatching { v8Sandbox?.close() }
+        try { v8Sandbox?.close() } catch (_: Throwable) {}
         v8Sandbox = null
     }
 
     private fun closeIdleRuntimes() {
         closeV8Runtime()
-        runCatching { quickJs?.close() }
+        try { quickJs?.close() } catch (_: Throwable) {}
         quickJs = null
         quickLibsLoaded = false
         quickLoadedHash = null
@@ -251,7 +251,7 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
     private fun savePreprocessedFromOutput(playerHash: String, rawJson: String) {
         val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull() ?: return
         val pre = (root["preprocessed_player"] as? JsonPrimitive)?.contentOrNull ?: return
-        runCatching {
+        try {
             val out = preprocessedFile(playerHash)
             val tmp = File(app.cacheDir, "${out.name}.tmp")
             tmp.writeText(pre)
@@ -259,7 +259,7 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
             app.cacheDir.listFiles { f ->
                 f.name.startsWith("morphe_preprocessed_") && f.name != out.name
             }?.forEach { it.delete() }
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun buildSolverRequest(nParams: List<String>, sParams: List<String>): String? {

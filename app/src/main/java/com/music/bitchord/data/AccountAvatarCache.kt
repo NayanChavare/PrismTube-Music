@@ -113,7 +113,7 @@ object AccountAvatarCache {
         val prefix = "${hash(accountId)}_"
         urlMemory.keys.removeAll { it.startsWith(prefix) }
         dir.listFiles { file -> file.name.startsWith(prefix) }?.forEach { file ->
-            runCatching { file.delete() }
+            try { file.delete() } catch (_: Throwable) {}
         }
     }
 

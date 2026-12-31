@@ -61,7 +61,7 @@ object TtmlLyrics {
             harden("http://xml.org/sax/features/external-general-entities", false)
             harden("http://xml.org/sax/features/external-parameter-entities", false)
             harden(XMLConstants.FEATURE_SECURE_PROCESSING)
-            runCatching { isExpandEntityReferences = false }
+            try { isExpandEntityReferences = false } catch (_: Throwable) {}
         }
         val document = factory.newDocumentBuilder().parse(InputSource(StringReader(ttml)))
         val paragraphs = document.getElementsByTagName("p")
@@ -83,7 +83,7 @@ object TtmlLyrics {
 
     /** One optional parser feature, set if this parser has it. */
     private fun DocumentBuilderFactory.harden(feature: String, value: Boolean = true) {
-        runCatching { setFeature(feature, value) }
+        try { setFeature(feature, value) } catch (_: Throwable) {}
     }
 
     /**

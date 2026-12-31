@@ -77,7 +77,7 @@ class SmbDataSource : BaseDataSource(/* isNetwork = */ true) {
 
     override fun close() {
         openedUri = null
-        runCatching { file?.close() }
+        try { file?.close() } catch (_: Throwable) {}
         file = null
         transferEnded()
     }

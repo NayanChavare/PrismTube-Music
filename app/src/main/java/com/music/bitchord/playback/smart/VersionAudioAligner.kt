@@ -297,7 +297,7 @@ object VersionAudioAligner {
 
     private fun safeClose(ds: MediaDataSource?) {
         if (ds != null) {
-            runCatching { ds.close() }
+            try { ds.close() } catch (_: Throwable) {}
         }
     }
 

@@ -86,7 +86,7 @@ internal class UsbDirectTransport private constructor(
     @Volatile private var failure: String? = null
     private var lastFrames = 0L
 
-    private val control = UsbControl { input, request, value, index, data ->
+    private val control: UsbControl = UsbControl { input, request, value, index, data ->
         val reply = UsbDirectNative.control(handle, input, request, value, index, data)
         if (input) reply.copyInto(data)
     }
@@ -132,13 +132,13 @@ internal class UsbDirectTransport private constructor(
         // the next owner, Android's driver or another app, expects that level.
         // Pointless once it is unplugged, and a closed handle cannot be asked.
         if (handle != 0L && failure == null) {
-            volumeControl?.let { volume -> runCatching { synchronized(volume) { volume.restore(control) } } }
+            volumeControl?.let { volume -> try { synchronized(volume) { volume.restore(control) } } catch (_: Throwable) {} }
         }
         // The worker joins (cancelling and acknowledging every transfer, then
         // releasing the interfaces) before Android closes the descriptor.
         if (handle != 0L) UsbDirectNative.close(handle)
         handle = 0
-        runCatching { connection.close() }
+        try { connection.close() } catch (_: Throwable) {}
     }
 
     private inline fun <T> call(block: () -> T): T {
@@ -198,7 +198,7 @@ internal class UsbDirectTransport private constructor(
                     } catch (error: Throwable) {
                         // Startup attenuation already succeeded; never leave the
                         // DAC quieter because the remembered level was refused.
-                        runCatching { volume.restore(control) }
+                        try { volume.restore(control) } catch (_: Throwable) {}
                         throw BitPerfectTransportException("volume_restore", error)
                     }
                 }
@@ -213,7 +213,7 @@ internal class UsbDirectTransport private constructor(
                 )
             } catch (error: Exception) {
                 if (handle != 0L) UsbDirectNative.close(handle)
-                runCatching { connection.close() }
+                try { connection.close() } catch (_: Throwable) {}
                 throw error as? BitPerfectTransportException ?: BitPerfectTransportException("unsupported", error)
             }
         }

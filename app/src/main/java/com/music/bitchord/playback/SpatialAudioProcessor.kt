@@ -318,7 +318,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         apX3R = ensureBuffer(apX3R, apM3R + 2)
         apY3R = ensureBuffer(apY3R, apM3R + 2)
 
-        onFlush()
+        clearDspState()
     }
 
     /**
@@ -337,7 +337,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         if (!lastEnabled) {
             // Clear stale ring/filter histories when re-enabled after bypass so
             // no ghost burst from an earlier track leaks out.
-            onFlush()
+            clearDspState()
             lastEnabled = true
         }
 
@@ -1133,7 +1133,11 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
-    override fun onFlush() {
+    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
+        clearDspState()
+    }
+
+    private fun clearDspState() {
         delayItdSide.fill(0f)
         delayAmb.fill(0f)
         writeIndex = 0

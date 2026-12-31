@@ -137,6 +137,6 @@ internal class DrainSupervisor(
         reporterJob?.cancel()
         reporterJob = null
         clearNotification()
-        stopService(latestStartId)
+        stopService(latestStartId).let { }
     }
 }

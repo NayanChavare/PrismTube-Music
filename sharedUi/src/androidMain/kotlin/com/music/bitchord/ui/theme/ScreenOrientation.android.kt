@@ -9,6 +9,7 @@ import android.view.OrientationEventListener
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 
 private class ActivityOrientation(private val activity: Activity) : ScreenOrientation {
@@ -83,3 +84,6 @@ actual fun rememberScreenOrientation(): ScreenOrientation {
     DisposableEffect(orientation) { onDispose { orientation.release() } }
     return orientation
 }
+
+@Composable
+actual fun rememberIsTablet(): Boolean = LocalConfiguration.current.smallestScreenWidthDp >= 600

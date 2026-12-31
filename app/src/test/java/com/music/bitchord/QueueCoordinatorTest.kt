@@ -527,7 +527,7 @@ class QueueCoordinatorTest {
                 "getMediaItemAt" -> items[args[0] as Int]
                 "getCurrentMediaItem" -> items.getOrNull(activeIndex)
                 "setMediaItems" -> {
-                    val newItems = args[0] as List<MediaItem>
+                    val newItems = (args[0] as? List<*>)?.filterIsInstance<MediaItem>() ?: emptyList()
                     val startIndex = args[1] as Int
                     items.clear()
                     items.addAll(newItems)
@@ -796,7 +796,7 @@ class QueueCoordinatorTest {
                 }
                 "setMediaItems" -> {
                     @Suppress("UNCHECKED_CAST")
-                    val newItems = args[0] as List<MediaItem>
+                    val newItems = (args[0] as? List<*>)?.filterIsInstance<MediaItem>() ?: emptyList()
                     val startIndex = args[1] as Int
                     queueEditCallCount++
                     items.clear()

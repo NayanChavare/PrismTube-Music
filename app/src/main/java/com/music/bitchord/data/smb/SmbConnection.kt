@@ -28,9 +28,9 @@ object SmbConnection {
 
     @Synchronized
     fun invalidate() {
-        runCatching { share?.close() }
-        runCatching { connection?.close() }
-        runCatching { client?.close() }
+        try { share?.close() } catch (_: Throwable) {}
+        try { connection?.close() } catch (_: Throwable) {}
+        try { client?.close() } catch (_: Throwable) {}
         share = null
         connection = null
         client = null
@@ -70,7 +70,7 @@ object SmbConnection {
             share = diskShare
             return diskShare
         } catch (e: Throwable) {
-            runCatching { newClient.close() }
+            try { newClient.close() } catch (_: Throwable) {}
             throw e
         }
     }

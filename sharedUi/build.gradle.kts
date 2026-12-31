@@ -31,14 +31,20 @@ val CMP_DESKTOP =
 
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
-    id("com.android.library")
+    id("com.android.kotlin.multiplatform.library")
     id("org.jetbrains.compose")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 kotlin {
-    androidTarget {
+    android {
+        namespace = "com.music.bitchord.sharedui"
+        compileSdk = 37
+        minSdk = 31
+        androidResources {
+            enable = true
+        }
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
@@ -59,7 +65,7 @@ kotlin {
     sourceSets {
         // Both targets are JVMs, so the UI is written once against the JDK here
         // rather than in commonMain.
-        val jvmSharedMain by creating {
+        val jvmSharedMain = create("jvmSharedMain") {
             dependsOn(commonMain.get())
         }
         androidMain.get().dependsOn(jvmSharedMain)
@@ -78,8 +84,8 @@ kotlin {
             api("io.coil-kt.coil3:coil-compose:3.0.4")
             api("dev.chrisbanes.haze:haze:1.3.1")
             api("dev.chrisbanes.haze:haze-materials:1.3.1")
-            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
         }
         // Compiled against what the desktop actually resolves, not the phone's
         // pin — see the CMP_DESKTOP comment at the top of this file. Skia's
@@ -99,14 +105,6 @@ kotlin {
             implementation("androidx.appcompat:appcompat:1.7.0")
             implementation("androidx.palette:palette-ktx:1.0.0")
         }
-    }
-}
-
-android {
-    namespace = "com.music.bitchord.sharedui"
-    compileSdk = 36
-    defaultConfig {
-        minSdk = 31
     }
 }
 

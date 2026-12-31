@@ -22,8 +22,11 @@ import com.music.bitchord.ui.theme.isMaterialExpressiveSupported
 import java.io.File
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 
 /**
@@ -709,6 +712,9 @@ object AppSettings {
      * one here was a measurable slice of cold start.
      */
     private lateinit var appFilesDir: File
+    private val lyricsCachePersistLock = Any()
+    private var lyricsCacheReady = false
+    private var pendingLyricsPersist = false
 
     fun init(context: Context, authStore: AuthStore) {
         val appContext = context.applicationContext
@@ -726,7 +732,37 @@ object AppSettings {
             persistLyricsCaches(providerJson, lyricsJson)
         }
         readAll()
+        loadLyricsCacheAsync()
         watchConnection(context)
+    }
+
+    private fun loadLyricsCacheAsync() {
+        val providerJson = prefs.getString(KEY_LYRICS_PROVIDER_CACHE, null)
+        val epoch = LyricsRepository.currentCacheEpoch()
+        synchronized(lyricsCachePersistLock) {
+            lyricsCacheReady = false
+            pendingLyricsPersist = false
+        }
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                LyricsRepository.importProviderCache(
+                    providerJson = providerJson,
+                    lyricsCacheJson = readLyricsCacheFile(),
+                    mergeIfUnchangedSince = epoch,
+                )
+            } finally {
+                val shouldPersist = synchronized(lyricsCachePersistLock) {
+                    lyricsCacheReady = true
+                    pendingLyricsPersist.also { pendingLyricsPersist = false }
+                }
+                if (shouldPersist) {
+                    persistLyricsCaches(
+                        LyricsRepository.exportProviderCacheJson(),
+                        LyricsRepository.exportCachedLyricsJson(),
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -873,10 +909,6 @@ object AppSettings {
         }.getOrDefault(LastPlayerScreen.MAIN)
         syncedLyrics.value = true
         lastSelectedTab.value = prefs.getInt(KEY_LAST_SELECTED_TAB, 0).let { if (it in 0..3) it else 0 }
-        LyricsRepository.importProviderCache(
-            providerJson = prefs.getString(KEY_LYRICS_PROVIDER_CACHE, null),
-            lyricsCacheJson = readLyricsCacheFile(),
-        )
         lyricsSources.value = readLyricsSources()
         lyricsSourceOrder.value = readLyricsSourceOrder()
         prioritizeSyllableSync.value = prefs.getBoolean(KEY_PRIORITIZE_SYLLABLE_SYNC, false)
@@ -997,7 +1029,7 @@ object AppSettings {
             }.getOrNull()
         }
         refresh()
-        runCatching {
+        try {
             manager.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) = refresh()
@@ -1008,7 +1040,7 @@ object AppSettings {
                     ) = refresh()
                 },
             )
-        }
+        } catch (_: Throwable) {}
     }
 
     fun setAutoplay(value: Boolean) {
@@ -1308,17 +1340,23 @@ object AppSettings {
     }
 
     private fun persistLyricsCaches(providerJson: String, lyricsJson: String) {
+        synchronized(lyricsCachePersistLock) {
+            if (!lyricsCacheReady) {
+                pendingLyricsPersist = true
+                return
+            }
+        }
         if (this::prefs.isInitialized) {
             prefs.edit().putString(KEY_LYRICS_PROVIDER_CACHE, providerJson).apply()
         }
         if (this::appFilesDir.isInitialized) {
-            runCatching {
+            try {
                 val file = File(appFilesDir, LYRICS_CACHE_FILE)
                 val tmp = File(appFilesDir, "$LYRICS_CACHE_FILE.tmp")
                 tmp.writeText(lyricsJson)
                 if (file.exists()) file.delete()
                 tmp.renameTo(file)
-            }
+            } catch (_: Throwable) {}
         }
     }
 

@@ -308,7 +308,7 @@ private class HapticDevice private constructor(
                     enabled.set(read())
                 }
             }
-            runCatching { resolver.registerContentObserver(uri, false, observer) }
+            try { resolver.registerContentObserver(uri, false, observer) } catch (_: Throwable) {}
             return { enabled.get() }
         }
     }

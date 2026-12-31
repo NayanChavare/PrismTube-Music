@@ -644,7 +644,7 @@ object LocalMediaRepository {
         var trackNumber: Int? = null
         var embeddedArt: String? = null
 
-        runCatching {
+        try {
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(context, Uri.parse(uriStr))
@@ -681,7 +681,7 @@ object LocalMediaRepository {
             } finally {
                 retriever.release()
             }
-        }
+        } catch (_: Throwable) {}
 
         return Song(
             videoId = uriStr,

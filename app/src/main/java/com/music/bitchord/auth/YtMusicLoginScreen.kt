@@ -90,10 +90,10 @@ fun YtMusicLoginScreen(
         onDispose {
             val current = webView
             webView = null
-            runCatching {
+            try {
                 current?.stopLoading()
                 current?.destroy()
-            }
+            } catch (_: Throwable) {}
         }
     }
     val currentOnCaptured by rememberUpdatedState(onCaptured)
@@ -120,11 +120,10 @@ fun YtMusicLoginScreen(
                     clearCache(true)
                     clearHistory()
                     clearFormData()
-                    runCatching { WebViewDatabase.getInstance(context).clearHttpAuthUsernamePassword() }
+                    try { WebViewDatabase.getInstance(context).clearHttpAuthUsernamePassword() } catch (_: Throwable) {}
                 }
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.databaseEnabled = true
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
                 // Remove embedded WebView marker (`; wv)`) so Google Login allows modern 2FA/passkeys.
@@ -132,11 +131,11 @@ fun YtMusicLoginScreen(
                     .replace("; wv)", ")")
                     .replace("Version/4.0 ", "")
                 val viewInstance = this
-                runCatching {
+                try {
                     val cm = CookieManager.getInstance()
                     cm.setAcceptCookie(true)
                     cm.setAcceptThirdPartyCookies(viewInstance, true)
-                }
+                } catch (_: Throwable) {}
                 webChromeClient = QuietWebChromeClient()
                 configureWebView(this)
 
@@ -211,10 +210,10 @@ fun YtMusicLoginScreen(
         },
         onRelease = { view ->
             if (webView === view) webView = null
-            runCatching {
+            try {
                 view.stopLoading()
                 view.destroy()
-            }
+            } catch (_: Throwable) {}
         },
     )
 }

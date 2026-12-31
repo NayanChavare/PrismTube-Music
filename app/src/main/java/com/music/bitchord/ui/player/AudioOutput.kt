@@ -126,7 +126,7 @@ internal fun rememberAndroidAudioOutputs(): List<AudioOutputDevice> {
         onDispose {
             lifecycle.removeObserver(resumeObserver)
             manager.unregisterAudioDeviceCallback(deviceCallback)
-            runCatching { context.unregisterReceiver(receiver) }
+            try { context.unregisterReceiver(receiver) } catch (_: Throwable) {}
             handler.removeCallbacksAndMessages(null)
         }
     }

@@ -39,7 +39,7 @@ internal class FailedOpenCache(
         val now = clock()
         if (failedAt.size >= 128 && key !in failedAt) {
             failedAt.entries.removeIf { now - it.value >= ttlMs }
-            if (failedAt.size >= 128) failedAt.entries.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
+            if (failedAt.size >= 128) failedAt.entries.iterator().let { if (it.hasNext()) { it.next().let { _ -> it.remove() } } }
         }
         failedAt[key] = now
     }

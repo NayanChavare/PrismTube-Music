@@ -638,6 +638,9 @@ object LyricsRepository {
     private const val CACHE_VERSION = 5
 
     private val cacheLock = Any()
+    private var cacheEpoch = 0L
+
+    fun currentCacheEpoch(): Long = synchronized(cacheLock) { cacheEpoch }
 
     @Volatile
     private var preferredAppleSource: LyricsSource? = null
@@ -744,65 +747,106 @@ object LyricsRepository {
         lyricsJson.encodeToString(LyricsCachePayload(version = CACHE_VERSION, entries = persistedLyrics.values.toList()))
     }
 
-    fun importProviderCache(providerJson: String?, lyricsCacheJson: String? = null) {
-        if (!providerJson.isNullOrBlank()) {
-            runCatching { lyricsJson.decodeFromString(ProviderCachePayload.serializer(), providerJson) }
-                .getOrNull()?.let { payload ->
-                    synchronized(cacheLock) {
-                        preferredAppleSource = null
-                        preferredFallbackSource = null
-                        artistAppleSources.clear()
-                        artistFallbackSources.clear()
-                        trackSources.clear()
-                        trackUrls.clear()
-                        trackIsrcs.clear()
-                        // Drop legacy v1 caches where non-Apple fallbacks shadowed Apple providers.
-                        if (payload.version >= CACHE_VERSION) {
-                            preferredAppleSource = payload.preferredApple
-                                ?.let { name -> LyricsSource.entries.firstOrNull { it.name == name && !it.hidden && it.wordSynced } }
-                            payload.appleArtists.forEach { (k, v) ->
-                                LyricsSource.entries.firstOrNull { it.name == v && !it.hidden && it.wordSynced }
-                                    ?.let { artistAppleSources[k] = it }
-                            }
-                            preferredFallbackSource = payload.preferredFallback
-                                ?.let { name -> LyricsSource.entries.firstOrNull { it.name == name && !it.hidden && !it.wordSynced } }
-                            payload.fallbackArtists.forEach { (k, v) ->
-                                LyricsSource.entries.firstOrNull { it.name == v && !it.hidden && !it.wordSynced }
-                                    ?.let { artistFallbackSources[k] = it }
-                            }
-                            payload.tracks.forEach { (k, v) ->
-                                LyricsSource.entries.firstOrNull { it.name == v && !it.hidden }
-                                    ?.let { trackSources[k] = it }
-                            }
-                            payload.trackUrls.forEach { (k, v) ->
-                                if (k.isNotBlank() && v.isNotBlank()) trackUrls[k] = v
-                            }
-                            payload.trackIsrcs.forEach { (k, v) ->
-                                if (k.isNotBlank() && v.isNotBlank()) trackIsrcs[k] = v
-                            }
-                        }
-                    }
-                }
+    fun importProviderCache(
+        providerJson: String?,
+        lyricsCacheJson: String? = null,
+        mergeIfUnchangedSince: Long? = null,
+    ) {
+        val providerPayload = if (!providerJson.isNullOrBlank()) {
+            try {
+                lyricsJson.decodeFromString(ProviderCachePayload.serializer(), providerJson)
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
         }
-        if (!lyricsCacheJson.isNullOrBlank()) {
-            runCatching { lyricsJson.decodeFromString(LyricsCachePayload.serializer(), lyricsCacheJson) }
-                .getOrNull()?.let { payload ->
-                    synchronized(cacheLock) {
-                        persistedLyrics.clear()
-                        if (payload.version >= CACHE_VERSION) {
-                            payload.entries.takeLast(MAX_PERSISTED_LYRICS).forEach { entry ->
-                                if (entry.key.isNotBlank() && entry.lines.isNotEmpty()) {
-                                    persistedLyrics[entry.key] = entry
-                                }
-                            }
+        val lyricsPayload = if (!lyricsCacheJson.isNullOrBlank()) {
+            try {
+                lyricsJson.decodeFromString(LyricsCachePayload.serializer(), lyricsCacheJson)
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+        if (providerPayload == null && lyricsPayload == null) return
+        val merge = mergeIfUnchangedSince != null
+        synchronized(cacheLock) {
+            if (merge && cacheEpoch != mergeIfUnchangedSince) return
+            providerPayload?.let { payload ->
+                if (!merge) {
+                    preferredAppleSource = null
+                    preferredFallbackSource = null
+                    artistAppleSources.clear()
+                    artistFallbackSources.clear()
+                    trackSources.clear()
+                    trackUrls.clear()
+                    trackIsrcs.clear()
+                }
+                // Drop legacy v1 caches where non-Apple fallbacks shadowed Apple providers.
+                if (payload.version >= CACHE_VERSION) {
+                    if (preferredAppleSource == null) {
+                        preferredAppleSource = payload.preferredApple
+                            ?.let { name -> LyricsSource.entries.firstOrNull { it.name == name && !it.hidden && it.wordSynced } }
+                    }
+                    val existingAppleArtists = if (merge) artistAppleSources.toMap() else emptyMap()
+                    if (merge) artistAppleSources.clear()
+                    payload.appleArtists.forEach { (k, v) ->
+                        LyricsSource.entries.firstOrNull { it.name == v && !it.hidden && it.wordSynced }
+                            ?.let { artistAppleSources[k] = it }
+                    }
+                    existingAppleArtists.forEach { (k, v) -> artistAppleSources[k] = v }
+                    if (preferredFallbackSource == null) {
+                        preferredFallbackSource = payload.preferredFallback
+                            ?.let { name -> LyricsSource.entries.firstOrNull { it.name == name && !it.hidden && !it.wordSynced } }
+                    }
+                    val existingFallbackArtists = if (merge) artistFallbackSources.toMap() else emptyMap()
+                    if (merge) artistFallbackSources.clear()
+                    payload.fallbackArtists.forEach { (k, v) ->
+                        LyricsSource.entries.firstOrNull { it.name == v && !it.hidden && !it.wordSynced }
+                            ?.let { artistFallbackSources[k] = it }
+                    }
+                    existingFallbackArtists.forEach { (k, v) -> artistFallbackSources[k] = v }
+                    val existingTracks = if (merge) trackSources.toMap() else emptyMap()
+                    if (merge) trackSources.clear()
+                    payload.tracks.forEach { (k, v) ->
+                        LyricsSource.entries.firstOrNull { it.name == v && !it.hidden }
+                            ?.let { trackSources[k] = it }
+                    }
+                    existingTracks.forEach { (k, v) -> trackSources[k] = v }
+                    val existingUrls = if (merge) trackUrls.toMap() else emptyMap()
+                    if (merge) trackUrls.clear()
+                    payload.trackUrls.forEach { (k, v) ->
+                        if (k.isNotBlank() && v.isNotBlank()) trackUrls[k] = v
+                    }
+                    existingUrls.forEach { (k, v) -> trackUrls[k] = v }
+                    val existingIsrcs = if (merge) trackIsrcs.toMap() else emptyMap()
+                    if (merge) trackIsrcs.clear()
+                    payload.trackIsrcs.forEach { (k, v) ->
+                        if (k.isNotBlank() && v.isNotBlank()) trackIsrcs[k] = v
+                    }
+                    existingIsrcs.forEach { (k, v) -> trackIsrcs[k] = v }
+                }
+            }
+            lyricsPayload?.let { payload ->
+                val existingLyrics = if (merge) persistedLyrics.toMap() else emptyMap()
+                persistedLyrics.clear()
+                if (payload.version >= CACHE_VERSION) {
+                    payload.entries.takeLast(MAX_PERSISTED_LYRICS).forEach { entry ->
+                        if (entry.key.isNotBlank() && entry.lines.isNotEmpty()) {
+                            persistedLyrics[entry.key] = entry
                         }
                     }
                 }
+                existingLyrics.forEach { (k, v) -> persistedLyrics[k] = v }
+            }
         }
     }
 
     fun clearSyncedCache() {
         synchronized(cacheLock) {
+            cacheEpoch++
             preferredAppleSource = null
             preferredFallbackSource = null
             artistAppleSources.clear()

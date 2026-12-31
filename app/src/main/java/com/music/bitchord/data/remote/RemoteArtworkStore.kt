@@ -39,8 +39,7 @@ object RemoteArtworkStore {
             val it = memory.entries.iterator()
             var removed = 0
             while (it.hasNext() && removed < MAX_MEMORY_ENTRIES / 4) {
-                it.next()
-                it.remove()
+                it.next().let { _ -> it.remove() }
                 removed++
             }
         }
@@ -93,7 +92,7 @@ object RemoteArtworkStore {
             runCatching {
                 file.outputStream().use { it.write(picture.bytes) }
                 evict(dir)
-            }.getOrNull() ?: return@withContext null
+            }.getOrElse { return@withContext null }
             Uri.fromFile(file).toString()
         }
 

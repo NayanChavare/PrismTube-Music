@@ -103,7 +103,7 @@ internal fun QueueSwipeRow(
     fun accessibilityAction(label: String, action: QueueSwipeAction) = CustomAccessibilityAction(label) {
         val target = currentTrack
         if (!currentEnabled || !currentCanCommit(target, action)) return@CustomAccessibilityAction false
-        scope.launch { currentCommit(target, action) }
+        scope.launch { currentCommit(target, action).let { } }
         true
     }
 

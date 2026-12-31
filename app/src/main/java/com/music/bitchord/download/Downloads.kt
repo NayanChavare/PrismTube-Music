@@ -247,7 +247,7 @@ object Downloads {
         // wake the app for the rest of the install after the first download.
         if (pendingJobs.isEmpty()) {
             appContext?.let { context ->
-                runCatching { WorkManager.getInstance(context).cancelUniqueWork(RECOVERY_PERIODIC_WORK) }
+                try { WorkManager.getInstance(context).cancelUniqueWork(RECOVERY_PERIODIC_WORK) } catch (_: Throwable) {}
             }
         }
     }

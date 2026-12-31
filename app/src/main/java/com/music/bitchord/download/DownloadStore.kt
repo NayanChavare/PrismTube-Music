@@ -385,7 +385,7 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
         fun abort() {
             try {
                 part?.delete()
-                if (part == null) runCatching { context.contentResolver.delete(uri, null, null) }
+                if (part == null) try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
             } finally {
                 releaseOnce()
             }

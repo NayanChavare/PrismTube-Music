@@ -93,7 +93,7 @@ abstract class MediaWidget : AppWidgetProvider() {
             try {
                 render(app, ids, fallback, SystemClock.elapsedRealtime() + BROADCAST_BUDGET_MS)
             } finally {
-                runCatching { pending.finish() }
+                try { pending.finish() } catch (_: Throwable) {}
             }
         }
     }
@@ -341,7 +341,7 @@ abstract class MediaWidget : AppWidgetProvider() {
          * escaping exception is a crash.
          */
         private fun AppWidgetManager.push(id: Int, views: RemoteViews) {
-            runCatching { updateAppWidget(id, views) }
+            try { updateAppWidget(id, views) } catch (_: Throwable) {}
         }
 
         // ---- measuring ----

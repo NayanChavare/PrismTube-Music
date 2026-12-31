@@ -295,12 +295,12 @@ fun SettingsScreen(
         ActivityResultContracts.OpenDocumentTree(),
     ) { folder ->
         if (folder == null) return@rememberLauncherForActivityResult
-        runCatching {
+        try {
             context.contentResolver.takePersistableUriPermission(
                 folder,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION,
             )
-        }
+        } catch (_: Throwable) {}
         AppSettings.setLocalMusicFolderUri(folder.toString())
     }
 

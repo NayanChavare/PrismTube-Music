@@ -100,7 +100,7 @@ internal class ExclusiveTransport private constructor(
     }
 
     override fun release() {
-        runCatching { manager.unregisterAudioDeviceCallback(route) }
+        try { manager.unregisterAudioDeviceCallback(route) } catch (_: Throwable) {}
         if (handle != 0L) ExclusiveNative.close(handle)
         handle = 0
     }

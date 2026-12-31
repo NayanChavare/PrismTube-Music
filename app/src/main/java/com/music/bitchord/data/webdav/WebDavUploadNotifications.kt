@@ -80,13 +80,13 @@ object WebDavUploadNotifications {
     }
 
     fun cancel(context: Context) {
-        runCatching {
+        try {
             context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun post(context: Context, notification: android.app.Notification) {
-        runCatching {
+        try {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             manager.createNotificationChannel(
                 NotificationChannel(
@@ -99,7 +99,7 @@ object WebDavUploadNotifications {
                 },
             )
             manager.notify(NOTIFICATION_ID, notification)
-        }
+        } catch (_: Throwable) {}
     }
 
     private const val CHANNEL_ID = "webdav_uploads"

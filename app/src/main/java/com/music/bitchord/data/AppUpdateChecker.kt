@@ -118,7 +118,7 @@ object AppUpdateChecker {
         runCatching {
             val request = Request.Builder().url(RELEASES_URL).build()
             val body = Http.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) null else response.body?.string()
+                if (!response.isSuccessful) null else response.body.string()
             } ?: return@runCatching
             val entries = json.parseToJsonElement(body).jsonArray
                 .mapNotNull { it as? JsonObject }
@@ -206,10 +206,10 @@ object AppUpdateChecker {
     }
 
     internal fun clearCacheFiles(context: Context) {
-        runCatching {
+        try {
             val dir = File(context.cacheDir, CACHE_SUBDIR)
             dir.listFiles()?.forEach { it.delete() }
-        }
+        } catch (_: Throwable) {}
     }
 
     /**
@@ -288,7 +288,7 @@ object AppUpdateChecker {
             var readTotal = 0L
             Http.client.newCall(request).execute().use { response ->
                 check(response.isSuccessful) { "Download failed: HTTP ${response.code}" }
-                val body = response.body ?: error("Empty download body")
+                val body = response.body
                 val total = body.contentLength().takeIf { it > 0 }
 
                 body.byteStream().use { input ->
@@ -438,11 +438,11 @@ object AppUpdateChecker {
             } catch (error: Throwable) {
                 Log.w("BitChord", "Failed to stage update APK: ${error.message}")
                 activeInstallSessionId = null
-                if (!committed) runCatching { session?.abandon() }
+                if (!committed) try { session?.abandon() } catch (_: Throwable) {}
                 clearCacheFiles(appContext)
                 _download.value = DownloadState.Failed(error.message ?: "Couldn’t start installer")
             } finally {
-                runCatching { session?.close() }
+                try { session?.close() } catch (_: Throwable) {}
             }
         }
     }

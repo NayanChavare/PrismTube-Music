@@ -241,7 +241,7 @@ object MorpheJavaScript {
             if (cachedFile.isFile) {
                 val code = runCatching { cachedFile.readText() }.getOrNull()
                 if (!code.isNullOrBlank()) {
-                    runCatching { cachedFile.setLastModified(System.currentTimeMillis()) }
+                    try { cachedFile.setLastModified(System.currentTimeMillis()) } catch (_: Throwable) {}
                     val sts = STS_REGEX.find(code)?.groupValues?.get(1)?.toIntOrNull()
                     return PlayerJsBundle(liveHash, code, sts)
                 }
@@ -266,7 +266,7 @@ object MorpheJavaScript {
         val code = httpGetYouTubeText(playerUrl) ?: return null
         val sts = STS_REGEX.find(code)?.groupValues?.get(1)?.toIntOrNull()
         if (dir != null) {
-            runCatching {
+            try {
                 val out = File(dir, "player_js_$targetHash.js")
                 val tmp = File(dir, "player_js_$targetHash.js.tmp")
                 tmp.writeText(code)
@@ -274,7 +274,7 @@ object MorpheJavaScript {
                 dir.listFiles { f ->
                     f.name.startsWith("player_js_") && f.name != out.name
                 }?.forEach { it.delete() }
-            }
+            } catch (_: Throwable) {}
         }
         TrackLog.d(TAG, "loaded player JS $targetHash (sts=$sts, len=${code.length})")
         sts?.let {
@@ -297,9 +297,9 @@ object MorpheJavaScript {
 
     private fun writeCachedStsToDisk(sts: Int) {
         val dir = cacheDir ?: return
-        runCatching {
+        try {
             File(dir, "player_sts.txt").writeText("$sts:${System.currentTimeMillis()}")
-        }
+        } catch (_: Throwable) {}
     }
 
     /**
@@ -323,7 +323,7 @@ object MorpheJavaScript {
             .header("User-Agent", MorpheClientType.DESKTOP_USER_AGENT)
             .build()
         Http.client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) null else resp.body?.string()
+            if (!resp.isSuccessful) null else resp.body.string()
         }
     }.getOrNull()
 

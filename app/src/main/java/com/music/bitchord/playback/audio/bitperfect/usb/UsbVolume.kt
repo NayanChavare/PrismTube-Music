@@ -245,7 +245,7 @@ internal object UsbVolume {
                 try {
                     volume.setTargets(control, startup)
                 } catch (error: Throwable) {
-                    runCatching { volume.setTargets(control, original) }
+                    try { volume.setTargets(control, original) } catch (_: Throwable) {}
                     throw error
                 }
                 return volume

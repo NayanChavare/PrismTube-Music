@@ -368,7 +368,7 @@ object MorpheStreamResolver {
                 }
             }
             inFlightVideo.entries.firstOrNull { it.key.startsWith("$videoId:") }?.value?.let { pending ->
-                runCatching { pending.await() }
+                try { pending.await() } catch (_: Throwable) {}
                 pairedAudioCache.remove(videoId)?.let { (cached, at) ->
                     if (MonotonicClock.nowMs() - at <= 30_000L && cached.profileId !in excludedSet) {
                         minted[cached.url] = cached
@@ -592,7 +592,7 @@ object MorpheStreamResolver {
     }
 
     fun prewarmVideo(videoId: String, maxHeight: Int) {
-        scope.launch { runCatching { extractVideo(videoId, maxHeight) } }
+        scope.launch { try { extractVideo(videoId, maxHeight) } catch (_: Throwable) {} }
     }
 
     private suspend fun extractVideoUncached(
@@ -786,7 +786,7 @@ object MorpheStreamResolver {
                 }
             }
 
-            resolvedVideoUrl?.let { videoUrl ->
+            resolvedVideoUrl.let { videoUrl ->
                 _lastBotBlocked.value = false
                 TrackLog.d(
                     TAG,
@@ -1207,7 +1207,7 @@ object MorpheStreamResolver {
                             header("Referer", "$origin/")
                         }
                         visitorId?.let { header("X-Goog-Visitor-Id", it) }
-                        if (signedIn && cookie != null && authHeader != null) {
+                        if (signedIn) {
                             header("Cookie", cookie)
                             header("Authorization", authHeader)
                             header("X-Origin", origin)
@@ -1393,7 +1393,7 @@ object MorpheStreamResolver {
             val isSabr = clientType.requireSABR && !rawAbrUrl.isNullOrBlank()
             val needsJsUrlSolve = clientType.requireJS && !isSabr &&
                 (cipherList.any { !it.isNullOrBlank() } || rawUrlList.any { it?.contains("n=") == true })
-            val finalAbrUrl = if (isSabr && rawAbrUrl != null) {
+            val finalAbrUrl = if (isSabr) {
                 val solved = if (clientType.requireJS) MorpheJavaScript.deobfuscateUrlN(rawAbrUrl) else rawAbrUrl
                 val pot = poTokenResult?.streamingDataPoToken
                 if (solved != null && !pot.isNullOrBlank() && "pot=" !in solved) "$solved&pot=$pot" else solved
@@ -1631,7 +1631,7 @@ object MorpheStreamResolver {
     private fun loadVisitorCache() {
         val raw = store?.getString("morphe_visitor_ids").orEmpty()
         if (raw.isBlank()) return
-        runCatching {
+        try {
             val obj = Json.parseToJsonElement(raw).jsonObject
             for ((k, v) in obj) {
                 val baseName = k.substringBefore(':').removeSuffix(SIGNED_OUT_VISITOR_SUFFIX)
@@ -1643,7 +1643,7 @@ object MorpheStreamResolver {
                     visitorCache[k] = vid to ts
                 }
             }
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun persistVisitorCache() {

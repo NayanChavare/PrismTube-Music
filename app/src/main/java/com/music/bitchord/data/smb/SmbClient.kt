@@ -118,7 +118,7 @@ object SmbClient {
             }
             return out.toByteArray()
         } finally {
-            runCatching { file.close() }
+            try { file.close() } catch (_: Throwable) {}
         }
     }
 

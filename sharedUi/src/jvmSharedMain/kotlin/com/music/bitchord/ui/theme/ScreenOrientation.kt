@@ -16,3 +16,6 @@ interface ScreenOrientation {
 
 @Composable
 expect fun rememberScreenOrientation(): ScreenOrientation
+
+@Composable
+expect fun rememberIsTablet(): Boolean

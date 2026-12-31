@@ -2,12 +2,14 @@ package com.music.bitchord
 
 import com.music.bitchord.ui.retryingOrNull
 import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** A page's fill-in rides out a dropped continuation request (#1178). */
+@OptIn(ExperimentalCoroutinesApi::class)
 class FillInRetryTest {
 
     @Test

@@ -128,7 +128,7 @@ jobs:
       run: chmod +x gradlew
 
     - name: Build Signed Prod Release APKs
-      run: ./gradlew assembleProdRelease
+      run: ./gradlew assembleProdRelease --configuration-cache
 
     - name: Verify Signatures & Prepare Release Assets
       run: |

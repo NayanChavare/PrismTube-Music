@@ -82,7 +82,7 @@ object LocalPlaylistArtworkStore {
         if (browseId.isNullOrBlank() || !this::prefs.isInitialized) return
         synchronized(lock) {
             val file = fileFor(browseId)
-            if (file.exists()) runCatching { file.delete() }
+            if (file.exists()) try { file.delete() } catch (_: Throwable) {}
             if (browseId !in _covers.value) return
             val next = _covers.value.toMutableMap().apply { remove(browseId) }
             _covers.value = next
@@ -107,7 +107,7 @@ object LocalPlaylistArtworkStore {
             check(tmp.renameTo(dest))
         }.isSuccess
         if (!ok) {
-            runCatching { tmp.delete() }
+            try { tmp.delete() } catch (_: Throwable) {}
             return null
         }
         val uriString = Uri.fromFile(dest).toString() + "?v=" + System.currentTimeMillis()

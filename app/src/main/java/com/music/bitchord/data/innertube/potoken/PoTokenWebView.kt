@@ -81,17 +81,17 @@ class PoTokenWebView private constructor(
         webView.addJavascriptInterface(this, JS_INTERFACE)
 
         webView.webChromeClient = object : QuietWebChromeClient() {
-            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
-                val msg = m.message()
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                val msg = consoleMessage.message()
                 // Log all console messages for debugging
-                when (m.messageLevel()) {
+                when (consoleMessage.messageLevel()) {
                     ConsoleMessage.MessageLevel.ERROR -> TrackLog.e(TAG, "JS: $msg")
                     ConsoleMessage.MessageLevel.WARNING -> TrackLog.w(TAG, "JS: $msg")
                     else -> TrackLog.d(TAG, "JS: $msg")
                 }
 
                 if (msg.contains("Uncaught")) {
-                    val fmt = "\"$msg\", source: ${m.sourceId()} (${m.lineNumber()})"
+                    val fmt = "\"$msg\", source: ${consoleMessage.sourceId()} (${consoleMessage.lineNumber()})"
                     if (initResumed.get()) {
                         // Post-init: our static HTML already executed fine, so an uncaught error
                         // here comes from Google's remotely-served botguard/minter JS — transient,
@@ -102,7 +102,7 @@ class PoTokenWebView private constructor(
                         val exception = PoTokenException(fmt)
                         close()
                         popAllPoTokenContinuations().forEach { (_, cont) ->
-                            runCatching { cont.resumeWithException(exception) }
+                            try { cont.resumeWithException(exception) } catch (_: Throwable) {}
                         }
                     } else {
                         val exception = BadWebViewException(fmt)
@@ -110,7 +110,7 @@ class PoTokenWebView private constructor(
 
                         onInitializationErrorCloseAndCancel(exception)
                         popAllPoTokenContinuations().forEach { (_, cont) ->
-                            runCatching { cont.resumeWithException(exception) }
+                            try { cont.resumeWithException(exception) } catch (_: Throwable) {}
                         }
                     }
                 }
@@ -132,7 +132,7 @@ class PoTokenWebView private constructor(
                 val exception = PoTokenException("WebView render process gone (didCrash=$didCrash)")
                 onInitializationErrorCloseAndCancel(exception)
                 popAllPoTokenContinuations().forEach { (_, cont) ->
-                    runCatching { cont.resumeWithException(exception) }
+                    try { cont.resumeWithException(exception) } catch (_: Throwable) {}
                 }
                 // Consume the event so the framework doesn't kill the app process.
                 return true
@@ -254,7 +254,7 @@ class PoTokenWebView private constructor(
         if (initResumed.compareAndSet(false, true)) {
             Handler(Looper.getMainLooper()).post {
                 if (!closed && activeMintCount.get() == 0) {
-                    runCatching { webView.onPause() }
+                    try { webView.onPause() } catch (_: Throwable) {}
                 }
             }
             continuation.resume(this)
@@ -291,7 +291,7 @@ class PoTokenWebView private constructor(
     private suspend fun generatePoTokenInternal(identifier: String, requestKey: String): String {
         return withContext(Dispatchers.Main) {
             if (activeMintCount.incrementAndGet() == 1 && !closed) {
-                runCatching { webView.onResume() }
+                try { webView.onResume() } catch (_: Throwable) {}
             }
             try {
                 suspendCancellableCoroutine { cont ->
@@ -319,7 +319,7 @@ class PoTokenWebView private constructor(
                 }
             } finally {
                 if (activeMintCount.decrementAndGet() == 0 && !closed) {
-                    runCatching { webView.onPause() }
+                    try { webView.onPause() } catch (_: Throwable) {}
                 }
             }
         }
@@ -400,7 +400,7 @@ class PoTokenWebView private constructor(
             // otherwise strand its connection).
             val (httpCode, body) = withContext(Dispatchers.IO) {
                 httpClient.newCall(requestBuilder.build()).execute().use { response ->
-                    response.code to if (response.code == 200) response.body?.string() else null
+                    response.code to if (response.code == 200) response.body.string() else null
                 }
             }
             // Treat an empty 200 body as a failure too: handleResponseBody would otherwise pass
@@ -417,7 +417,7 @@ class PoTokenWebView private constructor(
         close()
         if (initResumed.compareAndSet(false, true)) {
             // The continuation may have been cancelled by the init timeout.
-            runCatching { continuation.resumeWithException(error) }
+            try { continuation.resumeWithException(error) } catch (_: Throwable) {}
         }
     }
 

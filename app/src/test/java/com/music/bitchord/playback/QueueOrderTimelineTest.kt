@@ -28,7 +28,7 @@ class QueueOrderTimelineTest {
             )
 
         override fun getPeriod(periodIndex: Int, period: Period, setIds: Boolean): Period =
-            period.set(periodIndex, periodIndex, periodIndex, C.TIME_UNSET, 0L)
+            period.set(periodIndex, periodIndex, periodIndex, C.TIME_UNSET, 0L, androidx.media3.common.AdPlaybackState.NONE, false)
 
         override fun getIndexOfPeriod(uid: Any) = (uid as? Int) ?: C.INDEX_UNSET
         override fun getUidOfPeriod(periodIndex: Int): Any = periodIndex

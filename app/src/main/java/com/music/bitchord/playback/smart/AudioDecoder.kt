@@ -88,7 +88,7 @@ object AudioDecoder {
             Log.w(TAG, "Could not read duration from cached media", error)
             null
         } finally {
-            runCatching { extractor.release() }
+            try { extractor.release() } catch (_: Throwable) {}
         }
     }
 
@@ -255,7 +255,6 @@ object AudioDecoder {
                             outputRate = newFormat.intOrNull(MediaFormat.KEY_SAMPLE_RATE) ?: outputRate
                             outputChannels = newFormat.intOrNull(MediaFormat.KEY_CHANNEL_COUNT) ?: outputChannels
                         }
-                        MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
                         else -> if (outputIndex >= 0) {
                             if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
                                 outputDone = true
@@ -282,9 +281,9 @@ object AudioDecoder {
             Log.w(TAG, "Region decode failed", error)
             return null
         } finally {
-            runCatching { codec?.stop() }
-            runCatching { codec?.release() }
-            runCatching { extractor.release() }
+            try { codec?.stop() } catch (_: Throwable) {}
+            try { codec?.release() } catch (_: Throwable) {}
+            try { extractor.release() } catch (_: Throwable) {}
         }
     }
 

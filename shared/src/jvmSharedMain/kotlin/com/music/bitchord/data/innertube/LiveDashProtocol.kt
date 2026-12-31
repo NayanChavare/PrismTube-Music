@@ -225,7 +225,7 @@ object LiveDashProtocol {
             val req = Request.Builder().url(url).apply {
                 headers.forEach { (k, v) -> header(k, v) }
             }.build()
-            runCatching {
+            try {
                 prober.newCall(req).execute().use { resp ->
                     lastCode = resp.code
                     val headSeq = resp.header("X-Head-Seqnum")?.toLongOrNull()
@@ -234,7 +234,7 @@ object LiveDashProtocol {
                         return HeadProbe(resp.code, headSeq, headTimeMs)
                     }
                 }
-            }
+            } catch (_: Throwable) {}
         }
         return if (lastCode >= 0) HeadProbe(lastCode, null, null) else null
     }

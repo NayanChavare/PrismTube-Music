@@ -80,7 +80,7 @@ internal object LocalAudioSource {
             // extractor cannot work with: parsing a container means seeking
             // around it, not reading it once forwards.
             Log.w(TAG, "Skipping $uri for analysis: not a seekable file")
-            runCatching { descriptor.close() }
+            try { descriptor.close() } catch (_: Throwable) {}
             return null
         }
         return Source(descriptor, size)
@@ -112,7 +112,7 @@ internal object LocalAudioSource {
         }
 
         override fun close() {
-            runCatching { descriptor.close() }
+            try { descriptor.close() } catch (_: Throwable) {}
         }
     }
 }

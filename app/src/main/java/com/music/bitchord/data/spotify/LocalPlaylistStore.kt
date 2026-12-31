@@ -34,7 +34,7 @@ object LocalPlaylistStore {
     private fun load() {
         if (!this::prefs.isInitialized) return
         val raw = prefs.getString(KEY_PLAYLISTS, null) ?: return
-        runCatching {
+        try {
             val list = mutableListOf<LocalPlaylist>()
             val jsonArray = JSONArray(raw)
             for (i in 0 until jsonArray.length()) {
@@ -49,11 +49,11 @@ object LocalPlaylistStore {
                         videoId = sObj.optString("videoId", ""),
                         title = sObj.optString("title", ""),
                         artist = sObj.optString("artist", ""),
-                        thumbnailUrl = sObj.optString("thumbnailUrl", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        durationText = sObj.optString("durationText", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        artistId = sObj.optString("artistId", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        albumId = sObj.optString("albumId", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        albumName = sObj.optString("albumName", null).takeIf { !it.isNullOrBlank() && it != "null" },
+                        thumbnailUrl = sObj.optString("thumbnailUrl").takeIf { it.isNotBlank() && it != "null" },
+                        durationText = sObj.optString("durationText").takeIf { it.isNotBlank() && it != "null" },
+                        artistId = sObj.optString("artistId").takeIf { it.isNotBlank() && it != "null" },
+                        albumId = sObj.optString("albumId").takeIf { it.isNotBlank() && it != "null" },
+                        albumName = sObj.optString("albumName").takeIf { it.isNotBlank() && it != "null" },
                         isVideo = sObj.optBoolean("isVideo", false),
                     )
                     songs.add(song)
@@ -61,7 +61,7 @@ object LocalPlaylistStore {
                 list.add(LocalPlaylist(id, title, songs))
             }
             _playlists.value = list
-        }
+        } catch (_: Throwable) {}
     }
 
     fun savePlaylist(title: String, songs: List<Song>): LocalPlaylist {
@@ -128,7 +128,7 @@ object LocalPlaylistStore {
 
     private fun persist(list: List<LocalPlaylist>) {
         if (!this::prefs.isInitialized) return
-        runCatching {
+        try {
             val jsonArray = JSONArray()
             for (playlist in list) {
                 val pObj = JSONObject()
@@ -152,6 +152,6 @@ object LocalPlaylistStore {
                 jsonArray.put(pObj)
             }
             prefs.edit().putString(KEY_PLAYLISTS, jsonArray.toString()).apply()
-        }
+        } catch (_: Throwable) {}
     }
 }

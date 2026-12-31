@@ -82,7 +82,7 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Upgrade
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -123,7 +123,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
@@ -499,7 +498,6 @@ private fun BitChordApp(
     viewModel: MainViewModel = viewModel(),
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val hazeState = remember { HazeState() }
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
@@ -1564,7 +1562,7 @@ private fun BitChordApp(
             scope.launch {
                 val songs = TopPicks.queue(pick).getOrNull().orEmpty()
                 if (request != playRequestGeneration) return@launch
-                val activeController = controller ?: return@launch
+                val activeController = controller
                 if (songs.isEmpty()) {
                     Toast.makeText(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT).show()
                     return@launch
@@ -1860,12 +1858,12 @@ private fun BitChordApp(
             // intent lasts as long as this task; a persistable one, when the
             // sender offered it, keeps the track playable after a restart.
             is LinkRequest.LocalFile -> {
-                runCatching {
+                try {
                     context.contentResolver.takePersistableUriPermission(
                         request.uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION,
                     )
-                }
+                } catch (_: Throwable) {}
                 val song = LocalMediaRepository.songFromUri(context, request.uri)
                 playFrom(
                     listOf(song),
@@ -2479,10 +2477,9 @@ private fun BitChordApp(
             onQueueBulkAction = performQueueBulkAction,
             onQueueRemoveEntries = { entries ->
                 controller?.removeQueueEntriesWithUndo(entries)
-                Unit
             },
             onQueueAddAllToPlaylist = { songs ->
-                scope.launch { performQueueBulkAction(songs, QueueBulkAction.PLAYLIST) }
+                scope.launch { performQueueBulkAction(songs, QueueBulkAction.PLAYLIST).let { } }
             },
             queueUndoNotice = { queueHaze ->
                 QueueActionNoticeHost(
@@ -3369,7 +3366,7 @@ private fun BitChordApp(
                                 },
                                 onBrowseClick = { item ->
                                     viewModel.recordEntity(SearchHistoryEntity(
-                                        id = item.browseId ?: "",
+                                        id = item.browseId,
                                         title = item.title,
                                         subtitle = item.subtitle.ifBlank { "" },
                                         artworkUrl = item.thumbnailUrl,
@@ -3565,7 +3562,7 @@ private fun BitChordApp(
                 val chromeGlassTint = rememberSeamlessGlassTint(
                     palette = if (isDetailVisible) detailPalette else null,
                     reduceMotion = reducePlayerMotion,
-                    isArtist = isDetailVisible && detail?.type == BrowseType.ARTIST,
+                    isArtist = isDetailVisible && detail.type == BrowseType.ARTIST,
                 )
                 // Apple's scroll edge: what passes up under the status bar and the
                 // controls is blurred — hardest at the top, none just below the
@@ -3749,7 +3746,7 @@ private fun BitChordApp(
                                     modifier = Modifier.onGloballyPositioned { libSortBounds = it.boundsInWindow() },
                                 ) {
                                     Icon(
-                                        Icons.Rounded.Sort,
+                                        Icons.AutoMirrored.Rounded.Sort,
                                         contentDescription = stringResource(R.string.sort_library),
                                         tint = MaterialTheme.colorScheme.onSurface,
                                     )
@@ -3790,7 +3787,7 @@ private fun BitChordApp(
                                     modifier = Modifier.onGloballyPositioned { sortBtnBounds = it.boundsInWindow() },
                                 ) {
                                     Icon(
-                                        Icons.Rounded.Sort,
+                                        Icons.AutoMirrored.Rounded.Sort,
                                         contentDescription = stringResource(
                                             if (isLocalDetail) R.string.sort_music else R.string.sort_songs,
                                         ),
@@ -4067,7 +4064,6 @@ private fun BitChordApp(
                 toggle@{
                     songActions = null
                     if (switchingAudioVersion) return@toggle
-                    controller ?: return@toggle
                     val cached = YtMusicRepository.cachedAudioVersion(song.videoId)
                         ?: YtMusicRepository.cachedAudioVersion(versionEffectiveSong.videoId)
                     if (cached != null && cached.videoId != song.videoId &&
@@ -5069,7 +5065,7 @@ private fun BrowseMenuBody(
             null
         },
         onRemoveFromLibrary = if (canRemoveFromLibrary) {
-            target.browseId?.let { id ->
+            target.browseId.let { id ->
                 {
                     onDismissBrowseActions()
                     if (onPageDetailSaved) {

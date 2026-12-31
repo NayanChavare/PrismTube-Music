@@ -200,7 +200,7 @@ class DownloadService : Service() {
 
     private fun postNotification() {
         val manager = notificationManager ?: return
-        runCatching { manager.notify(NOTIFICATION_ID, buildNotification()) }
+        try { manager.notify(NOTIFICATION_ID, buildNotification()) } catch (_: Throwable) {}
     }
 
     private fun buildNotification(): Notification {

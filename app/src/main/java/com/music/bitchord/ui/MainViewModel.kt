@@ -1894,7 +1894,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 AppSettings.smbPassword,
             ) { fields -> fields.toList() }
                 .drop(1)
-                .debounce(300)
+                .let { flow ->
+                    @OptIn(kotlinx.coroutines.FlowPreview::class)
+                    flow.debounce(300)
+                }
                 .collect { reloadRemoteDetail(com.music.bitchord.data.smb.SmbConfig.BROWSE_ID) }
         }
         viewModelScope.launch {
@@ -2300,9 +2303,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _topPicks.value = picks
             topPicksSlotShown = slot
             withContext(Dispatchers.IO) {
-                runCatching {
+                try {
                     file.writeText(TopPicks.encode(TopPicks.Stored(identity, slot, picks, AppleArtistPhotos.snapshot())))
-                }
+                } catch (_: Throwable) {}
             }
         }
     }

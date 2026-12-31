@@ -305,7 +305,7 @@ internal class BitPerfectAudioSink(
         playing = false
         transportStarted = false
         pausedAtMs = clock()
-        runCatching { transport?.pause() }
+        try { transport?.pause() } catch (_: Throwable) {}
         scheduleIdleRelease()
     }
 
@@ -373,7 +373,7 @@ internal class BitPerfectAudioSink(
     }
 
     override fun flush() {
-        runCatching { transport?.flush() }
+        try { transport?.flush() } catch (_: Throwable) {}
         transportStarted = false
         resetCounters()
     }
@@ -473,7 +473,7 @@ internal class BitPerfectAudioSink(
         suspendedWire = null
         resumeTail = null
         val active = transport ?: return
-        runCatching { active.release() }
+        try { active.release() } catch (_: Throwable) {}
         outputs.release(this)
         outputs.publishIdle()
         transport = null
@@ -535,7 +535,7 @@ internal class BitPerfectAudioSink(
         suspendedWire = Wire(active)
         suspended = true
         Log.i(TAG, "Released ${active.driver.label} after a long pause, keeping ${tail.remaining() / outputFrameBytes} frames")
-        runCatching { active.release() }
+        try { active.release() } catch (_: Throwable) {}
         outputs.release(this)
         outputs.publishIdle()
         transport = null
@@ -559,7 +559,7 @@ internal class BitPerfectAudioSink(
         val opened = outputs.open(previous.sampleRate, previous.channelCount, previous.sourceBits, this)
         if (Wire(opened) != wire) {
             // A different DAC, or one now offering another format: the kept audio cannot go to it as it is.
-            runCatching { opened.release() }
+            try { opened.release() } catch (_: Throwable) {}
             outputs.release(this)
             current = null
             converter = null

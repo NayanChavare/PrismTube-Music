@@ -2,17 +2,29 @@ package com.music.bitchord.ui.player
 
 import androidx.compose.runtime.Composable
 import com.music.bitchord.sharedui.resources.*
+import com.music.bitchord.ui.theme.rememberIsTablet
 import org.jetbrains.compose.resources.stringResource
 
 /**
  * What to call an output on screen.
  *
- * Bluetooth and USB devices carry their own name and keep it. The phone's own
+ * Bluetooth and USB devices carry their own name and keep it. The device's own
  * speaker and a pair of wired headphones do not — `productName` gives the
- * *phone's* model for both, which is why the caption used to read "SM-S911B"
+ * *device's* model for both, which is why the caption used to read "SM-S911B"
  * — so those get a label from here instead.
  */
 private val WHITESPACE = Regex("\\s+")
+
+@Composable
+private fun localDeviceLabel(firstName: String?): String {
+    val isTablet = rememberIsTablet()
+    return when {
+        firstName != null && isTablet -> stringResource(Res.string.personal_tablet, firstName)
+        firstName != null -> stringResource(Res.string.personal_phone, firstName)
+        isTablet -> stringResource(Res.string.this_tablet)
+        else -> stringResource(Res.string.this_phone)
+    }
+}
 
 @Composable
 internal fun outputLabel(device: AudioOutputDevice, accountName: String?): String {
@@ -22,8 +34,7 @@ internal fun outputLabel(device: AudioOutputDevice, accountName: String?): Strin
         device.kind == AudioOutputKind.WIRED -> stringResource(Res.string.wired_headphones)
         device.kind == AudioOutputKind.USB -> stringResource(Res.string.usb_audio)
         device.kind == AudioOutputKind.HDMI -> stringResource(Res.string.hdmi_output)
-        firstName != null -> stringResource(Res.string.personal_phone, firstName)
-        else -> stringResource(Res.string.this_phone)
+        else -> localDeviceLabel(firstName)
     }
 }
 
@@ -37,14 +48,7 @@ internal fun outputLabel(device: AudioOutputDevice, accountName: String?): Strin
 @Composable
 internal fun rememberAudioOutputName(accountName: String?): String {
     val outputs = rememberAudioOutputs()
-    val active = outputs.firstOrNull { it.isActive }
-        ?: return if (accountName.isNullOrBlank()) {
-            stringResource(Res.string.this_phone)
-        } else {
-            stringResource(
-                Res.string.personal_phone,
-                accountName.trim().split(WHITESPACE).first(),
-            )
-        }
+    val firstName = accountName?.trim()?.split(WHITESPACE)?.firstOrNull()?.takeIf { it.isNotBlank() }
+    val active = outputs.firstOrNull { it.isActive } ?: return localDeviceLabel(firstName)
     return outputLabel(active, accountName)
 }
