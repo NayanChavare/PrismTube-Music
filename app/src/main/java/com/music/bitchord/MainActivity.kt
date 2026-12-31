@@ -29,7 +29,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -57,13 +56,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -510,10 +513,45 @@ private fun BitChordApp(
     }
     var defaultBackTab by rememberSaveable { mutableIntStateOf(initialTab) }
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
+    val mainTabPagerState = rememberPagerState(
+        initialPage = selectedTab.coerceIn(TAB_HOME, TAB_LIBRARY),
+        pageCount = { 4 },
+    )
+    val tabScrollScope = rememberCoroutineScope()
+    var tabScrollJob by remember { mutableStateOf<Job?>(null) }
+    var tabClickTarget by remember { mutableStateOf<Int?>(null) }
+    var tabSwap by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var tabJumpToken by remember { mutableIntStateOf(0) }
+    val mapVisualToTab: (Int) -> Int = { page ->
+        val swap = tabSwap
+        when {
+            swap == null -> page
+            page == swap.first -> swap.second
+            page == swap.second -> swap.first
+            else -> page
+        }
+    }
     // Explore loads the first time it's shown, not at launch beside Home.
     LaunchedEffect(selectedTab) {
         AppSettings.setLastSelectedTab(selectedTab)
         if (selectedTab == TAB_EXPLORE) viewModel.onExploreShown()
+        if (selectedTab in TAB_HOME..TAB_LIBRARY &&
+            tabClickTarget == null &&
+            mainTabPagerState.currentPage != selectedTab &&
+            !mainTabPagerState.isScrollInProgress
+        ) {
+            mainTabPagerState.scrollToPage(selectedTab)
+        }
+    }
+    // Reflect user finger drags back into `selectedTab` without fighting bottom bar clicks.
+    LaunchedEffect(mainTabPagerState.currentPage, mainTabPagerState.isScrollInProgress) {
+        if (selectedTab == TAB_SEARCH || tabClickTarget != null) return@LaunchedEffect
+        if (mainTabPagerState.isScrollInProgress) {
+            val draggedPage = mainTabPagerState.currentPage
+            if (selectedTab != draggedPage) selectedTab = draggedPage
+        } else if (mainTabPagerState.settledPage != selectedTab) {
+            selectedTab = mainTabPagerState.settledPage
+        }
     }
     /**
      * Whether the player's sheet is up. The player is always a full-screen
@@ -2261,6 +2299,10 @@ private fun BitChordApp(
         top = topBarContentPadding(),
         bottom = if (player.song != null) 210.dp else 140.dp,
     )
+    val settingsListPadding = PaddingValues(
+        top = topBarContentPadding(),
+        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp,
+    )
 
     // What colour the page currently under the bars is. The fades either end
     // of the screen are flat colour wherever their blur has least to say, so
@@ -2676,9 +2718,9 @@ private fun BitChordApp(
                         detail != null -> AppDestination.Release(detail.browseId)
                         else -> AppDestination.Tab(selectedTab)
                     },
-                    // A route's entry is copied when the release pages under it
-                    // change, which is not a different page.
-                    contentKey = { it.key },
+                    // Keep the 4 swipeable main tabs inside one stable HorizontalPager slot
+                    // so swiping Home <-> Explore <-> Radio <-> Library follows the finger.
+                    contentKey = { if (it is AppDestination.Tab && it.index in TAB_HOME..TAB_LIBRARY) "tabs" else it.key },
                     // Tabs swap outright; everything else crossfades.
                     //
                     // A tab is not a place you travel to — the bar is the whole
@@ -2753,7 +2795,6 @@ private fun BitChordApp(
                         }
                     },
                     modifier = Modifier
-                        .clipToBounds()
                         .then(if (attachPageHaze) Modifier.hazeSource(hazeState) else Modifier)
                         .nestedScroll(navBarScroll),
                     label = "content",
@@ -2843,7 +2884,7 @@ private fun BitChordApp(
                                     showAccountSelector = true
                                 },
                                 onSignOut = { viewModel.signOut() },
-                                contentPadding = listPadding,
+                                contentPadding = settingsListPadding,
                             )
                         } else if (pageRoute == AppRoute.Downloads) {
                             DownloadManagerPage(
@@ -2852,24 +2893,24 @@ private fun BitChordApp(
                             )
                         } else if (pageRoute == AppRoute.Equalizer) {
                             EqualizerScreen(
-                                contentPadding = listPadding,
+                                contentPadding = settingsListPadding,
                                 onOpenPresets = { navigator.push(AppRoute.EqualizerPresets) },
                             )
                         } else if (pageRoute == AppRoute.EqualizerPresets) {
                             EqualizerPresetPage(
                                 onChosen = { navigator.pop() },
-                                contentPadding = listPadding,
+                                contentPadding = settingsListPadding,
                             )
                         } else if (pageRoute == AppRoute.SpatialAudio) {
                             SpatialAudioSettingsPage(
-                                contentPadding = listPadding,
+                                contentPadding = settingsListPadding,
                             )
                         } else if (pageRoute is AppRoute.SettingsChoice) {
                             SettingsChoicePage(
                                 choice = pageRoute.choice,
                                 onChosen = { navigator.pop() },
                                 onConfirmBitPerfect = { confirmBitPerfect = it },
-                                contentPadding = listPadding,
+                                contentPadding = settingsListPadding,
                             )
                         } else if (pageRoute == AppRoute.Settings || pageRoute is AppRoute.SettingsSection) {
                             // The main page and every category's page are the
@@ -2895,7 +2936,7 @@ private fun BitChordApp(
                                 onAppLanguage = { showAppLanguage = true },
                                 onConfirmBitPerfect = { confirmBitPerfect = it },
                                 onConfirmFixedVolume = { confirmFixedVolume = true },
-                                contentPadding = listPadding,
+                                contentPadding = settingsListPadding,
                             )
                         } else if (page != null) {
                             // Local Music, Downloads and the other device folders are
@@ -3206,114 +3247,8 @@ private fun BitChordApp(
                                     null
                                 },
                             )
-                        } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
-                            TAB_HOME -> HomeScreen(
-                                state = visibleHomeState,
-                                listState = homeListState,
-                                currentSong = player.song,
-                                isPlaying = player.isPlaying,
-                                title = stringResource(R.string.listen_now),
-                                signedIn = signedIn,
-                                onSignIn = { webSession = WebSessionMode.SIGN_IN },
-                                onItemClick = { item, shelfTitle ->
-                                    val song = shelfSong(item)
-                                    // Hoisted because ShelfItem lives in :shared, and
-                                    // Kotlin will not smart-cast a public nullable
-                                    // property declared in another module.
-                                    val browseId = item.browseId
-                                    when {
-                                        song != null -> playRadio(
-                                            song,
-                                            QueueSource(shelfTitle, PlaybackSourceType.HOME),
-                                        )
-                                        browseId != null -> viewModel.openDetail(
-                                            browseId = browseId,
-                                            title = item.title,
-                                            subtitle = item.subtitle,
-                                            thumbnailUrl = item.thumbnailUrl,
-                                        )
-                                    }
-                                },
-                                onItemLongPress = onShelfLongPress,
-                                onRetry = viewModel::loadHome,
-                                refreshing = MainViewModel.Feed.HOME in refreshing,
-                                onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
-                                pullState = homePull,
-                                contentPadding = listPadding,
-                                onLoadMore = viewModel::loadMoreHome,
-                                loadingMore = homeLoadingMore,
-                                recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents,
-                                topPicks = topPicks,
-                                topPicksLoading = topPicksLoading,
-                                listenerName = account?.name,
-                                // Neither shelf is drawn without its callback.
-                                onTopPickClick = openTopPick.takeUnless { hideTopPicks },
-                                onMoodClick = playMood.takeUnless { hideHomeMoods },
-                                onMoodsShowAll = { navigator.push(AppRoute.Moods) },
-                                // Nothing on Home is seen while another tab, route, or modal covers it.
-                                artworkMotion = artworkMotion && !pageHazeRequested &&
-                                    selectedTab == TAB_HOME &&
-                                    navigator.entries.isEmpty() &&
-                                    detailStack.isEmpty() &&
-                                    selectedMoodGenre == null,
-                                onTopPickLongPress = { pick ->
-                                    pick.browseId?.let { browseId ->
-                                        onShelfLongPress(
-                                            ShelfItem(
-                                                title = pick.title,
-                                                subtitle = pick.artistName.orEmpty(),
-                                                thumbnailUrl = pick.images.firstOrNull(),
-                                                videoId = null,
-                                                browseId = browseId,
-                                            ),
-                                        )
-                                    }
-                                },
-                            )
-                            TAB_EXPLORE -> selectedMoodGenre?.let { category ->
-                                MoodGenrePlaylistsScreen(
-                                    title = category.title,
-                                    state = moodGenreShelves,
-                                    listState = moodGenreListState,
-                                    onItemClick = { item ->
-                                        item.videoId?.let { videoId ->
-                                            playRadio(
-                                                Song(
-                                                    videoId = videoId,
-                                                    title = item.title,
-                                                    artist = InnertubeParser.artistFromSubtitle(item.subtitle),
-                                                    thumbnailUrl = item.thumbnailUrl,
-                                                    isVideo = item.isVideo,
-                                                ),
-                                                QueueSource(
-                                                    category.title,
-                                                    PlaybackSourceType.EXPLORE,
-                                                    category.browseId,
-                                                ),
-                                            )
-                                        } ?: item.browseId?.let { browseId ->
-                                            viewModel.openDetail(
-                                                browseId = browseId,
-                                                title = item.title,
-                                                subtitle = item.subtitle,
-                                                thumbnailUrl = item.thumbnailUrl,
-                                            )
-                                        }
-                                    },
-                                    onRetry = { viewModel.openMoodGenre(category) },
-                                    contentPadding = listPadding,
-                                )
-                            } ?: ExploreScreen(
-                                state = exploreState,
-                                listState = exploreListState,
-                                onCategoryClick = viewModel::openMoodGenre,
-                                onRetry = viewModel::loadExplore,
-                                refreshing = MainViewModel.Feed.EXPLORE in refreshing,
-                                onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
-                                pullState = explorePull,
-                                contentPadding = listPadding,
-                            )
-                            TAB_SEARCH -> SearchScreen(
+                        } else if ((destination as? AppDestination.Tab)?.index == TAB_SEARCH) {
+                            SearchScreen(
                                 query = query,
                                 onQueryChange = viewModel::onQueryChange,
                                 filter = filter,
@@ -3473,6 +3408,124 @@ private fun BitChordApp(
                                     )
                                 },
                             )
+                        } else HorizontalPager(
+                            state = mainTabPagerState,
+                            userScrollEnabled = visibleEntry == null &&
+                                detail == null &&
+                                selectedMoodGenre == null &&
+                                !showNowPlaying,
+                            beyondViewportPageCount = 1,
+                            pageSpacing = 0.dp,
+                            key = { page -> mapVisualToTab(page) },
+                            modifier = Modifier.fillMaxSize(),
+                        ) { page ->
+                            when (mapVisualToTab(page)) {
+                            TAB_HOME -> HomeScreen(
+                                state = visibleHomeState,
+                                listState = homeListState,
+                                currentSong = player.song,
+                                isPlaying = player.isPlaying,
+                                title = stringResource(R.string.listen_now),
+                                signedIn = signedIn,
+                                onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                onItemClick = { item, shelfTitle ->
+                                    val song = shelfSong(item)
+                                    // Hoisted because ShelfItem lives in :shared, and
+                                    // Kotlin will not smart-cast a public nullable
+                                    // property declared in another module.
+                                    val browseId = item.browseId
+                                    when {
+                                        song != null -> playRadio(
+                                            song,
+                                            QueueSource(shelfTitle, PlaybackSourceType.HOME),
+                                        )
+                                        browseId != null -> viewModel.openDetail(
+                                            browseId = browseId,
+                                            title = item.title,
+                                            subtitle = item.subtitle,
+                                            thumbnailUrl = item.thumbnailUrl,
+                                        )
+                                    }
+                                },
+                                onItemLongPress = onShelfLongPress,
+                                onRetry = viewModel::loadHome,
+                                refreshing = MainViewModel.Feed.HOME in refreshing,
+                                onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
+                                pullState = homePull,
+                                contentPadding = listPadding,
+                                onLoadMore = viewModel::loadMoreHome,
+                                loadingMore = homeLoadingMore,
+                                recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents,
+                                topPicks = topPicks,
+                                topPicksLoading = topPicksLoading,
+                                listenerName = account?.name,
+                                // Neither shelf is drawn without its callback.
+                                onTopPickClick = openTopPick.takeUnless { hideTopPicks },
+                                onMoodClick = playMood.takeUnless { hideHomeMoods },
+                                onMoodsShowAll = { navigator.push(AppRoute.Moods) },
+                                // Nothing on Home is seen while another tab, route, or modal covers it.
+                                artworkMotion = artworkMotion && !pageHazeRequested &&
+                                    selectedTab == TAB_HOME &&
+                                    navigator.entries.isEmpty() &&
+                                    detailStack.isEmpty() &&
+                                    selectedMoodGenre == null,
+                                onTopPickLongPress = { pick ->
+                                    pick.browseId?.let { browseId ->
+                                        onShelfLongPress(
+                                            ShelfItem(
+                                                title = pick.title,
+                                                subtitle = pick.artistName.orEmpty(),
+                                                thumbnailUrl = pick.images.firstOrNull(),
+                                                videoId = null,
+                                                browseId = browseId,
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                            TAB_EXPLORE -> selectedMoodGenre?.let { category ->
+                                MoodGenrePlaylistsScreen(
+                                    title = category.title,
+                                    state = moodGenreShelves,
+                                    listState = moodGenreListState,
+                                    onItemClick = { item ->
+                                        item.videoId?.let { videoId ->
+                                            playRadio(
+                                                Song(
+                                                    videoId = videoId,
+                                                    title = item.title,
+                                                    artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                                                    thumbnailUrl = item.thumbnailUrl,
+                                                    isVideo = item.isVideo,
+                                                ),
+                                                QueueSource(
+                                                    category.title,
+                                                    PlaybackSourceType.EXPLORE,
+                                                    category.browseId,
+                                                ),
+                                            )
+                                        } ?: item.browseId?.let { browseId ->
+                                            viewModel.openDetail(
+                                                browseId = browseId,
+                                                title = item.title,
+                                                subtitle = item.subtitle,
+                                                thumbnailUrl = item.thumbnailUrl,
+                                            )
+                                        }
+                                    },
+                                    onRetry = { viewModel.openMoodGenre(category) },
+                                    contentPadding = listPadding,
+                                )
+                            } ?: ExploreScreen(
+                                state = exploreState,
+                                listState = exploreListState,
+                                onCategoryClick = viewModel::openMoodGenre,
+                                onRetry = viewModel::loadExplore,
+                                refreshing = MainViewModel.Feed.EXPLORE in refreshing,
+                                onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
+                                pullState = explorePull,
+                                contentPadding = listPadding,
+                            )
                             TAB_RADIO -> MixesScreen(
                                 title = radioLabel,
                                 state = mixesState,
@@ -3525,6 +3578,7 @@ private fun BitChordApp(
                                     if (custom != null) item.copy(thumbnailUrl = custom) else item
                                 },
                             )
+                            }
                         }
                     }
                     // A pushed page keeps its saved state — a scroll position,
@@ -3621,6 +3675,11 @@ private fun BitChordApp(
                     )
                 }
 
+                val topBarTab = if (selectedTab != TAB_SEARCH && mainTabPagerState.isScrollInProgress) {
+                    mapVisualToTab(mainTabPagerState.currentPage)
+                } else {
+                    selectedTab
+                }
                 CompositionLocalProvider(LocalGlassTintOverride provides chromeGlassTint) {
                 FrostedTopBar(
                     title = when (route) {
@@ -3642,7 +3701,7 @@ private fun BitChordApp(
                             detail != null && detailTopSongsOpen -> artistTopSongsRoute?.title.orEmpty()
                             detail != null -> detail.title
                             selectedMoodGenre != null -> selectedMoodGenre?.title.orEmpty()
-                            else -> tabs[selectedTab].let {
+                            else -> tabs[topBarTab].let {
                                 if (it.label == "Play") stringResource(R.string.listen_now) else it.label
                             }
                         }
@@ -3661,7 +3720,7 @@ private fun BitChordApp(
                             detail != null && (detailActiveShelf != null || detailTopSongsOpen) -> true
                             detail != null -> detailScrolled
                             selectedMoodGenre != null -> true
-                            else -> scrolled || selectedTab == TAB_SEARCH
+                            else -> scrolled || topBarTab == TAB_SEARCH
                         }
                     },
                     refreshing = currentFeed != null && currentFeed in refreshing,
@@ -3672,7 +3731,7 @@ private fun BitChordApp(
                         route != null || detail != null || selectedMoodGenre != null -> goBack
                         else -> null
                     },
-                    leading = if (route == null && detail == null && selectedMoodGenre == null && selectedTab == TAB_HOME) {
+                    leading = if (route == null && detail == null && selectedMoodGenre == null && topBarTab == TAB_HOME) {
                         { TopBarBrandPill(hazeState = hazeState) }
                     } else {
                         null
@@ -3680,7 +3739,7 @@ private fun BitChordApp(
                     modifier = Modifier.align(Alignment.TopCenter),
                     // Only on the Search tab itself, not on anything pushed over it.
                     accessory = if (
-                        selectedTab == TAB_SEARCH && route == null && detail == null && selectedMoodGenre == null
+                        topBarTab == TAB_SEARCH && route == null && detail == null && selectedMoodGenre == null
                     ) {
                         {
                             // The search field lives up here in the bar, beside the
@@ -3712,7 +3771,7 @@ private fun BitChordApp(
                     actions = {
                         // Only worth surfacing where there's room for it and it won't
                         // be mistaken for a per-page action — Home, at rest.
-                        if (route == null && detail == null && selectedTab == TAB_HOME) {
+                        if (route == null && detail == null && topBarTab == TAB_HOME) {
                             updateNotice?.let { update ->
                                 IconButton(onClick = { showUpdateDialog = true }) {
                                     Icon(
@@ -3886,89 +3945,156 @@ private fun BitChordApp(
                     },
                 )
 
-                // Drawn before the bars so their own glass reads on top of it.
-                BottomFadeScrim(
-                    withMiniPlayer = player.song != null,
-                    // Not the wash: by the foot of the screen the page has finished
-                    // easing out of it and into this, so this is what is actually
-                    // under the tab bar.
-                    pageColor = chromePageColor,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-
-                // Whichever bar is drawing reports its height here, for the
-                // guard to read at layout — never in composition, see the guard.
-                val floatingBarsHeight = remember { mutableIntStateOf(0) }
-                FloatingBarsTapGuard(
-                    barsHeight = { floatingBarsHeight.intValue },
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-
-                // One tab handler, whichever bar is drawing it.
-                // A tab is a fresh start: everything pushed over the old one —
-                // routes and release pages alike — goes with it.
-                val onTabSelected: (Int) -> Unit = { index ->
-                    navigator.clear()
-                    viewModel.closeMoodGenre()
-                    selectedTab = index
-
-                    // Every search tab tap resets the field, focuses it, and opens
-                    // the keyboard through SearchScreen's focus request.
-                    if (index == TAB_SEARCH) {
-                        viewModel.onQueryChange("")
-                        searchFocusRequested = true
-                    }
-                }
-
-                val haptics = rememberHaptics()
-                val scrollScope = rememberCoroutineScope()
-                var scrollJob by remember { mutableStateOf<Job?>(null) }
-                /** Scroll the current tab's list back to top when the active tab is tapped (excludes Search). */
-                val onActiveTabTap: () -> Unit = fun() {
-                    // Capture overlay state at tap time, before any navigation handler clears it.
-                    if (route != null || detail != null || selectedMoodGenre != null) return
-                    if (selectedTab == TAB_SEARCH) return
-                    haptics.play(Haptic.Select)
-                    scrollJob?.cancel()
-                    scrollJob = scrollScope.launch {
-                        currentListState.scrollToTopEased()
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                        .fillMaxWidth()
-                        .onSizeChanged { floatingBarsHeight.intValue = it.height },
-                ) {
-                    QueueActionNoticeHost(queueNotice)
-                    // Pure Android 17 QPR2 Haze blur inside the folding nav bar.
-                    GlassNavBar(
-                        tabs = tabs,
-                        selectedIndex = selectedTab,
-                        onTabSelected = onTabSelected,
-                        scrollConnection = navBarScroll,
-                        song = player.song,
-                        isPlaying = player.isPlaying,
-                        isLoading = playPauseBusy,
-                        animationsActive = !showNowPlaying,
-                        hazeState = hazeState,
-                        onPlayPause = {
-                            togglePlayPause()
-                        },
-                        onNext = { controller?.seekToNextMediaItem() },
-                        onPrevious = { controller?.seekToPrevious() },
-                        onExpand = if (reducePlayerMotion) {
-                            { showNowPlaying = true }
-                        } else {
-                            playerSheetMotion::open
-                        },
-                        dock = activeDock,
-                        pull = playerSheetMotion.takeIf { !reducePlayerMotion },
-                        modifier = Modifier.fillMaxWidth(),
-                        onActiveTabTap = onActiveTabTap,
+                val inSettings = route == AppRoute.Settings ||
+                    route == AppRoute.AccountScrobbling ||
+                    route == AppRoute.SpatialAudio ||
+                    route == AppRoute.Equalizer ||
+                    route == AppRoute.EqualizerPresets ||
+                    route is AppRoute.SettingsSection ||
+                    route is AppRoute.SettingsChoice
+                if (!(inSettings && !showNowPlaying)) {
+                    // Drawn before the bars so their own glass reads on top of it.
+                    BottomFadeScrim(
+                        withMiniPlayer = player.song != null,
+                        // Not the wash: by the foot of the screen the page has finished
+                        // easing out of it and into this, so this is what is actually
+                        // under the tab bar.
+                        pageColor = chromePageColor,
+                        modifier = Modifier.align(Alignment.BottomCenter),
                     )
+
+                    // Whichever bar is drawing reports its height here, for the
+                    // guard to read at layout — never in composition, see the guard.
+                    val floatingBarsHeight = remember { mutableIntStateOf(0) }
+                    FloatingBarsTapGuard(
+                        barsHeight = { floatingBarsHeight.intValue },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+
+                    // One tab handler, whichever bar is drawing it.
+                    // A tab is a fresh start: everything pushed over the old one —
+                    // routes and release pages alike — goes with it.
+                    val onTabSelected: (Int) -> Unit = { index ->
+                        val hadOverlay = navigator.entries.isNotEmpty() || detail != null || selectedMoodGenre != null
+                        val wasOnSearch = selectedTab == TAB_SEARCH
+                        val fromTab = mapVisualToTab(mainTabPagerState.currentPage)
+                        navigator.clear()
+                        viewModel.closeMoodGenre()
+                        tabScrollJob?.cancel()
+                        val token = ++tabJumpToken
+                        if (tabSwap != null) {
+                            androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                                tabSwap = null
+                                mainTabPagerState.requestScrollToPage(fromTab)
+                            }
+                        }
+                        selectedTab = index
+
+                        // Every search tab tap resets the field, focuses it, and opens
+                        // the keyboard through SearchScreen's focus request.
+                        if (index == TAB_SEARCH) {
+                            tabClickTarget = null
+                            viewModel.onQueryChange("")
+                            searchFocusRequested = true
+                        } else if (hadOverlay || wasOnSearch || reducePlayerMotion || fromTab == index) {
+                            tabClickTarget = index
+                            tabScrollJob = tabScrollScope.launch {
+                                try {
+                                    mainTabPagerState.scrollToPage(index)
+                                } finally {
+                                    if (tabJumpToken == token) tabClickTarget = null
+                                }
+                            }
+                        } else if (kotlin.math.abs(index - fromTab) > 1) {
+                            // Temporarily swap the destination tab into the adjacent pager slot
+                            // so tapping Home -> Library slides directly without flashing tabs between.
+                            val adjacentSlot = if (index > fromTab) fromTab + 1 else fromTab - 1
+                            tabClickTarget = index
+                            tabSwap = adjacentSlot to index
+                            tabScrollJob = tabScrollScope.launch {
+                                try {
+                                    mainTabPagerState.animateScrollToPage(
+                                        page = adjacentSlot,
+                                        animationSpec = spring(dampingRatio = 0.94f, stiffness = 480f),
+                                    )
+                                    if (tabJumpToken == token) {
+                                        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                                            tabSwap = null
+                                            mainTabPagerState.requestScrollToPage(index)
+                                        }
+                                    }
+                                } finally {
+                                    if (tabJumpToken == token) {
+                                        tabSwap = null
+                                        tabClickTarget = null
+                                    }
+                                }
+                            }
+                        } else {
+                            tabClickTarget = index
+                            tabScrollJob = tabScrollScope.launch {
+                                try {
+                                    mainTabPagerState.animateScrollToPage(
+                                        page = index,
+                                        animationSpec = spring(dampingRatio = 0.94f, stiffness = 480f),
+                                    )
+                                } finally {
+                                    if (tabJumpToken == token) tabClickTarget = null
+                                }
+                            }
+                        }
+                    }
+
+                    val haptics = rememberHaptics()
+                    val scrollScope = rememberCoroutineScope()
+                    var scrollJob by remember { mutableStateOf<Job?>(null) }
+                    /** Scroll the current tab's list back to top when the active tab is tapped (excludes Search). */
+                    val onActiveTabTap: () -> Unit = fun() {
+                        // Capture overlay state at tap time, before any navigation handler clears it.
+                        if (route != null || detail != null || selectedMoodGenre != null) return
+                        if (selectedTab == TAB_SEARCH) return
+                        haptics.play(Haptic.Select)
+                        scrollJob?.cancel()
+                        scrollJob = scrollScope.launch {
+                            currentListState.scrollToTopEased()
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+                            .fillMaxWidth()
+                            .onSizeChanged { floatingBarsHeight.intValue = it.height },
+                    ) {
+                        QueueActionNoticeHost(queueNotice)
+                        // Pure Android 17 QPR2 Haze blur inside the folding nav bar.
+                        GlassNavBar(
+                            tabs = tabs,
+                            selectedIndex = selectedTab,
+                            onTabSelected = onTabSelected,
+                            scrollConnection = navBarScroll,
+                            song = player.song,
+                            isPlaying = player.isPlaying,
+                            isLoading = playPauseBusy,
+                            animationsActive = !showNowPlaying,
+                            hazeState = hazeState,
+                            onPlayPause = {
+                                togglePlayPause()
+                            },
+                            onNext = { controller?.seekToNextMediaItem() },
+                            onPrevious = { controller?.seekToPrevious() },
+                            onExpand = if (reducePlayerMotion) {
+                                { showNowPlaying = true }
+                            } else {
+                                playerSheetMotion::open
+                            },
+                            dock = activeDock,
+                            pull = playerSheetMotion.takeIf { !reducePlayerMotion },
+                            modifier = Modifier.fillMaxWidth(),
+                            onActiveTabTap = onActiveTabTap,
+                        )
+                    }
                 }
                 }
             }
@@ -4522,10 +4648,6 @@ private fun BitChordApp(
             onAddAccount = {
                 showAccountSelector = false
                 webSession = WebSessionMode.SIGN_IN
-            },
-            onRemoveAccount = { accountId ->
-                viewModel.removeAccount(accountId)
-                showAccountSelector = false
             },
             onOpenSettings = {
                 showAccountSelector = false
@@ -5228,7 +5350,6 @@ private fun AppDialogsHost(
     activeProfileId: String?,
     onSelectProfile: (String, String) -> Unit,
     onAddAccount: () -> Unit,
-    onRemoveAccount: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onDismissAccountSelector: () -> Unit,
     showAppLanguage: Boolean,
@@ -5285,7 +5406,6 @@ private fun AppDialogsHost(
             hazeState = hazeState,
             onSelect = { selected, profile -> onSelectProfile(selected.accountId, profile.profileId) },
             onAddAccount = onAddAccount,
-            onRemoveAccount = { selected -> onRemoveAccount(selected.accountId) },
             onOpenSettings = onOpenSettings,
             onDismiss = onDismissAccountSelector,
         )

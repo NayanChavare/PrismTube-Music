@@ -236,6 +236,10 @@ fun UpdateAvailableDialog(
                         val richTextStyle = remember(linkColor) {
                             RichTextStyle.Default.copy(
                                 stringStyle = RichTextStringStyle(
+                                    codeStyle = SpanStyle(
+                                        fontWeight = FontWeight.Medium,
+                                        background = Color.Transparent,
+                                    ),
                                     linkStyle = SpanStyle(
                                         color = linkColor,
                                         textDecoration = TextDecoration.Underline,

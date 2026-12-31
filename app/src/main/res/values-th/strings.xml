@@ -702,7 +702,6 @@
     <string name="personal">ส่วนตัว</string>
     <string name="brand_account">บัญชีแบรนด์</string>
     <string name="add_account">เพิ่มบัญชี</string>
-    <string name="manage_accounts">จัดการบัญชี</string>
     <string name="current_account">บัญชีปัจจุบัน</string>
     <string name="current_profile">โปรไฟล์ปัจจุบัน</string>
     <string name="selected_account">บัญชีที่เลือก</string>

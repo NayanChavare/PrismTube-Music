@@ -2,7 +2,6 @@ package com.music.bitchord
 
 import android.app.Application
 import androidx.annotation.OptIn
-import androidx.compose.ui.ComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.media3.common.util.UnstableApi
 import coil3.ImageLoader
@@ -85,7 +84,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             java.util.logging.LogManager.getLogManager().reset()
             java.util.logging.Logger.getLogger("").level = java.util.logging.Level.OFF
         }
-        ComposeUiFlags.isAdaptiveRefreshRateEnabled = android.os.Build.VERSION.SDK_INT >= 35
+        // Compose UI 1.12+ removed ComposeUiFlags.isAdaptiveRefreshRateEnabled;
+        // refresh-rate policy is controlled directly via MainActivity.applyPerformanceMode.
         // The per-app language picker, which YouTube Music's `hl` follows.
         // Full tag (zh-Hant / zh-Hans preserved); Innertube maps to hl/gl.
         Innertube.appLanguage = { AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag() }
@@ -280,6 +280,15 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     private val emulatedGpu: Boolean by lazy {
         listOf("/vendor/lib64", "/vendor/lib", "/system/lib64", "/system/lib")
             .any { java.io.File("$it/egl/libEGL_emulation.so").exists() }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val aggressive = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        com.music.bitchord.data.innertube.MorpheStreamResolver.trimMemory(aggressive = aggressive)
+        if (aggressive) {
+            SingletonImageLoader.get(this).memoryCache?.clear()
+        }
     }
 
     companion object {

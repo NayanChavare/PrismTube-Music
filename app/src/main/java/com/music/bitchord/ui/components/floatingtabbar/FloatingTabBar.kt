@@ -53,6 +53,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -222,8 +223,8 @@ fun FloatingTabBar(
         AnimatedContent(
             targetState = scrollConnection.isInline,
             transitionSpec = {
-                fadeIn(com.music.bitchord.ui.components.ExpressiveMotion.fastEffects()) togetherWith
-                    fadeOut(com.music.bitchord.ui.components.ExpressiveMotion.fastEffects())
+                fadeIn(tween(durationMillis = MORPH_DURATION_MS, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(durationMillis = MORPH_DURATION_MS, easing = FastOutSlowInEasing))
             },
             contentAlignment = Alignment.BottomCenter
         ) { isInline ->
@@ -432,6 +433,13 @@ private fun SharedTransitionScope.InlineBar(
     val standaloneTab = scope.standaloneTab
     val hasInlineTab = inlineTab != null
 
+    val hadAccessoryOnExit = remember { mutableStateOf(accessory != null) }
+    val tr = animatedVisibilityScope.transition
+    if (tr.currentState == EnterExitState.Visible && tr.targetState == EnterExitState.Visible) {
+        hadAccessoryOnExit.value = accessory != null
+    }
+    val holdAccessorySlot = accessory != null || hadAccessoryOnExit.value
+
     // With an accessory the row spans the full width ([tab][accessory][standalone],
     // iOS 26 Apple Music style); without one, the cluster is packed and centered.
     Row(
@@ -440,7 +448,7 @@ private fun SharedTransitionScope.InlineBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(sizes.inlineBarPadding)
-            .then(if (accessory == null) Modifier.wrapContentWidth() else Modifier)
+            .then(if (!holdAccessorySlot) Modifier.wrapContentWidth() else Modifier)
             .height(IntrinsicSize.Max)
     ) {
         if (hasInlineTab) {
@@ -469,6 +477,8 @@ private fun SharedTransitionScope.InlineBar(
                     .weight(1f)
                     .fillMaxHeight()
             )
+        } else if (hadAccessoryOnExit.value) {
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         }
 
         if (standaloneTab != null) {
@@ -485,6 +495,14 @@ private fun SharedTransitionScope.InlineBar(
             )
         }
     }
+}
+
+private const val MORPH_DURATION_MS = 260
+
+// Single unified timing curve shared across tabGroup, tab icon, and accessory
+// so icons never detach from their pill and the bar moves as one connected piece.
+private val BarMorphBoundsTransform = androidx.compose.animation.BoundsTransform { _, _ ->
+    tween(durationMillis = MORPH_DURATION_MS, easing = FastOutSlowInEasing)
 }
 
 @Composable
@@ -504,6 +522,7 @@ private fun SharedTransitionScope.InlineTab(
             .sharedElement(
                 sharedContentState = rememberSharedContentState("tabGroup"),
                 animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = BarMorphBoundsTransform,
                 zIndexInOverlay = 1f
             )
             .shadow(
@@ -532,7 +551,8 @@ private fun SharedTransitionScope.InlineTab(
                     Modifier.sharedElement(
                         sharedContentState = rememberSharedContentState("tab#${inlineTab.key}-icon"),
                         animatedVisibilityScope = animatedVisibilityScope,
-                        zIndexInOverlay = 1f
+                        boundsTransform = BarMorphBoundsTransform,
+                        zIndexInOverlay = 2f
                     )
                 ) {
                     inlineTab.icon()
@@ -600,7 +620,9 @@ private fun SharedTransitionScope.InlineAccessory(
                     if (isAccessoryShared) {
                         Modifier.sharedElement(
                             sharedContentState = rememberSharedContentState("accessory"),
-                            animatedVisibilityScope = animatedVisibilityScope
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            boundsTransform = BarMorphBoundsTransform,
+                            zIndexInOverlay = 0f,
                         )
                     } else {
                         Modifier.animateEnterExitAccessory(
@@ -725,7 +747,9 @@ private fun SharedTransitionScope.ExpandedAccessory(
                 if (isAccessoryShared) {
                     Modifier.sharedElement(
                         sharedContentState = rememberSharedContentState("accessory"),
-                        animatedVisibilityScope = animatedVisibilityScope
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        boundsTransform = BarMorphBoundsTransform,
+                        zIndexInOverlay = 0f,
                     )
                 } else {
                     Modifier.animateEnterExitAccessory(
@@ -843,6 +867,7 @@ private fun SharedTransitionScope.ExpandedTabs(
             .sharedElement(
                 sharedContentState = rememberSharedContentState("tabGroup"),
                 animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = BarMorphBoundsTransform,
                 zIndexInOverlay = 1f
             )
     ) {
@@ -859,6 +884,7 @@ private fun SharedTransitionScope.ExpandedTabs(
                 .clip(shapes.tabBarShape)
                 .then(tabBarContentModifier())
                 .padding(contentPadding)
+                .animateContentSize()
         ) {
                 if (showPill) {
                     FlatSelectionPill(
@@ -904,8 +930,9 @@ private fun SharedTransitionScope.ExpandedTabs(
                                 onDragEnd = {
                                     if (!holding) return@detectHorizontalDragGestures
                                     holding = false
+                                    if (tabs.isEmpty()) return@detectHorizontalDragGestures
                                     val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
-                                        .coerceIn(0f, tabs.lastIndex.toFloat())
+                                        .coerceIn(0f, tabs.lastIndex.coerceAtLeast(0).toFloat())
                                     val newIndex = absoluteIndexFloat.roundToInt()
                                     pill.release(newIndex)
                                     if (newIndex != currentSelectedTabIndex) {
@@ -913,10 +940,10 @@ private fun SharedTransitionScope.ExpandedTabs(
                                     }
                                 },
                                 onHorizontalDrag = { _, delta ->
-                                    if (!holding) return@detectHorizontalDragGestures
+                                    if (!holding || tabs.isEmpty()) return@detectHorizontalDragGestures
                                     totalDrag += delta * direction
                                     val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
-                                        .coerceIn(0f, tabs.lastIndex.toFloat())
+                                        .coerceIn(0f, tabs.lastIndex.coerceAtLeast(0).toFloat())
                                     pill.dragTo(absoluteIndexFloat)
 
                                     val approximateTab = absoluteIndexFloat.roundToInt()
@@ -931,7 +958,7 @@ private fun SharedTransitionScope.ExpandedTabs(
                     tabs.forEach { tab ->
                         val isSelected = tab.key == selectedTabKey
                         val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.08f else 1f,
+                            targetValue = if (isSelected) 1.14f else 1f,
                             animationSpec = selectionSpec,
                             label = "glassTabScale"
                         )
@@ -942,7 +969,8 @@ private fun SharedTransitionScope.ExpandedTabs(
                                         Modifier.sharedElement(
                                             sharedContentState = rememberSharedContentState("tab#${tab.key}-icon"),
                                             animatedVisibilityScope = animatedVisibilityScope,
-                                            zIndexInOverlay = 1f
+                                            boundsTransform = BarMorphBoundsTransform,
+                                            zIndexInOverlay = 2f
                                         )
                                     } else {
                                         Modifier.animateEnterExitTab(
@@ -1057,7 +1085,20 @@ private fun Modifier.animateEnterExitAccessory(
     animatedVisibilityScope: AnimatedVisibilityScope
 ): Modifier = with(sharedTransitionScope) {
     with(animatedVisibilityScope) {
-        val animatedAlpha by transition.animateFloat { targetState ->
+        val animatedAlpha by transition.animateFloat(
+            transitionSpec = {
+                if (targetState == EnterExitState.Visible) {
+                    keyframes {
+                        durationMillis = MORPH_DURATION_MS
+                        0f atFraction 0f
+                        0f atFraction 0.50f using FastOutSlowInEasing
+                        1f atFraction 1f
+                    }
+                } else {
+                    tween(durationMillis = 100, easing = FastOutSlowInEasing)
+                }
+            },
+        ) { targetState ->
             when (targetState) {
                 EnterExitState.Visible -> 1f
                 else -> 0f
@@ -1082,17 +1123,16 @@ private fun Modifier.animateEnterExitTab(
     animatedVisibilityScope: AnimatedVisibilityScope
 ): Modifier = with(sharedTransitionScope) {
     with(animatedVisibilityScope) {
-        val enterStartFraction = 0.5f
-        val enterEndFraction = 0.8f
-        val durationMs = 150
-
         val animatedAlpha by transition.animateFloat(
             transitionSpec = {
                 keyframes {
-                    durationMillis = durationMs
+                    durationMillis = MORPH_DURATION_MS
                     if (targetState == EnterExitState.Visible) {
-                        0f atFraction enterStartFraction using FastOutSlowInEasing
-                        1f atFraction enterEndFraction
+                        0f atFraction 0.55f using FastOutSlowInEasing
+                        1f atFraction 1f
+                    } else {
+                        1f atFraction 0f using FastOutSlowInEasing
+                        0f atFraction 0.38f
                     }
                 }
             }
@@ -1103,20 +1143,17 @@ private fun Modifier.animateEnterExitTab(
             }
         }
 
-        // 12dp, down from the library's 50. A tab glyph is 28dp across, so a 50dp
-        // radius is twice the thing it is blurring — everything past about half
-        // the element's width has already dissolved it to nothing and is spent
-        // on a wider and wider sample of empty space. 12 reaches the same nothing
-        // over a quarter of the area, and there are six of these running at once
-        // in the middle of the fold, over glass that is sampling the screen.
         val blurRadius = with(LocalDensity.current) { 12.dp.toPx() }
         val animatedBlur by transition.animateFloat(
             transitionSpec = {
                 keyframes {
-                    durationMillis = durationMs
+                    durationMillis = MORPH_DURATION_MS
                     if (targetState == EnterExitState.Visible) {
-                        blurRadius atFraction enterStartFraction using FastOutSlowInEasing
-                        0f atFraction enterEndFraction
+                        blurRadius atFraction 0.55f using FastOutSlowInEasing
+                        0f atFraction 1f
+                    } else {
+                        0f atFraction 0f using FastOutSlowInEasing
+                        blurRadius atFraction 0.38f
                     }
                 }
             }

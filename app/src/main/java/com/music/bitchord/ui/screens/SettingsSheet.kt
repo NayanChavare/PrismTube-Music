@@ -144,6 +144,7 @@ import com.music.bitchord.ui.haptics.HapticsSettings
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
 import com.music.bitchord.AppIcon
+import com.music.bitchord.AppLabel
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -1173,6 +1174,25 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+            val appNameTitle = stringResource(R.string.app_name_setting)
+            row(appNameTitle, "name", "label", "youtube", "yt music", "pt music", "prismtube", "rename", "launcher") {
+                var selectedLabel by remember { mutableStateOf(AppLabel.current(context)) }
+                SettingsRow(
+                    icon = SfIcons.Apps,
+                    title = appNameTitle,
+                    subtitle = "Choose the name shown on your home screen and top bar",
+                )
+                SegmentedControl(
+                    options = AppLabel.entries.map { stringResource(it.labelRes) },
+                    selectedIndex = AppLabel.entries.indexOf(selectedLabel).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        val next = AppLabel.entries[idx]
+                        selectedLabel = next
+                        AppLabel.apply(context, next)
+                    },
+                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                )
             }
         }
 

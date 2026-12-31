@@ -876,7 +876,6 @@
 
     <string name="lyrics_debug_logs_subtitle">在歌词面板显示实时 API 查询与抓取动态</string>
 
-    <string name="manage_accounts">管理账号</string>
 
     <string name="output_precision">输出精度</string>
 

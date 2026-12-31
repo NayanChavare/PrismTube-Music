@@ -741,7 +741,6 @@
     <string name="personal">Personale</string>
     <string name="brand_account">Account brand</string>
     <string name="add_account">Aggiungi account</string>
-    <string name="manage_accounts">Gestisci account</string>
     <string name="current_account">Account attuale</string>
     <string name="current_profile">Profilo attuale</string>
     <string name="selected_account">Account selezionato</string>

@@ -894,7 +894,6 @@
     <string name="personal">개인</string>
     <string name="brand_account">브랜드 계정</string>
     <string name="add_account">계정 추가</string>
-    <string name="manage_accounts">계정 관리</string>
     <string name="current_account">현재 계정</string>
     <string name="current_profile">현재 프로필</string>
     <string name="selected_account">선택한 계정</string>

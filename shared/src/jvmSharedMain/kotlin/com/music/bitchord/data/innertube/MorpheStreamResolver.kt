@@ -316,6 +316,33 @@ object MorpheStreamResolver {
         excluded.getOrPut(videoId) { ConcurrentHashMap() }[profileId] = MonotonicClock.nowMs() + EXCLUDE_MS
     }
 
+    fun trimMemory(aggressive: Boolean = false) {
+        val now = MonotonicClock.nowMs()
+        clientFetchCache.entries.removeAll { now - it.value.second > CLIENT_FETCH_TTL_MS }
+        resolvedVideoCache.entries.removeAll { now - it.value.second > CLIENT_FETCH_TTL_MS }
+        pairedAudioCache.entries.removeAll { now - it.value.second > EXCLUDE_MS }
+        liveHlsCache.entries.removeAll { now - it.value.second > EXCLUDE_MS }
+        excluded.entries.removeAll { (_, map) ->
+            map.entries.removeAll { it.value <= now }
+            map.isEmpty()
+        }
+        if (aggressive) {
+            clientFetchCache.clear()
+            resolvedVideoCache.clear()
+            pairedAudioCache.clear()
+            audioTracksCache.clear()
+            liveHlsCache.clear()
+            liveHeadersByVideoId.clear()
+            excluded.clear()
+        } else {
+            if (pairedAudioCache.size > 24) pairedAudioCache.clear()
+            if (audioTracksCache.size > 24) audioTracksCache.clear()
+            if (liveHlsCache.size > 24) liveHlsCache.clear()
+            if (liveHeadersByVideoId.size > 24) liveHeadersByVideoId.clear()
+            if (excluded.size > 32) excluded.clear()
+        }
+    }
+
     fun onSessionChanged() {
         excluded.clear()
         minted.clear()

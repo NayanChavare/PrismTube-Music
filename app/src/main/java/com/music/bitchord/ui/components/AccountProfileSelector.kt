@@ -26,9 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,12 +63,10 @@ fun AccountProfileSelector(
     hazeState: HazeState,
     onSelect: (GoogleAccountSession, YouTubeProfile) -> Unit,
     onAddAccount: () -> Unit,
-    onRemoveAccount: (GoogleAccountSession) -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var managing by remember { mutableStateOf(false) }
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val shape = MaterialTheme.shapes.extraLarge
     val expressive = LocalMaterialExpressive.current
@@ -138,20 +134,16 @@ fun AccountProfileSelector(
                     ProfileRow(
                         profile = profile,
                         selected = selected,
-                        managing = managing,
                         shape = expressiveSegmentShape(index = index, count = account.profiles.size, selected = selected),
                         onClick = { onSelect(account, profile); onDismiss() },
-                        onRemove = { onRemoveAccount(account) },
                     )
                     if (index < account.profiles.lastIndex) Spacer(Modifier.height(2.dp))
                 }
                 }
                 item { Spacer(Modifier.height(8.dp)) }
-                item { SelectorAction(SfIcons.Add, stringResource(R.string.add_account), expressiveSegmentShape(0, 3), onClick = onAddAccount) }
+                item { SelectorAction(SfIcons.Add, stringResource(R.string.add_account), expressiveSegmentShape(0, 2), onClick = onAddAccount) }
                 item { Spacer(Modifier.height(2.dp)) }
-                item { SelectorAction(SfIcons.Close, stringResource(R.string.manage_accounts), expressiveSegmentShape(1, 3)) { managing = !managing } }
-                item { Spacer(Modifier.height(2.dp)) }
-                item { SelectorAction(SfIcons.Settings, stringResource(R.string.settings), expressiveSegmentShape(2, 3), onClick = onOpenSettings) }
+                item { SelectorAction(SfIcons.Settings, stringResource(R.string.settings), expressiveSegmentShape(1, 2), onClick = onOpenSettings) }
             }
         }
     }
@@ -160,10 +152,8 @@ fun AccountProfileSelector(
 @Composable private fun ProfileRow(
     profile: YouTubeProfile,
     selected: Boolean,
-    managing: Boolean,
     shape: androidx.compose.foundation.shape.RoundedCornerShape,
     onClick: () -> Unit,
-    onRemove: () -> Unit,
 ) {
     val description = stringResource(if (selected) R.string.selected_account else R.string.switch_account)
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -184,7 +174,7 @@ fun AccountProfileSelector(
                 interactionSource = interaction,
                 indication = androidx.compose.foundation.LocalIndication.current,
                 role = Role.RadioButton,
-                onClick = if (managing) onRemove else onClick,
+                onClick = onClick,
             )
             .semantics { contentDescription = description }
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -197,8 +187,7 @@ fun AccountProfileSelector(
             Text(profile.handle.ifBlank { stringResource(if (profile.isBrandAccount) R.string.brand_account else R.string.personal) },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (selected && !managing) Icon(Icons.Rounded.Check, stringResource(R.string.selected_account), tint = MaterialTheme.colorScheme.primary)
-        if (managing) Text(stringResource(R.string.sign_out), color = MaterialTheme.colorScheme.error)
+        if (selected) Icon(Icons.Rounded.Check, stringResource(R.string.selected_account), tint = MaterialTheme.colorScheme.primary)
     }
 }
 

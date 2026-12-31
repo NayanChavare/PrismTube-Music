@@ -10,11 +10,7 @@
         android:pivotY="54"
         android:scaleX="0.93"
         android:scaleY="0.93">
-        <!-- Subtle frosted inner disc backing inside the outer ring -->
-        <path
-            android:fillColor="#1AFFFFFF"
-            android:pathData="M54,27 A27,27 0 1,0 54,81 A27,27 0 1,0 54,27 Z" />
-        <!-- Outer YouTube-Music-style concentric ring in PrismTube glass gradient -->
+        <!-- Outer YouTube-Music-style concentric ring in flat PrismTube gradient -->
         <path
             android:fillColor="#00000000"
             android:pathData="M54,27 A27,27 0 1,0 54,81 A27,27 0 1,0 54,27 Z"
@@ -47,13 +43,9 @@
                 </gradient>
             </aapt:attr>
         </path>
-        <!-- Upper refractive glass sheen -->
+        <!-- Crisp centered solid white play triangle -->
         <path
-            android:fillColor="#52FFFFFF"
-            android:pathData="M35.6,47.8 A19.5,19.5 0 0,1 72.4,47.8 Q54,55.5 35.6,47.8 Z" />
-        <!-- Crisp inner play triangle -->
-        <path
-            android:fillColor="#F5FFFFFF"
+            android:fillColor="#FFFFFFFF"
             android:pathData="M49.0,45.8 C49.0,44.4 50.6,43.5 51.8,44.3 L63.7,52.5 C64.8,53.2 64.8,54.8 63.7,55.5 L51.8,63.7 C50.6,64.5 49.0,63.6 49.0,62.2 Z" />
     </group>
 </vector>

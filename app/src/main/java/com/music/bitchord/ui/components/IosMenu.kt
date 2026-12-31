@@ -599,11 +599,12 @@ fun <T : Any> IosMenuPopover(
             .coerceIn(margin, (width - margin - panel.width).coerceAtLeast(margin))
         val lowest = (bottom - panel.height).coerceAtLeast(top)
         val hangsDown = anchorBounds != null && anchorBounds.center.y < height / 2f
+        val anchorGapPx = 6.dp.roundToPx()
         val panelY = if (anchorBounds != null) {
             if (hangsDown) {
-                anchorBounds.top.roundToInt().coerceIn(top, lowest)
+                (anchorBounds.bottom.roundToInt() + anchorGapPx).coerceIn(top, lowest)
             } else {
-                (anchorBounds.bottom.roundToInt() - panel.height).coerceIn(top, lowest)
+                (anchorBounds.top.roundToInt() - anchorGapPx - panel.height).coerceIn(top, lowest)
             }
         } else {
             lowest

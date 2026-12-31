@@ -925,7 +925,6 @@
 
     <string name="lyrics_debug_logs_subtitle">Показывать запросы API в панели текстов песен</string>
 
-    <string name="manage_accounts">Управление аккаунтами</string>
 
     <string name="output_precision">Точность вывода</string>
 

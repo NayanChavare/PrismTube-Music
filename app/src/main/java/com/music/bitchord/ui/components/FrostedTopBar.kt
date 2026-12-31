@@ -366,12 +366,15 @@ private fun topControlContentColor(): Color {
     }
 }
 
-/** PT Music frosted brand pill shown at the top-left of the Home tab. */
+/** Brand pill shown at the top-left of the Home tab. */
 @Composable
 fun TopBarBrandPill(
     hazeState: HazeState?,
     modifier: Modifier = Modifier,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activeLabel by com.music.bitchord.AppLabel.active(context).collectAsStateWithLifecycle()
+    val brandText = if (activeLabel == com.music.bitchord.AppLabel.YTMusic) "YT Music" else "PT Music"
     val contentColor = topControlContentColor()
     Row(
         modifier = modifier
@@ -388,7 +391,7 @@ fun TopBarBrandPill(
         )
         Spacer(Modifier.width(7.dp))
         Text(
-            text = "PT Music",
+            text = brandText,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = contentColor,
             maxLines = 1,
