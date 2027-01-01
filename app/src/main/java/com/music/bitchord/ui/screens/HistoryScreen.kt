@@ -44,6 +44,7 @@ fun HistoryScreen(
     currentSong: Song? = null,
     isPlaying: Boolean = false,
     modifier: Modifier = Modifier,
+    onSongSwipePlayNext: ((Song) -> Unit)? = null,
 ) {
     LazyColumn(
         state = listState,
@@ -73,6 +74,7 @@ fun HistoryScreen(
                         onClick = { onSongClick(songs, index) },
                         onLongPress = { onSongLongPress(song) },
                         onSwipeToQueue = { onSongSwipe(song) },
+                        onSwipeToPlayNext = onSongSwipePlayNext?.let { { it(song) } },
                         isCurrent = isCurrentRow(song),
                         isPlaying = isCurrentRow(song) && isPlaying,
                         searchPlayingStyle = true,

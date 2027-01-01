@@ -34,12 +34,14 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
@@ -113,6 +115,42 @@ object PlaylistSync {
      */
     fun init(app: Application) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        var likeEventsJob: Job? = null
+        var lifecycleObserver: DefaultLifecycleObserver? = null
+
+        suspend fun setActive(active: Boolean) {
+            if (active) {
+                if (likeEventsJob == null) {
+                    likeEventsJob = scope.launch {
+                        // Only real per-track likes trigger a quick Liked Music check, ignoring bulk library seeds.
+                        LikeState.likeEvents.collect { count ->
+                            if (count > 0L && AppSettings.downloadLikedSongs.value) checkLikedSoon(app)
+                        }
+                    }
+                }
+                if (lifecycleObserver == null) {
+                    val observer = object : DefaultLifecycleObserver {
+                        override fun onStart(owner: LifecycleOwner) {
+                            if (enabled && catchUpDue(app)) checkNow(app)
+                        }
+                    }
+                    lifecycleObserver = observer
+                    withContext(Dispatchers.Main.immediate) {
+                        ProcessLifecycleOwner.get().lifecycle.addObserver(observer)
+                    }
+                }
+            } else {
+                likeEventsJob?.cancel()
+                likeEventsJob = null
+                lifecycleObserver?.let { observer ->
+                    lifecycleObserver = null
+                    withContext(Dispatchers.Main.immediate) {
+                        ProcessLifecycleOwner.get().lifecycle.removeObserver(observer)
+                    }
+                }
+            }
+        }
+
         scope.launch {
             var was: Pair<Boolean, Boolean>? = null
             AppSettings.syncDownloadedPlaylists
@@ -121,8 +159,10 @@ object PlaylistSync {
                 .distinctUntilChanged()
                 .collect { (settings, wifiOnly) ->
                     val (playlists, liked) = settings
+                    val active = playlists || liked
                     val before = was
-                    if (playlists || liked) {
+                    setActive(active)
+                    if (active) {
                         schedule(app, wifiOnly, replace = before != null)
                         // Only a switch just turned on, not every launch with
                         // one already on: the catch-up below handles those.
@@ -135,17 +175,6 @@ object PlaylistSync {
                     was = settings
                 }
         }
-        scope.launch {
-            // Only real per-track likes trigger a quick Liked Music check, ignoring bulk library seeds.
-            LikeState.likeEvents.collect { count ->
-                if (count > 0L && AppSettings.downloadLikedSongs.value) checkLikedSoon(app)
-            }
-        }
-        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) {
-                if (enabled && catchUpDue(app)) checkNow(app)
-            }
-        })
     }
 
     /**

@@ -725,6 +725,10 @@ internal object MediaWidgetArt {
      * would mean a cover decode and four scaling passes to draw the identical
      * bitmap again. Sized for a handful of widgets' worth at phone resolutions.
      */
+    fun trimMemory() {
+        composites.evictAll()
+    }
+
     private val composites = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }

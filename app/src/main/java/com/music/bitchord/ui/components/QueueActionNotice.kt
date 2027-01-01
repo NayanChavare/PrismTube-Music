@@ -45,6 +45,7 @@ fun QueueActionNoticeHost(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     hazeState: HazeState? = null,
+    useChromeSurface: Boolean = false,
 ) {
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
@@ -65,18 +66,35 @@ fun QueueActionNoticeHost(
         modifier = modifier.fillMaxWidth(),
     ) { current ->
         if (current != null) {
+            val shape = RoundedCornerShape(24.dp)
+            val glassTint = LocalGlassTintOverride.current
+            val usesHaze = hazeState != null
+            val surfaceColor = when {
+                usesHaze -> Color.Transparent
+                glassTint != null -> glassTint.tint
+                else -> MaterialTheme.colorScheme.inverseSurface
+            }
+            val contentColor = when {
+                useChromeSurface -> glassTint?.onTint ?: glassContentColor()
+                usesHaze -> Color.White
+                glassTint != null -> glassTint.onTint ?: glassContentColor()
+                else -> MaterialTheme.colorScheme.inverseOnSurface
+            }
             Surface(
-                color = if (hazeState != null) Color.Transparent else MaterialTheme.colorScheme.inverseSurface,
-                contentColor = if (hazeState != null) Color.White else MaterialTheme.colorScheme.inverseOnSurface,
-                shape = RoundedCornerShape(24.dp),
-                shadowElevation = if (hazeState != null) 0.dp else 4.dp,
+                color = surfaceColor,
+                contentColor = contentColor,
+                shape = shape,
+                shadowElevation = if (usesHaze) 0.dp else 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 8.dp)
                     .then(
-                        if (hazeState != null) Modifier.playerBarSurface(RoundedCornerShape(24.dp), hazeState)
-                        else Modifier,
+                        when {
+                            hazeState != null && useChromeSurface -> Modifier.frostedBarSurface(shape, hazeState)
+                            hazeState != null -> Modifier.playerBarSurface(shape, hazeState)
+                            else -> Modifier
+                        },
                     )
                     .semantics { liveRegion = LiveRegionMode.Polite },
             ) {
@@ -87,7 +105,7 @@ fun QueueActionNoticeHost(
                     Text(
                         text = current.message,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White.copy(alpha = if (hazeState != null) 0.75f else 1f),
+                        color = contentColor.copy(alpha = if (usesHaze && !useChromeSurface) 0.75f else 1f),
                         modifier = Modifier.weight(1f).padding(vertical = 16.dp),
                     )
                     if (actionLabel != null && onAction != null) {
@@ -97,7 +115,7 @@ fun QueueActionNoticeHost(
                             interactionSource = actionInteraction,
                             modifier = Modifier.expressivePressScale(actionInteraction, targetScale = 0.93f),
                         ) {
-                            Text(actionLabel, color = Color.White)
+                            Text(actionLabel, color = contentColor)
                         }
                     }
                 }

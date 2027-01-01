@@ -267,6 +267,7 @@ internal fun LazyListScope.localFolderItems(
     onSongClick: (List<Song>, Int) -> Unit,
     onSongLongPress: (Song) -> Unit,
     onSongSwipe: (Song) -> Unit,
+    onSongSwipePlayNext: ((Song) -> Unit)? = null,
 ) {
     val tabs = folder.tabs
     if (tabs.size > 1) {
@@ -361,6 +362,7 @@ internal fun LazyListScope.localFolderItems(
                     onLongPress = { songHold(song) },
                     onMore = { onSongLongPress(song) },
                     onSwipeToQueue = { onSongSwipe(song) },
+                    onSwipeToPlayNext = onSongSwipePlayNext?.let { { it(song) } },
                     trailing = folder.onDownload?.let { download ->
                         { RowDownloadButton(song, palette) { download(listOf(song)) } }
                     },

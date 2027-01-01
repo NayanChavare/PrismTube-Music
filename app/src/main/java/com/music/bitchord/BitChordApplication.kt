@@ -131,7 +131,6 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             CoroutineScope(Dispatchers.IO).launch { Innertube.ensureSessionScope() }
         }
         AppSettings.init(this, authStore)
-        com.music.bitchord.playback.audio.LosslessOutput.init(this)
         SearchHistory.init(this)
         LastPlayed.init(this)
         BoundedContextPersistence.init(this)
@@ -169,13 +168,13 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
         }
         recordInit.join()
-        // Deliberately still on the main thread: init registers a lifecycle
-        // observer, and Android refuses addObserver off it. The join above is
-        // what lets it read a record that is already loaded rather than racing
-        // the decode.
+        // Deliberately still on the main thread: init may register a lifecycle
+        // observer when sync is enabled, and Android refuses addObserver off it.
+        // The join above lets it read a record that is already loaded rather
+        // than racing the decode.
         PlaylistSync.init(this)
-        // The public "apps open right now" count; see Presence.
-        com.music.bitchord.data.presence.AndroidPresence.install(this)
+        // AndroidPresence is intentionally not installed while Presence is hardcoded
+        // disabled (no consent UI yet), avoiding an unused UUID and lifecycle observer.
         backgroundInit.join()
         // Offline packages no record points at are reclaimed away from the
         // startup path: a save interrupted by process death, or a re-download
@@ -246,7 +245,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.20)
+                    .maxSizePercent(context, 0.15)
                     .build()
             }
             .diskCache {
@@ -285,9 +284,12 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         val aggressive = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        com.music.bitchord.data.innertube.SabrProtocol.trimMemory(aggressive = aggressive)
         com.music.bitchord.data.innertube.MorpheStreamResolver.trimMemory(aggressive = aggressive)
         if (aggressive) {
             SingletonImageLoader.get(this).memoryCache?.clear()
+            com.music.bitchord.widget.MediaWidgetArt.trimMemory()
+            com.music.bitchord.data.DetailCache.trimMemory()
         }
     }
 

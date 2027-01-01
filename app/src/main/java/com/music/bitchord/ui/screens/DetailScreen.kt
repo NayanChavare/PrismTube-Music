@@ -331,6 +331,7 @@ fun DetailScreen(
     onAddSuggested: (Song) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    onSongSwipePlayNext: ((Song) -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     activeShelf: HomeShelf? = null,
     onActiveShelfChange: (HomeShelf?) -> Unit = {},
@@ -747,6 +748,7 @@ fun DetailScreen(
                         onSongClick = onSongClick,
                         onSongLongPress = onSongLongPress,
                         onSongSwipe = onSongSwipe,
+                        onSongSwipePlayNext = onSongSwipePlayNext,
                     )
                 } else if (isArtist) {
                     // An artist's full song list would bury the album shelves, so
@@ -832,6 +834,7 @@ fun DetailScreen(
                             },
                             onLongPress = { onSongLongPress(song) },
                             onSwipeToQueue = { onSongSwipe(song) },
+                            onSwipeToPlayNext = onSongSwipePlayNext?.let { { it(song) } },
                             rowBackground = Color.Transparent,
                             // The track's place on the release, not its place in
                             // what the filter — or a sort — left standing.
@@ -961,6 +964,7 @@ fun DetailScreen(
                 onSongClick = onSongClick,
                 onSongLongPress = onSongLongPress,
                 onSongSwipe = onSongSwipe,
+                onSongSwipePlayNext = onSongSwipePlayNext,
                 contentPadding = contentPadding,
             )
         }
@@ -2689,6 +2693,7 @@ private fun ArtistTopSongsPage(
     onSongSwipe: (Song) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    onSongSwipePlayNext: ((Song) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     val isCurrentRow = playingRowMatcher(songs, currentSong)
@@ -2712,6 +2717,7 @@ private fun ArtistTopSongsPage(
                 onClick = { onSongClick(songs, index) },
                 onLongPress = { onSongLongPress(song) },
                 onSwipeToQueue = { onSongSwipe(song) },
+                onSwipeToPlayNext = onSongSwipePlayNext?.let { { it(song) } },
                 rowBackground = Color.Transparent,
                 titleColor = palette.onBackground,
                 subtitleColor = palette.onBackgroundVariant,

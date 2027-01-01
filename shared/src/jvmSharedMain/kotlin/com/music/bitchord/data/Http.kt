@@ -163,8 +163,8 @@ object Http {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        .dispatcher(Dispatcher(dispatcherExecutor).apply { maxRequestsPerHost = 16 })
-        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        .dispatcher(Dispatcher(dispatcherExecutor).apply { maxRequestsPerHost = 8 })
+        .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
         .apply { if (USAGE_LOGGING_ENABLED) addNetworkInterceptor(usageInterceptor) }
         .build()
 

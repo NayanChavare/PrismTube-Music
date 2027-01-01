@@ -88,6 +88,12 @@ object DetailCache {
         rootDir = dir.apply { mkdirs() }
     }
 
+    fun trimMemory() {
+        synchronized(memoryLock) {
+            memory.clear()
+        }
+    }
+
     internal fun flushForTesting() {
         try { writeExecutor.submit { }.get() } catch (_: Throwable) {}
     }

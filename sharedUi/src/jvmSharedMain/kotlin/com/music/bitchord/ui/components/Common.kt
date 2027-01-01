@@ -280,6 +280,7 @@ fun SongRow(
      */
     onMore: (() -> Unit)? = null,
     onSwipeToQueue: (() -> Unit)? = null,
+    onSwipeToPlayNext: (() -> Unit)? = null,
     /**
      * What the row paints over the swipe reveal as it slides back.
      *
@@ -338,6 +339,8 @@ fun SongRow(
 ) {
     SwipeToQueueBox(
         onSwipeToQueue = onSwipeToQueue,
+        onSwipeToPlayNext = onSwipeToPlayNext,
+        accentColor = activeTint,
         modifier = modifier,
     ) {
         SongRowContent(
@@ -371,9 +374,11 @@ fun SongRow(
 fun SwipeToQueueBox(
     onSwipeToQueue: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onSwipeToPlayNext: (() -> Unit)? = null,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
     content: @Composable () -> Unit,
 ) {
-    if (onSwipeToQueue == null) {
+    if (onSwipeToQueue == null && onSwipeToPlayNext == null) {
         content()
         return
     }
@@ -383,6 +388,8 @@ fun SwipeToQueueBox(
     var boxWidth by remember { mutableFloatStateOf(0f) }
 
     val currentOnSwipeToQueue by rememberUpdatedState(onSwipeToQueue)
+    val currentOnSwipeToPlayNext by rememberUpdatedState(onSwipeToPlayNext)
+    val dualAction = onSwipeToPlayNext != null && onSwipeToQueue != null
 
     val swipeState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
@@ -391,7 +398,11 @@ fun SwipeToQueueBox(
                 // Only queue if the physical drag reached half the box width, ignoring short accidental flings.
                 if (abs(offset) >= boxWidth * 0.45f) {
                     haptics.play(Haptic.Select)
-                    currentOnSwipeToQueue.invoke()
+                    when {
+                        dualAction && value == SwipeToDismissBoxValue.StartToEnd -> currentOnSwipeToPlayNext?.invoke()
+                        dualAction && value == SwipeToDismissBoxValue.EndToStart -> currentOnSwipeToQueue?.invoke()
+                        else -> (currentOnSwipeToQueue ?: currentOnSwipeToPlayNext)?.invoke()
+                    }
                 }
             }
             false // never actually dismiss; snap back
@@ -427,7 +438,7 @@ fun SwipeToQueueBox(
     SwipeToDismissBox(
         state = swipeState,
         modifier = modifier.onSizeChanged { boxWidth = it.width.toFloat() },
-        backgroundContent = { QueueSwipeBackground(swipeState) },
+        backgroundContent = { QueueSwipeBackground(swipeState, dualAction = dualAction, accentColor = accentColor) },
     ) {
         content()
     }
@@ -435,8 +446,14 @@ fun SwipeToQueueBox(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QueueSwipeBackground(swipeState: SwipeToDismissBoxState) {
-    val playNext by AppUi.host.swipeToPlayNext.collectAsStateWithLifecycle()
+private fun QueueSwipeBackground(
+    swipeState: SwipeToDismissBoxState,
+    dualAction: Boolean = false,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+) {
+    val playNextSetting by AppUi.host.swipeToPlayNext.collectAsStateWithLifecycle()
+    val startPlayNext = if (dualAction) true else playNextSetting
+    val endPlayNext = if (dualAction) false else playNextSetting
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -452,30 +469,33 @@ private fun QueueSwipeBackground(swipeState: SwipeToDismissBoxState) {
                     }
                 }
             }
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
+            .background(accentColor.copy(alpha = 0.18f))
             .padding(horizontal = PAGE_GUTTER),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        QueueSwipeLabel(playNext)
-        QueueSwipeLabel(playNext)
+        QueueSwipeLabel(startPlayNext, accentColor)
+        QueueSwipeLabel(endPlayNext, accentColor)
     }
 }
 
 @Composable
-private fun QueueSwipeLabel(playNext: Boolean) {
+private fun QueueSwipeLabel(
+    playNext: Boolean,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             if (playNext) Icons.AutoMirrored.Rounded.PlaylistPlay else Icons.AutoMirrored.Rounded.PlaylistAdd,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = accentColor,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = stringResource(if (playNext) Res.string.play_next else Res.string.queue),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = accentColor,
         )
     }
 }

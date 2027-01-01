@@ -276,6 +276,32 @@ object SabrProtocol {
             }
         }
 
+        fun currentCachedBytes(): Long = synchronized(chunkLock) { cachedTotalBytes }
+
+        fun releaseChunks(keepInit: Boolean = false) {
+            synchronized(chunkLock) {
+                if (keepInit) {
+                    val init = chunks[0L]
+                    chunks.clear()
+                    cachedTotalBytes = if (init != null) {
+                        chunks[0L] = init
+                        init.size.toLong()
+                    } else {
+                        0L
+                    }
+                } else {
+                    chunks.clear()
+                    cachedTotalBytes = 0L
+                }
+            }
+        }
+
+        fun releaseAll() {
+            closeStream()
+            releaseChunks(keepInit = false)
+            synchronized(contexts) { contexts.clear() }
+        }
+
         private fun hasCached(position: Long): Boolean = synchronized(chunkLock) {
             chunks.any { (start, data) -> position >= start && position < start + data.size }
         }
@@ -753,14 +779,15 @@ object SabrProtocol {
 
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private const val MAX_CACHE_BYTES = 16L * 1024 * 1024
-    private const val MAX_HANDLES = 48
+    private const val MAX_CACHE_BYTES = 6L * 1024 * 1024
+    private const val MAX_GLOBAL_CACHE_BYTES = 24L * 1024 * 1024
+    private const val MAX_HANDLES = 12
     private const val MIN_BACKOFF_ONLY_RESPONSES = 5
 
-    private val handles = object : LinkedHashMap<String, StreamHandle>(24, 0.75f, true) {
+    private val handles = object : LinkedHashMap<String, StreamHandle>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, StreamHandle>?): Boolean {
             if (size > MAX_HANDLES) {
-                eldest?.value?.closeStream()
+                eldest?.value?.releaseAll()
                 return true
             }
             return false
@@ -771,6 +798,7 @@ object SabrProtocol {
         synchronized(handles) {
             handles[handle.id] = handle
         }
+        trimGlobalCache(protect = handle)
         return handle.buildUri()
     }
 
@@ -784,9 +812,37 @@ object SabrProtocol {
         return synchronized(handles) { handles[host] }
     }
 
+    fun trimGlobalCache(protect: StreamHandle? = null, maxBytes: Long = MAX_GLOBAL_CACHE_BYTES) {
+        val snapshot = synchronized(handles) { handles.values.toList() }
+        var total = 0L
+        for (h in snapshot) total += h.currentCachedBytes()
+        if (total <= maxBytes) return
+        for (h in snapshot) {
+            if (total <= maxBytes) break
+            if (h === protect) continue
+            val before = h.currentCachedBytes()
+            if (before > 0L) {
+                h.releaseChunks(keepInit = false)
+                total -= before
+            }
+        }
+        if (total > maxBytes && protect != null) {
+            protect.releaseChunks(keepInit = true)
+        }
+    }
+
+    fun trimMemory(aggressive: Boolean = false) {
+        if (aggressive) {
+            val snapshot = synchronized(handles) { handles.values.toList() }
+            for (h in snapshot) h.releaseChunks(keepInit = true)
+        } else {
+            trimGlobalCache(maxBytes = MAX_GLOBAL_CACHE_BYTES / 2)
+        }
+    }
+
     fun clearAll() {
         synchronized(handles) {
-            handles.values.forEach { it.closeStream() }
+            handles.values.forEach { it.releaseAll() }
             handles.clear()
         }
     }

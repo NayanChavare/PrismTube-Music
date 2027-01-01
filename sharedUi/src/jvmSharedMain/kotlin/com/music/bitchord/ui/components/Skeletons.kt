@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +56,9 @@ private val LineShape = RoundedCornerShape(4.dp)
 private val TitleWidths = listOf(0.68f, 0.46f, 0.58f, 0.74f, 0.52f)
 private val SubtitleWidths = listOf(0.34f, 0.44f, 0.27f, 0.38f, 0.31f)
 
+/** Whether skeleton shimmer animations may run. False on offscreen pager pages. */
+val LocalSkeletonMotion = compositionLocalOf { true }
+
 /**
  * One placeholder block, with a highlight sweeping across it.
  *
@@ -69,9 +73,10 @@ fun ShimmerBox(modifier: Modifier = Modifier, shape: Shape = BlockShape) {
         .copy(alpha = 0.16f)
         .compositeOver(base)
     val foreground = rememberIsForeground()
+    val skeletonMotion = LocalSkeletonMotion.current
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val colors = remember(base, highlight) { listOf(base, highlight, base) }
-    val sweep = if (foreground && !reduceAnimation) {
+    val sweep = if (foreground && skeletonMotion && !reduceAnimation) {
         rememberInfiniteTransition(label = "skeleton").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
