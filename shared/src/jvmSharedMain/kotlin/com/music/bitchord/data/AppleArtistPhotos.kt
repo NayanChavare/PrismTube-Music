@@ -56,7 +56,7 @@ object AppleArtistPhotos {
     private const val KEY_PREFIX = "v2|"
 
     private val client by lazy {
-        Http.client.newBuilder()
+        Http.transportClient.newBuilder()
             .callTimeout(8, TimeUnit.SECONDS)
             .connectTimeout(4, TimeUnit.SECONDS)
             .build()

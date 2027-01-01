@@ -232,7 +232,7 @@ object MorpheStreamResolver {
     val liveVideoIds: StateFlow<Set<String>> = _liveVideoIds.asStateFlow()
 
     private val http = HttpClient(OkHttp) {
-        engine { preconfigured = com.music.bitchord.data.Http.client }
+        engine { preconfigured = com.music.bitchord.data.Http.transportClient }
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true; explicitNulls = false })
         }
@@ -326,6 +326,7 @@ object MorpheStreamResolver {
             map.entries.removeAll { it.value <= now }
             map.isEmpty()
         }
+        visitorCache.entries.removeAll { now - it.value.second > VISITOR_TTL_MS }
         if (aggressive) {
             clientFetchCache.clear()
             resolvedVideoCache.clear()
@@ -334,12 +335,14 @@ object MorpheStreamResolver {
             liveHlsCache.clear()
             liveHeadersByVideoId.clear()
             excluded.clear()
+            if (preferredAudioTracks.size > 64) preferredAudioTracks.clear()
         } else {
             if (pairedAudioCache.size > 24) pairedAudioCache.clear()
             if (audioTracksCache.size > 24) audioTracksCache.clear()
             if (liveHlsCache.size > 24) liveHlsCache.clear()
             if (liveHeadersByVideoId.size > 24) liveHeadersByVideoId.clear()
             if (excluded.size > 32) excluded.clear()
+            if (preferredAudioTracks.size > 128) preferredAudioTracks.clear()
         }
     }
 

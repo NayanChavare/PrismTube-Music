@@ -56,6 +56,25 @@ object YtMusicRepository {
     fun cachedTrackLinks(videoId: String?): Song? =
         videoId?.takeIf { it.isNotBlank() }?.let { trackLinksCache[it] }
 
+    fun trimMemory(aggressive: Boolean = false) {
+        if (aggressive) {
+            moodGenreShelfCache.clear()
+            moodGenreArtCache.clear()
+            releaseLibraryCache.clear()
+            showByToken.clear()
+            audioVersionCache.clear()
+            trackLinksCache.clear()
+            versionTimeMaps.clear()
+        } else {
+            if (moodGenreShelfCache.size > 32) moodGenreShelfCache.clear()
+            if (moodGenreArtCache.size > 64) moodGenreArtCache.clear()
+            if (releaseLibraryCache.size > 128) releaseLibraryCache.clear()
+            if (showByToken.size > 128) showByToken.clear()
+            if (audioVersionCache.size > 256) audioVersionCache.clear()
+            if (versionTimeMaps.size > 256) versionTimeMaps.clear()
+        }
+    }
+
     private fun seedTrackLinks(songs: List<Song>) {
         if (songs.isEmpty()) return
         if (trackLinksCache.size >= 1024) {

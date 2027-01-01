@@ -110,8 +110,9 @@ internal class ExclusiveTransport private constructor(
         return try {
             block()
         } catch (error: IllegalStateException) {
-            failure = error.message ?: "AAudio output failed"
-            throw BitPerfectTransportException(failure!!, error)
+            val message = error.message ?: "AAudio output failed"
+            failure = message
+            throw BitPerfectTransportException(message, error)
         }
     }
 

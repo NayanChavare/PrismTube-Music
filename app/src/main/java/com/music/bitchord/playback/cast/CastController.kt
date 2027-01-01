@@ -118,10 +118,10 @@ object CastController {
             Log.i(TAG, "Play Services unavailable; casting disabled")
             return
         }
+        val executor = Executors.newSingleThreadExecutor()
         try {
             // The task form, so the framework's start-up work is not on the
             // main thread of whichever screen happened to ask first.
-            val executor = Executors.newSingleThreadExecutor()
             CastContext.getSharedInstance(app, executor)
                 .addOnSuccessListener { ctx -> onReady(app, ctx) }
                 .addOnFailureListener {
@@ -131,6 +131,7 @@ object CastController {
                     executor.shutdown()
                 }
         } catch (e: Exception) {
+            executor.shutdown()
             Log.w(TAG, "Cast framework unavailable", e)
         }
     }

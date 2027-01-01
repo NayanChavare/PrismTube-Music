@@ -52,6 +52,7 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
     private var quickLoadedHash: String? = null
     private val idleScope = CoroutineScope(jsDispatcher + SupervisorJob())
     private var idleCloseJob: Job? = null
+    private var activeSolves = 0
     @Volatile
     private var v8UnsupportedPlayerHash: String? = null
 
@@ -59,7 +60,17 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
         idleCloseJob?.cancel()
         idleCloseJob = idleScope.launch {
             delay(IDLE_CLOSE_MS)
-            closeIdleRuntimes()
+            if (activeSolves == 0) closeIdleRuntimes()
+        }
+    }
+
+    override fun trimMemory(aggressive: Boolean) {
+        idleScope.launch {
+            if (activeSolves == 0) {
+                idleCloseJob?.cancel()
+                idleCloseJob = null
+                closeIdleRuntimes()
+            }
         }
     }
 
@@ -114,6 +125,7 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
         val hasN = nParams.isNotEmpty()
         val hasSig = sParams.isNotEmpty()
         idleCloseJob?.cancel()
+        activeSolves++
         return@withContext try {
             if (supportsV8 && v8UnsupportedPlayerHash != playerHash) {
                 var v8RetriedAfterDeath = false
@@ -150,6 +162,7 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
                 null
             }
         } finally {
+            activeSolves = (activeSolves - 1).coerceAtLeast(0)
             scheduleIdleClose()
         }
     }

@@ -146,8 +146,9 @@ internal class UsbDirectTransport private constructor(
         return try {
             block()
         } catch (error: IllegalStateException) {
-            failure = error.message ?: "USB output failed"
-            throw BitPerfectTransportException(failure!!, error)
+            val message = error.message ?: "USB output failed"
+            failure = message
+            throw BitPerfectTransportException(message, error)
         }
     }
 

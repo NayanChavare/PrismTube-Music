@@ -41,7 +41,10 @@ object StreamResolver {
         unplayableReason(videoId)?.let { throw PermanentlyUnplayableException(it) }
 
         val stream = coalescedResolve(videoId)
-        stream.loudnessDb?.let { loudness[videoId] = it }
+        stream.loudnessDb?.let { db ->
+            if (loudness.size >= MAX_REMEMBERED) loudness.clear()
+            loudness[videoId] = db
+        }
         remember(videoId, stream.url)
         return stream.url
     }

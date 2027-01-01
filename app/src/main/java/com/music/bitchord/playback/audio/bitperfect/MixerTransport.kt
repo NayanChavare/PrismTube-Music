@@ -83,8 +83,9 @@ internal class MixerTransport private constructor(
         // No samples may be written until the route actually resolves to our DAC.
         if (!verifiedRoute()) {
             track.pause()
-            failure = "USB route could not be verified"
-            throw BitPerfectTransportException(failure!!)
+            val message = "USB route could not be verified"
+            failure = message
+            throw BitPerfectTransportException(message)
         }
         nextRouteCheck = SystemClock.elapsedRealtime() + ROUTE_CHECK_MS
     }
@@ -123,8 +124,9 @@ internal class MixerTransport private constructor(
         val now = SystemClock.elapsedRealtime()
         if (track.playState != AudioTrack.PLAYSTATE_PLAYING || now < nextRouteCheck) return
         if (!verifiedRoute()) {
-            failure = "USB route changed"
-            throw BitPerfectTransportException(failure!!)
+            val message = "USB route changed"
+            failure = message
+            throw BitPerfectTransportException(message)
         }
         nextRouteCheck = now + ROUTE_CHECK_MS
     }

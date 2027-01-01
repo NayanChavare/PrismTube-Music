@@ -5,7 +5,6 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
-import androidx.media3.common.util.UnstableApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.util.concurrent.Futures
@@ -20,7 +19,6 @@ import org.junit.runner.RunWith
  * SessionPlayer gives next/previous/scrub/play their own party, Cast and
  * crossfade handling.
  */
-@OptIn(UnstableApi::class)
 @RunWith(AndroidJUnit4::class)
 class StableSessionDispatchTest {
 

@@ -62,6 +62,11 @@ object LibraryCache {
         rootDir = File(context.applicationContext.filesDir, DIR_NAME).apply { mkdirs() }
     }
 
+    /** Clears the in-memory copy; entries remain persisted on disk. */
+    fun trimMemory() {
+        memory.clear()
+    }
+
     internal fun initForTesting(dir: File) {
         flushForTesting()
         memory.clear()

@@ -15,6 +15,7 @@ import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.provider.MediaStore
 import android.widget.Toast
 import android.os.Bundle
 import android.os.Handler
@@ -414,7 +415,7 @@ class PlaybackService : MediaLibraryService() {
         }
         return songs.mapIndexed { index, song ->
             song.toMediaItem().buildUpon()
-                .setMediaId("auto-browse:$token:$index")
+                .setMediaId("auto-browse:$token:$index:${song.videoId}")
                 .build()
         }
     }
@@ -6107,8 +6108,29 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         localBitrateCache.clear()
         measuredBitrateCache.clear()
+        measuringBitrate.clear()
         decodedMimeByMediaId.clear()
+        searchResults.clear()
+        searchBrowseResults.clear()
+        synchronized(songCache) { songCache.clear() }
+        synchronized(autoBrowseContexts) { autoBrowseContexts.clear() }
+        recoveries.clear()
+        musicOnlyLookups.values.forEach { it.cancel() }
+        musicOnlyLookups.clear()
         super.onDestroy()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            searchResults.clear()
+            searchBrowseResults.clear()
+            localBitrateCache.clear()
+            measuredBitrateCache.clear()
+            if (player?.isPlaying != true) {
+                synchronized(songCache) { songCache.clear() }
+            }
+        }
     }
 
     private fun loadLyricsForCurrentTrack() {
@@ -6897,7 +6919,10 @@ class PlaybackService : MediaLibraryService() {
             val rootExtras = buildContentStyleBundle(
                 CONTENT_STYLE_GRID_ITEM_HINT_VALUE,
                 CONTENT_STYLE_LIST_ITEM_HINT_VALUE,
-            )
+            ).apply {
+                // Advertise browsable search support (MediaConstants.BROWSER_SERVICE_EXTRAS_KEY_SEARCH_SUPPORTED).
+                putBoolean(EXTRA_SEARCH_SUPPORTED, true)
+            }
             val rootItem = MediaItem.Builder()
                 .setMediaId(rootId)
                 .setMediaMetadata(
@@ -6940,10 +6965,10 @@ class PlaybackService : MediaLibraryService() {
                     createFolderItem(MEDIA_QUICK_PICKS_ID, getString(R.string.auto_quick_picks), mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
                     createFolderItem(MEDIA_RECENTS_ID, getString(R.string.auto_recents), mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
                     createFolderItem(MEDIA_PLAYLISTS_ID, getString(R.string.playlists), mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS, isGrid = true),
-                    createFolderItem(MEDIA_LIKED_ID, getString(R.string.auto_liked), mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
                     createFolderItem(MEDIA_MORE_ID, getString(R.string.more), mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
                 )
                 MEDIA_MORE_ID -> listOf(
+                    createFolderItem(MEDIA_LIKED_ID, getString(R.string.auto_liked), mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
                     createFolderItem(MEDIA_DOWNLOADS_ID, getString(R.string.downloads), mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
                     createFolderItem(MEDIA_LOCAL_MUSIC_ID, getString(R.string.local_music), mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
                 )
@@ -7277,8 +7302,9 @@ class PlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future(Dispatchers.IO) {
-            val cachedSongs = searchResults[query]
-            val cachedBrowses = searchBrowseResults[query]
+            val key = searchCacheKey(query)
+            val cachedSongs = searchResults[key]
+            val cachedBrowses = searchBrowseResults[key]
             val (songs, browses) = if (cachedSongs != null || cachedBrowses != null) {
                 cachedSongs.orEmpty() to cachedBrowses.orEmpty()
             } else {
@@ -7303,6 +7329,15 @@ class PlaybackService : MediaLibraryService() {
                 val (context, index) = try {
                     autoBrowseSelection(selected.mediaId)
                 } catch (expired: ExpiredBrowseContextException) {
+                    val fallbackSong = resolveExpiredAutoBrowseTrack(selected.mediaId)
+                    if (fallbackSong != null) {
+                        songCache[fallbackSong.videoId] = fallbackSong
+                        return@future MediaSession.MediaItemsWithStartPosition(
+                            ImmutableList.of(fallbackSong.toMediaItem()),
+                            0,
+                            startPositionMs.coerceAtLeast(0L),
+                        )
+                    }
                     // Report the stale row to the requesting controller. Failing the
                     // future rejects the request before it can replace the active queue.
                     withContext(Dispatchers.Main) {
@@ -7364,8 +7399,8 @@ class PlaybackService : MediaLibraryService() {
         }
 
         private fun autoBrowseSelection(mediaId: String): Pair<AutoBrowseContext, Int> {
-            val parts = mediaId.split(':')
-            require(parts.size == 3 && parts[0] == "auto-browse") { "Invalid browse id" }
+            val parts = mediaId.split(':', limit = 4)
+            require((parts.size == 3 || parts.size == 4) && parts[0] == "auto-browse") { "Invalid browse id" }
             val context = synchronized(autoBrowseContexts) { autoBrowseContexts[parts[1]] }
             if (context == null) throw ExpiredBrowseContextException()
             if (context.cookie != null) {
@@ -7378,11 +7413,30 @@ class PlaybackService : MediaLibraryService() {
             return context to index
         }
 
+        private suspend fun resolveExpiredAutoBrowseTrack(mediaId: String): Song? {
+            val videoId = mediaId.split(':', limit = 4).getOrNull(3)?.takeIf { it.isNotBlank() } ?: return null
+            songCache[videoId]?.let { return it }
+            Downloads.getDownloadedSongs(this@PlaybackService)
+                .firstOrNull { it.videoId == videoId }
+                ?.let { return it }
+            LocalMediaRepository.getLocalMusic(this@PlaybackService)
+                .firstOrNull { it.videoId == videoId }
+                ?.let { return it }
+            if (videoId.startsWith("local:")) return null
+            return runCatching {
+                withTimeoutOrNull(VOICE_SEARCH_TIMEOUT_MS) {
+                    YtMusicRepository.trackLinks(videoId).getOrNull()
+                }
+            }.getOrNull()
+        }
+
         private suspend fun resolveMediaItems(mediaItems: List<MediaItem>): List<MediaItem> {
             val resolved = mutableListOf<MediaItem>()
             for (item in mediaItems) {
                 val id = item.mediaId
                 val searchQuery = item.requestMetadata.searchQuery
+                val requestExtras = item.requestMetadata.extras
+                val hasVoiceExtras = hasVoiceSearchExtras(requestExtras)
                 when {
                     // Adding one browsed track to an existing queue must resolve
                     // the browser-only id too, without replacing that queue.
@@ -7391,25 +7445,25 @@ class PlaybackService : MediaLibraryService() {
                         if (selection != null) {
                             val (context, index) = selection
                             resolved.add(context.page.songs[index].toMediaItem())
-                        }
-                    }
-                    !searchQuery.isNullOrBlank() -> {
-                        val cached = searchResults[searchQuery]
-                        val songs = if (!cached.isNullOrEmpty()) {
-                            cached
                         } else {
-                            try {
-                                withTimeoutOrNull(3000L) {
-                                    YtMusicRepository.search(searchQuery, SearchFilter.SONGS).getOrNull()
-                                        ?.mapNotNull { if (it is SearchResult.Track) it.song else null }
-                                } ?: emptyList()
-                            } catch (_: Exception) {
-                                emptyList()
+                            resolveExpiredAutoBrowseTrack(id)?.let { song ->
+                                songCache[song.videoId] = song
+                                resolved.add(song.toMediaItem())
                             }
                         }
+                    }
+                    !searchQuery.isNullOrBlank() || hasVoiceExtras -> {
+                        val songs = resolveVoiceSearch(searchQuery, requestExtras)
                         songs.forEach { songCache[it.videoId] = it }
                         if (songs.isNotEmpty()) {
                             resolved.addAll(songs.map { it.toMediaItem() })
+                        }
+                    }
+                    id.isBlank() && item.localConfiguration == null && item.requestMetadata.mediaUri == null -> {
+                        // Generic "play music on PT Music" with no query: resume queue or fall back.
+                        val fallback = resolveEmptyVoiceQuery()
+                        if (fallback.isNotEmpty()) {
+                            resolved.addAll(fallback)
                         }
                     }
                     id.startsWith("playlist:") -> {
@@ -7570,11 +7624,43 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
+    private fun searchCacheKey(query: String): String =
+        query.trim().lowercase(java.util.Locale.ROOT)
+
+    private fun hasVoiceSearchExtras(extras: Bundle?): Boolean =
+        MusicLink.voiceExtrasFromBundle(extras)?.hasSearchField == true
+
+    private suspend fun resolveVoiceSearch(query: String?, extras: Bundle?): List<Song> =
+        MusicLink.resolveVoiceSearch(
+            query = query,
+            voice = MusicLink.voiceExtrasFromBundle(extras),
+            cachedSongs = { searchResults[searchCacheKey(it)] },
+        ).songs
+
+    private suspend fun resolveEmptyVoiceQuery(): List<MediaItem> {
+        val activePlayer = player
+        if (activePlayer != null && activePlayer.mediaItemCount > 0) {
+            val count = activePlayer.mediaItemCount
+            val currentIndex = activePlayer.currentMediaItemIndex.coerceIn(0, count - 1)
+            val window = LastPlayed.window(count, currentIndex)
+            return window.map { activePlayer.getMediaItemAt(it) }
+        }
+        val recents = cachedRecentsSongs()
+        if (recents.isNotEmpty()) return recents.map { it.toMediaItem() }
+        val downloaded = Downloads.getDownloadedSongs(this@PlaybackService)
+        if (downloaded.isNotEmpty()) {
+            return downloaded.take(BoundedQueuePlanner.MAX_PHYSICAL_CONTEXT).map { it.toMediaItem() }
+        }
+        return LocalMediaRepository.getLocalMusic(this@PlaybackService)
+            .take(BoundedQueuePlanner.MAX_PHYSICAL_CONTEXT)
+            .map { it.toMediaItem() }
+    }
+
     private suspend fun searchAll(query: String): Pair<List<Song>, List<BrowseItem>> {
         val safeQuery = query.trim().take(MAX_AUTO_SEARCH_QUERY_CHARS)
         if (safeQuery.isEmpty()) return emptyList<Song>() to emptyList()
         val results = try {
-            withTimeoutOrNull(3_500L) {
+            withTimeoutOrNull(VOICE_SEARCH_TIMEOUT_MS) {
                 YtMusicRepository.search(safeQuery, SearchFilter.ALL).getOrNull()
             } ?: emptyList()
         } catch (_: Exception) {
@@ -7593,13 +7679,14 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun storeSearchResults(query: String, songs: List<Song>, browses: List<BrowseItem>) {
+        val key = searchCacheKey(query)
         while (searchResults.size >= MAX_AUTO_SEARCH_CACHE_ENTRIES) {
-            val key = searchResults.keys.firstOrNull() ?: break
-            searchResults.remove(key)
-            searchBrowseResults.remove(key)
+            val oldest = searchResults.keys.firstOrNull() ?: break
+            searchResults.remove(oldest)
+            searchBrowseResults.remove(oldest)
         }
-        searchResults[query] = songs
-        searchBrowseResults[query] = browses
+        searchResults[key] = songs
+        searchBrowseResults[key] = browses
         songs.forEach { songCache[it.videoId] = it }
     }
 
@@ -7746,6 +7833,7 @@ class PlaybackService : MediaLibraryService() {
         const val MEDIA_LOCAL_MUSIC_ID = "local_music"
         const val MAX_AUTO_PAGE_SIZE = 50
         const val MAX_AUTO_SEARCH_QUERY_CHARS = 200
+        private const val VOICE_SEARCH_TIMEOUT_MS = 8_000L
         const val MAX_AUTO_SEARCH_CACHE_ENTRIES = 20
         private const val MAX_SONG_CACHE_ENTRIES = 512
         private const val MAX_BITRATE_CACHE_ENTRIES = 512
@@ -7754,11 +7842,11 @@ class PlaybackService : MediaLibraryService() {
             MEDIA_QUICK_PICKS_ID,
             MEDIA_RECENTS_ID,
             MEDIA_PLAYLISTS_ID,
-            MEDIA_LIKED_ID,
             MEDIA_MORE_ID,
         )
 
         // Android Auto Content Style Hints
+        const val EXTRA_SEARCH_SUPPORTED = "android.media.browse.SEARCH_SUPPORTED"
         const val EXTRA_CONTENT_STYLE_SUPPORTED = "android.media.browse.extra.CONTENT_STYLE_SUPPORTED"
         const val EXTRA_CONTENT_STYLE_SUPPORTED_AX = "androidx.media.contentstyle.CONTENT_STYLE_SUPPORTED"
         const val EXTRA_CONTENT_STYLE_BROWSABLE_HINT = "android.media.browse.extra.CONTENT_STYLE_BROWSABLE_HINT"
@@ -8039,6 +8127,7 @@ private val TRUSTED_CONTROLLER_PACKAGES = setOf(
     "com.android.bluetooth",
     "com.google.android.gms",
     "com.google.android.googlequicksearchbox",
+    "com.google.android.carassistant",
     "com.google.android.projection.gearhead",
 )
 

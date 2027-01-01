@@ -43,6 +43,9 @@ object MorpheJavaScript {
             nParams: List<String>,
             sParams: List<String>,
         ): SolveResult?
+
+        /** Releases idle JS runtimes when the OS asks the process to trim memory. */
+        fun trimMemory(aggressive: Boolean = false) = Unit
     }
 
     data class SolveResult(
@@ -79,6 +82,19 @@ object MorpheJavaScript {
     fun init(dir: File, challengeSolver: ChallengeSolver) {
         cacheDir = File(dir, "morphe_player_js").apply { mkdirs() }
         solver = challengeSolver
+    }
+
+    /** Drops the multi-MB in-memory `base.js` string; disk cache & STS remain available. */
+    fun trimMemory(aggressive: Boolean = false) {
+        cachedBundle = null
+        if (aggressive) {
+            nCache.clear()
+            sCache.clear()
+        } else {
+            if (nCache.size > 128) nCache.clear()
+            if (sCache.size > 128) sCache.clear()
+        }
+        solver?.trimMemory(aggressive = aggressive)
     }
 
     suspend fun getSignatureTimestamp(): Int? {

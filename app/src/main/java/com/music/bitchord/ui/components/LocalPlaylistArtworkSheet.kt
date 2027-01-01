@@ -662,7 +662,15 @@ private suspend fun extractThemeFromImageUrl(context: Context, imageUrl: String)
         val localBitmap = if (coilBitmap == null) {
             runCatching {
                 if (imageUrl.startsWith("file://")) {
-                    BitmapFactory.decodeFile(Uri.parse(imageUrl).path)
+                    val path = Uri.parse(imageUrl).path ?: return@runCatching null
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(path, bounds)
+                    var sample = 1
+                    while (bounds.outWidth / sample > 256 || bounds.outHeight / sample > 256) {
+                        sample *= 2
+                    }
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    BitmapFactory.decodeFile(path, opts)
                 } else {
                     null
                 }
