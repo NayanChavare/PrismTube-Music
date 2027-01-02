@@ -704,6 +704,63 @@ object InnertubeParser {
     }
 
     /**
+     * One page of an artist shelf's "Show all" target (Albums, Singles & EPs,
+     * Playlists, Videos, Live performances).
+     *
+     * Unlike library feeds, artist Videos (`VLOLAK5uy_…` playlist) and Live
+     * performances (`musicShelfRenderer`) return playable track/video rows
+     * (`musicResponsiveListItemRenderer` carrying a `watchEndpoint` rather than
+     * a `browseEndpoint`). Those are converted to [ShelfItem] cards while
+     * preserving the shelf row's subtitle (views or duration) and video flag.
+     */
+    fun parseArtistShelfItemPage(root: JsonElement): LibraryItemPage {
+        val out = LinkedHashMap<String, ShelfItem>()
+        collectRenderers(root, "musicTwoRowItemRenderer").forEach { renderer ->
+            val item = parseTwoRowItem(renderer) ?: return@forEach
+            val key = item.browseId ?: item.videoId ?: return@forEach
+            out.putIfAbsent(key, item)
+        }
+        collectRenderers(root, "musicResponsiveListItemRenderer").forEach { renderer ->
+            val browse = parseBrowseItem(renderer)
+            if (browse != null) {
+                out.putIfAbsent(
+                    browse.browseId,
+                    ShelfItem(browse.title, browse.subtitle, browse.thumbnailUrl, null, browse.browseId),
+                )
+                return@forEach
+            }
+            val song = parseResponsiveListItem(renderer) ?: return@forEach
+            val rawSubtitle = renderer.a("flexColumns")?.getOrNull(1)
+                .o("musicResponsiveListItemFlexColumnRenderer").o("text").runs().trim()
+            val subtitle = buildString {
+                if (rawSubtitle.isNotEmpty()) {
+                    append(rawSubtitle)
+                } else if (song.artist != "Unknown artist") {
+                    append(song.artist)
+                }
+                val dur = song.durationText
+                if (!dur.isNullOrBlank() && !contains(dur)) {
+                    if (isNotEmpty()) append(" • ")
+                    append(dur)
+                }
+            }
+            out.putIfAbsent(
+                song.videoId,
+                ShelfItem(
+                    title = song.title,
+                    subtitle = subtitle,
+                    thumbnailUrl = song.thumbnailUrl,
+                    videoId = song.videoId,
+                    browseId = null,
+                    isVideo = song.isVideo,
+                ),
+            )
+        }
+        val token = parsePlaylistShelf(root)?.continuation ?: continuationToken(root)
+        return LibraryItemPage(out.values.toList(), token)
+    }
+
+    /**
      * Token for the next page of a paged response, or null once it has run out.
      *
      * Two token formats are in circulation. The older one:
@@ -827,8 +884,13 @@ object InnertubeParser {
             // The row type word ("All" tab) or watch endpoint musicVideoType
             // identifies music-video uploads reliably even when a history/feed
             // row ships cropped square art; widescreen thumbnails catch any
-            // remaining video rows that omit the type field.
-            isVideo = !episode && (rowType == "video" || renderer.isMusicVideoType() || thumbnails.isNotSquare()),
+            // remaining video rows that omit the type field (without overriding
+            // an explicit ATV audio track classification).
+            isVideo = !episode && (
+                rowType == "video" ||
+                    renderer.isMusicVideoType() ||
+                    (renderer.findString("musicVideoType") != "MUSIC_VIDEO_TYPE_ATV" && thumbnails.isNotSquare())
+                ),
             isPodcast = episode,
             isExplicit = renderer.hasExplicitBadge(),
             // Extract the "Remove from history" feedback token from the row's menu, if present.

@@ -2,7 +2,8 @@ package com.music.bitchord.ui.components
 
 import android.provider.Settings
 import com.music.bitchord.ui.player.PlayerBackHandler
-import com.music.bitchord.ui.player.additiveChrome
+import com.music.bitchord.ui.player.expressivePlayerFrostFill
+import com.music.bitchord.ui.player.expressivePlayerFrostRim
 import com.music.bitchord.ui.utils.containSheetGestures
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -164,10 +165,10 @@ fun iosMenuColors(): IosMenuColors {
 }
 
 /** The panel's silhouette: M3E rounded vertical menu corners. */
-val IosMenuShape: Shape = RoundedCornerShape(24.dp).continuous()
+val IosMenuShape: Shape = RoundedCornerShape(26.dp).continuous()
 
 /** [IosMenuShape]'s plain rounded-rect twin, for a shadow drawn while it scales. */
-private val IosMenuShadowShape: Shape = RoundedCornerShape(24.dp)
+private val IosMenuShadowShape: Shape = RoundedCornerShape(26.dp)
 
 /** Wide enough for "Remove from listening history" on one line or two. */
 val IosMenuWidth = 256.dp
@@ -510,10 +511,23 @@ fun <T : Any> IosMenuPopover(
     PlayerBackHandler(enabled = open, onBack = onDismiss)
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val scrim = Color.Black.copy(alpha = if (dark) 0.30f else 0.14f)
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
+
+    val scheme = MaterialTheme.colorScheme
+    val baseMenuColors = iosMenuColors()
+    val hasTintOverride = LocalGlassTintOverride.current != null
+    val popoverColors = remember(scheme, baseMenuColors, hasTintOverride) {
+        if (hasTintOverride) {
+            baseMenuColors
+        } else {
+            baseMenuColors.copy(
+                fill = expressivePlayerFrostFill(scheme),
+                rim = expressivePlayerFrostRim(scheme),
+            )
+        }
+    }
 
     Layout(
         modifier = Modifier
@@ -550,6 +564,7 @@ fun <T : Any> IosMenuPopover(
                     // Taps between rows land on the panel, not the scrim under it.
                     .pointerInput(Unit) {}
                     .iosMenuPanel(
+                        colors = popoverColors,
                         translucent = true,
                         hazeState = hazeState,
                         castsShadow = false,
@@ -567,13 +582,7 @@ fun <T : Any> IosMenuPopover(
                 // dark labels out, so it stays plain.
                 Column(
                     Modifier
-                        .then(
-                            if (dark && !plain) {
-                                Modifier.additiveChrome(true)
-                            } else {
-                                Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            },
-                        )
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                         .padding(vertical = 8.dp),
                 ) {
                     content(menuItem)

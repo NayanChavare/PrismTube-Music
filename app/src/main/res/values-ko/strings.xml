@@ -277,9 +277,6 @@
     <string name="automix_mode_performance_subtitle">스레드 4개 · 가장 빠른 분석 · 높은 발열 및 배터리 사용</string>
     <string name="haptic_feedback">햅틱 피드백</string>
     <string name="haptic_feedback_subtitle">이 휴대폰과 페어링된 시계에서 컨트롤을 사용할 때와 재생이 일시중지, 재개 또는 트랙이 바뀔 때 진동합니다.</string>
-    <string name="skip_silence">무음 건너뛰기</string>
-    <string name="skip_silence_subtitle">1초보다 긴 공백 자르기</string>
-    <string name="skip_silence_float_subtitle">32비트 부동소수점 출력에서는 이용 불가</string>
     <string name="content_preferences">Content Preferences</string>
     <string name="hide_recents">Hide Recents</string>
     <string name="hide_home_videos">Hide videos from Home</string>

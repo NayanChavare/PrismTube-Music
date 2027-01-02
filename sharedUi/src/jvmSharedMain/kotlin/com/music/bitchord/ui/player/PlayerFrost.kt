@@ -18,8 +18,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import com.music.bitchord.ui.components.MENU_FROST_ALPHA
 import com.music.bitchord.ui.components.liveMenuFrost
 import com.music.bitchord.ui.theme.ArtworkPalette
@@ -135,6 +137,23 @@ internal fun FrostedPlayerFrame(
 
 /** Longer than any panel's exit, so none loses its frost on the way out. */
 private const val FROST_RELEASE_DELAY_MS = 400L
+
+/** Material 3 Expressive frosted panel base tint matching Android 17 QPR2 glass surfaces. */
+fun expressivePlayerFrostFill(scheme: ColorScheme): Color {
+    val isLight = scheme.surface.luminance() >= 0.5f
+    return if (isLight) {
+        lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
+    } else {
+        lerp(scheme.surfaceContainerLow, scheme.primaryContainer, 0.52f)
+    }
+}
+
+/** Material 3 Expressive hairline rim for frosted player drawers and sheets. */
+fun expressivePlayerFrostRim(scheme: ColorScheme): Color = lerp(
+    scheme.onPrimaryContainer.copy(alpha = 0.10f),
+    scheme.primary.copy(alpha = 0.20f),
+    0.45f,
+)
 
 /**
  * The ⋯ menu's and the drawers' panel, in [shape], for anything that should read

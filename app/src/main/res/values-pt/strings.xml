@@ -217,9 +217,6 @@
     <string name="automix_overview">Visão geral do Automix</string>
     <string name="haptic_feedback">Feedback tátil</string>
     <string name="haptic_feedback_subtitle">Vibra nos controles e quando a reprodução pausa, retoma ou muda de faixa, neste telefone e num relógio emparelhado.</string>
-    <string name="skip_silence">Pular silêncio</string>
-    <string name="skip_silence_subtitle">Corta pausas maiores que um segundo</string>
-    <string name="skip_silence_float_subtitle">Indisponível com saída float de 32 bits</string>
     <string name="equalizer">Equalizador</string>
     <string name="equalizer_subtitle">O painel do sistema do seu dispositivo</string>
     <string name="show_nerd_stats">Mostrar estatísticas técnicas</string>

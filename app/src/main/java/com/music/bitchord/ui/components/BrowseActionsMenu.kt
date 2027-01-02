@@ -1,19 +1,20 @@
 package com.music.bitchord.ui.components
 
 import com.music.bitchord.ui.icons.SfIcons
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.model.BrowseType
@@ -172,149 +173,134 @@ fun BrowseActionsMenu(
         return
     }
 
-    CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
-        Column(
-            modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-        ) {
-            if (!target.fromCard) {
-                onAddToPlaylists?.let {
-                    ActionRow(
-                        icon = SfIcons.AddToPlaylist,
-                        label = stringResource(R.string.add_to_playlist),
-                        onClick = it,
-                    )
-                }
-            }
-            onPlay?.let { ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it) }
-            onShuffle?.let { ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
-            if (target.fromCard) {
-                onAddToPlaylists?.let {
-                    ActionRow(
-                        icon = SfIcons.AddToPlaylist,
-                        label = stringResource(R.string.add_to_playlist),
-                        onClick = it,
-                    )
-                }
-            }
-            ActionRow(
-                SfIcons.PlayNext,
-                stringResource(R.string.play_next),
-                onClick = onPlayNext,
-            )
-            ActionRow(
-                SfIcons.PlayLast,
-                stringResource(R.string.add_to_queue),
-                onClick = onAddToQueue,
-            )
-            onDownloadAll?.let { download ->
-                // Saying which of the three it is, rather than offering the same row
-                // whatever the state — this is where a release is asked for now that
-                // its page's header spends that spot on the search, and a menu that
-                // can't say "already on the device" leaves the question open. The
-                // tap is left live in every state: [Downloads.enqueue] leaves a
-                // track that is saved, queued or running alone.
-                val active by Downloads.active.collectAsStateWithLifecycle()
-                val requested by Downloads.requested.collectAsStateWithLifecycle()
-                val saved by Downloads.saved.collectAsStateWithLifecycle()
-                // Only the tracks *this release* asked for — two releases can share
-                // a track, and reading the whole queue would show this release
-                // waiting on a download some other one started. Failed entries stay
-                // in [Downloads.active] until dismissed, and a failure is not a wait.
-                val waiting = target.browseId?.let { requested[it] }.orEmpty().any { id ->
-                    when (active[id]) {
-                        is DownloadState.Queued, is DownloadState.Running -> true
-                        else -> false
-                    }
-                }
-                // The same reading [DownloadedBadge] does per row: a release counts
-                // as downloaded once every one of its tracks is in the saved set,
-                // not from any record of the release itself. Empty for a card whose
-                // page was never opened, which is not an answer either way.
-                val ids = remember(target.songs) { target.songs.mapTo(HashSet()) { it.videoId } }
-                val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
-                ActionRow(
-                    icon = when {
-                        waiting -> SfIcons.Clock
-                        downloaded -> SfIcons.Downloaded
-                        else -> SfIcons.Download
-                    },
-                    label = stringResource(R.string.download_all),
-                    value = when {
-                        waiting -> stringResource(R.string.downloading)
-                        downloaded -> stringResource(R.string.downloaded)
-                        else -> null
-                    },
-                    onClick = download,
-                )
-            }
-            onOpen?.let {
-                ActionRow(
-                    SfIcons.Open,
-                    target.type.localizedOpenLabel(),
-                    onClick = it,
-                )
-            }
-            onRemoveFromLibrary?.let {
-                ActionRow(
-                    SfIcons.RemoveFromPlaylist,
-                    stringResource(R.string.remove_from_library),
-                    onClick = it,
-                )
-            }
-            onShare?.let {
-                ActionRow(SfIcons.Share, stringResource(R.string.share), onClick = it)
-            }
-            onTogglePin?.let {
-                ActionRow(
-                    SfIcons.Pin,
-                    stringResource(if (isPinned) R.string.unpin else R.string.pin),
-                    onClick = it,
-                )
-            }
-            onCustomizeArtwork?.let {
-                ActionRow(SfIcons.Appearance, stringResource(R.string.customize_artwork), onClick = it)
-            }
-            if (onRename != null) {
-                ActionRow(SfIcons.Pencil, stringResource(R.string.rename)) {
-                    if (onRenameInSheet != null) {
-                        onRenameInSheet()
-                    } else {
-                        renaming = true
-                    }
-                }
-            }
-            onReorder?.let {
-                ActionRow(SfIcons.Reorder, stringResource(R.string.reorder_songs), onClick = it)
-            }
-            if (onDelete != null) {
-                if (confirmingDelete) {
-                    ActionRow(
-                        icon = SfIcons.Trash,
-                        label = stringResource(R.string.delete_playlist_confirmation, target.title),
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = onDelete,
-                    )
-                } else {
-                    ActionRow(SfIcons.Trash, stringResource(R.string.delete_playlist)) { confirmingDelete = true }
-                }
-            }
-            if (onDeleteDownload != null) {
-                if (confirmingDeleteDownload) {
-                    ActionRow(
-                        icon = SfIcons.Trash,
-                        label = stringResource(R.string.delete_download_confirmation, target.title),
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = onDeleteDownload,
-                    )
-                } else {
-                    ActionRow(SfIcons.Trash, stringResource(R.string.delete_download)) {
-                        confirmingDeleteDownload = true
-                    }
-                }
+    val primaryGroup = buildList<M3eActionItem> {
+        if (!target.fromCard) {
+            onAddToPlaylists?.let {
+                add(M3eActionItem(icon = SfIcons.AddToPlaylist, label = stringResource(R.string.add_to_playlist), onClick = it))
             }
         }
+        onPlay?.let { add(M3eActionItem(icon = SfIcons.Play, label = stringResource(R.string.play), onClick = it)) }
+        onShuffle?.let { add(M3eActionItem(icon = SfIcons.Shuffle, label = stringResource(R.string.shuffle), onClick = it)) }
+        if (target.fromCard) {
+            onAddToPlaylists?.let {
+                add(M3eActionItem(icon = SfIcons.AddToPlaylist, label = stringResource(R.string.add_to_playlist), onClick = it))
+            }
+        }
+    }
+
+    val downloadItem: M3eActionItem? = onDownloadAll?.let { download ->
+        val active by Downloads.active.collectAsStateWithLifecycle()
+        val requested by Downloads.requested.collectAsStateWithLifecycle()
+        val saved by Downloads.saved.collectAsStateWithLifecycle()
+        val waiting = target.browseId?.let { requested[it] }.orEmpty().any { id ->
+            when (active[id]) {
+                is DownloadState.Queued, is DownloadState.Running -> true
+                else -> false
+            }
+        }
+        val ids = remember(target.songs) { target.songs.mapTo(HashSet()) { it.videoId } }
+        val downloaded = !waiting && ids.isNotEmpty() && ids.all { it in saved }
+        M3eActionItem(
+            icon = when {
+                waiting -> SfIcons.Clock
+                downloaded -> SfIcons.Downloaded
+                else -> SfIcons.Download
+            },
+            label = stringResource(R.string.download_all),
+            value = when {
+                waiting -> stringResource(R.string.downloading)
+                downloaded -> stringResource(R.string.downloaded)
+                else -> null
+            },
+            active = downloaded,
+            onClick = download,
+        )
+    }
+
+    val queueGroup = buildList<M3eActionItem> {
+        add(M3eActionItem(icon = SfIcons.PlayNext, label = stringResource(R.string.play_next), onClick = onPlayNext))
+        add(M3eActionItem(icon = SfIcons.PlayLast, label = stringResource(R.string.add_to_queue), onClick = onAddToQueue))
+        downloadItem?.let(::add)
+    }
+
+    val infoGroup = buildList<M3eActionItem> {
+        onOpen?.let { add(M3eActionItem(icon = SfIcons.Open, label = target.type.localizedOpenLabel(), onClick = it)) }
+        onRemoveFromLibrary?.let {
+            add(M3eActionItem(icon = SfIcons.RemoveFromPlaylist, label = stringResource(R.string.remove_from_library), onClick = it))
+        }
+        onShare?.let { add(M3eActionItem(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)) }
+    }
+
+    val manageGroup = buildList<M3eActionItem> {
+        onTogglePin?.let {
+            add(M3eActionItem(icon = SfIcons.Pin, label = stringResource(if (isPinned) R.string.unpin else R.string.pin), active = isPinned, onClick = it))
+        }
+        onCustomizeArtwork?.let {
+            add(M3eActionItem(icon = SfIcons.Appearance, label = stringResource(R.string.customize_artwork), onClick = it))
+        }
+        if (onRename != null) {
+            add(
+                M3eActionItem(
+                    icon = SfIcons.Pencil,
+                    label = stringResource(R.string.rename),
+                    onClick = { if (onRenameInSheet != null) onRenameInSheet() else renaming = true },
+                ),
+            )
+        }
+        onReorder?.let {
+            add(M3eActionItem(icon = SfIcons.Reorder, label = stringResource(R.string.reorder_songs), onClick = it))
+        }
+    }
+
+    val deleteGroup = buildList<M3eActionItem> {
+        if (onDelete != null) {
+            if (confirmingDelete) {
+                add(
+                    M3eActionItem(
+                        icon = SfIcons.Trash,
+                        label = stringResource(R.string.delete_playlist_confirmation, target.title),
+                        isError = true,
+                        onClick = onDelete,
+                    ),
+                )
+            } else {
+                add(M3eActionItem(icon = SfIcons.Trash, label = stringResource(R.string.delete_playlist), onClick = { confirmingDelete = true }))
+            }
+        }
+        if (onDeleteDownload != null) {
+            if (confirmingDeleteDownload) {
+                add(
+                    M3eActionItem(
+                        icon = SfIcons.Trash,
+                        label = stringResource(R.string.delete_download_confirmation, target.title),
+                        isError = true,
+                        onClick = onDeleteDownload,
+                    ),
+                )
+            } else {
+                add(
+                    M3eActionItem(
+                        icon = SfIcons.Trash,
+                        label = stringResource(R.string.delete_download),
+                        onClick = { confirmingDeleteDownload = true },
+                    ),
+                )
+            }
+        }
+    }
+
+    Column(
+        modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (primaryGroup.isNotEmpty()) M3eMenuGroup(primaryGroup)
+        if (queueGroup.isNotEmpty()) M3eMenuGroup(queueGroup)
+        if (infoGroup.isNotEmpty()) M3eMenuGroup(infoGroup)
+        if (manageGroup.isNotEmpty()) M3eMenuGroup(manageGroup)
+        if (deleteGroup.isNotEmpty()) M3eMenuGroup(deleteGroup)
     }
 }
 

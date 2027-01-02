@@ -49,7 +49,7 @@ fun ShelfRow(
 ) {
     LocalShelfRowChrome.current.Wrap(state) {
         LazyRow(
-            modifier = modifier,
+            modifier = modifier.consumeHorizontalOverscroll(),
             state = state,
             contentPadding = contentPadding,
             horizontalArrangement = horizontalArrangement,

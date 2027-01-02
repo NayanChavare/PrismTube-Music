@@ -993,13 +993,21 @@ object YtMusicRepository {
      * so collecting the full bounded set before publishing is preferable to a
      * shelf that looks complete and silently is not.
      */
-    private suspend fun itemsPaged(browseId: String, params: String? = null): List<ShelfItem> {
+    private suspend fun itemsPaged(
+        browseId: String,
+        params: String? = null,
+        includePlayableItems: Boolean = false,
+    ): List<ShelfItem> {
         val out = LinkedHashMap<String, ShelfItem>()
         val seenTokens = HashSet<String>()
         var response = Innertube.browse(browseId, params)
         var page = 1
         while (true) {
-            val parsed = InnertubeParser.parseLibraryItemPage(response)
+            val parsed = if (includePlayableItems) {
+                InnertubeParser.parseArtistShelfItemPage(response)
+            } else {
+                InnertubeParser.parseLibraryItemPage(response)
+            }
             parsed.items.forEach { item ->
                 val key = item.browseId ?: item.videoId ?: "${item.title}\n${item.subtitle}"
                 out.putIfAbsent(key, item)
@@ -1250,16 +1258,31 @@ object YtMusicRepository {
 
     /**
      * Completes an already-fetched [landing] page by paging its full song list
-     * and full discography shelves in parallel.
+     * and full discography shelves in parallel. Calls [onSongsReady] as soon as
+     * the full song list arrives so the UI does not wait on slower shelves.
      */
-    suspend fun artistPageRemaining(landing: ArtistPage): Result<ArtistPage> = call("artistRest") {
-        hydrateArtistPage(landing)
+    suspend fun artistPageRemaining(
+        landing: ArtistPage,
+        onSongsReady: ((List<Song>) -> Unit)? = null,
+    ): Result<ArtistPage> = call("artistRest") {
+        hydrateArtistPage(landing, onSongsReady)
     }
 
-    private suspend fun hydrateArtistPage(page: ArtistPage): ArtistPage = coroutineScope {
+    private suspend fun hydrateArtistPage(
+        page: ArtistPage,
+        onSongsReady: ((List<Song>) -> Unit)? = null,
+    ): ArtistPage = coroutineScope {
         val fullSongsDeferred = async {
-            page.moreSongsBrowseId?.let { playlistId ->
+            val fetched = page.moreSongsBrowseId?.let { playlistId ->
                 runCatching { songsPaged(playlistId) }.getOrNull()
+            }
+            if (!fetched.isNullOrEmpty()) {
+                // Keep music-video uploads out of the artist's Top songs shelf (they have their own Videos shelf).
+                val audioOnly = fetched.filterNot { it.isVideo }.ifEmpty { fetched }
+                onSongsReady?.invoke(audioOnly)
+                audioOnly
+            } else {
+                null
             }
         }
         val shelvesDeferred = page.sections.map { shelf ->
@@ -1267,7 +1290,7 @@ object YtMusicRepository {
                 val moreBrowseId = shelf.moreBrowseId
                 if (moreBrowseId != null) {
                     val fullItems = runCatching {
-                        itemsPaged(moreBrowseId, shelf.moreParams)
+                        itemsPaged(moreBrowseId, shelf.moreParams, includePlayableItems = true)
                     }.getOrNull()
                     if (!fullItems.isNullOrEmpty()) {
                         shelf.copy(items = fullItems)
@@ -1281,10 +1304,12 @@ object YtMusicRepository {
         }
         val fullSongs = fullSongsDeferred.await()
         val fullShelves = shelvesDeferred.awaitAll()
-        val resolvedSongs = if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs
-        // Keep music-video uploads out of the artist's Top songs shelf (they have their own Videos shelf).
-        val audioOnly = resolvedSongs.filterNot { it.isVideo }.ifEmpty { resolvedSongs }
-        page.copy(songs = audioOnly, sections = fullShelves)
+        val resolvedSongs = if (!fullSongs.isNullOrEmpty()) {
+            fullSongs
+        } else {
+            page.songs.filterNot { it.isVideo }.ifEmpty { page.songs }
+        }
+        page.copy(songs = resolvedSongs, sections = fullShelves)
     }
 
     /**

@@ -255,7 +255,6 @@ object AppSettings {
 
     val crossfadeSeconds = MutableStateFlow(0)
     val sleepTimerFadeOut = MutableStateFlow(true)
-    val skipSilence = MutableStateFlow(false)
 
     /**
      * PrismTube Music's own haptic switch. On by default, like the controls
@@ -815,7 +814,6 @@ object AppSettings {
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
         sleepTimerFadeOut.value = prefs.getBoolean(KEY_SLEEP_TIMER_FADE_OUT, true)
-        skipSilence.value = prefs.getBoolean(KEY_SKIP_SILENCE, false)
         hapticFeedbackEnabled.value = prefs.getBoolean(KEY_HAPTIC_FEEDBACK, true)
         HapticsSettings.enabled = hapticFeedbackEnabled.value
         outputPcmMode.value = runCatching {
@@ -1086,11 +1084,6 @@ object AppSettings {
     fun setSleepTimerFadeOut(value: Boolean) {
         sleepTimerFadeOut.value = value
         prefs.edit().putBoolean(KEY_SLEEP_TIMER_FADE_OUT, value).apply()
-    }
-
-    fun setSkipSilence(value: Boolean) {
-        skipSilence.value = value
-        prefs.edit().putBoolean(KEY_SKIP_SILENCE, value).apply()
     }
 
     fun setHapticFeedbackEnabled(value: Boolean) {
@@ -1843,7 +1836,6 @@ object AppSettings {
     private const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_SLEEP_TIMER_FADE_OUT = "sleep_timer_fade_out"
-    private const val KEY_SKIP_SILENCE = "skip_silence"
     private const val KEY_HAPTIC_FEEDBACK = "haptic_feedback_enabled"
     private const val KEY_OUTPUT_PCM_MODE = "output_pcm_mode"
     private const val KEY_PREFER_USB_DAC = "prefer_usb_dac"

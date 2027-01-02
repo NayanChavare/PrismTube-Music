@@ -115,6 +115,7 @@ fun rememberArtworkPalette(
      * a warm brown ground).
      */
     preferEdgeHue: Boolean = false,
+    syncAccentWithSurface: Boolean = preferEdgeHue,
 ): ArtworkPalette {
     val scheme = MaterialTheme.colorScheme
     val reduceAnimation by PlayerPlatform.host.settings.reduceAnimation.collectAsStateWithLifecycle()
@@ -127,7 +128,11 @@ fun rememberArtworkPalette(
     // front of a surface that could already be right.
     val knownUpFront = remember(imageUrl, keyColors) { seed != null }
 
-    val target = seed?.toPalette(dark, preferEdgeHue = preferEdgeHue) ?: ArtworkPalette(
+    val target = seed?.toPalette(
+        dark,
+        preferEdgeHue = preferEdgeHue,
+        syncAccentWithSurface = syncAccentWithSurface,
+    ) ?: ArtworkPalette(
         background = scheme.background,
         wash = scheme.background,
         elevated = scheme.surfaceVariant,
@@ -442,8 +447,13 @@ internal fun topBandScrimAlpha(artworkLuminance: Float?): Float {
 private const val PLAYER_STATUS_SCRIM_MIN_ALPHA = 0.16f
 private const val PLAYER_STATUS_SCRIM_MAX_ALPHA = 0.65f
 
-private fun Seed.toPalette(dark: Boolean, preferEdgeHue: Boolean = false): ArtworkPalette {
+private fun Seed.toPalette(
+    dark: Boolean,
+    preferEdgeHue: Boolean = false,
+    syncAccentWithSurface: Boolean = preferEdgeHue,
+): ArtworkPalette {
     val surfaceHue = if (preferEdgeHue) edge else dominant
+    val accentHue = if (syncAccentWithSurface) surfaceHue else vibrant
     return if (dark) {
         ArtworkPalette(
             // Deep enough that white body text clears contrast on any sleeve, but
@@ -465,7 +475,7 @@ private fun Seed.toPalette(dark: Boolean, preferEdgeHue: Boolean = false): Artwo
                 saturation = { adaptedArtworkSaturation(it, minimum = 0.20f, maximum = 0.62f) },
                 lightness = { 0.22f },
             ),
-            accent = vibrant.withHsl(
+            accent = accentHue.withHsl(
                 saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
                 lightness = { it.coerceIn(0.62f, 0.78f) },
             ),
@@ -494,7 +504,7 @@ private fun Seed.toPalette(dark: Boolean, preferEdgeHue: Boolean = false): Artwo
                 saturation = { adaptedArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
                 lightness = { 0.83f },
             ),
-            accent = vibrant.withHsl(
+            accent = accentHue.withHsl(
                 saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
                 lightness = { it.coerceIn(0.30f, 0.44f) },
             ),

@@ -216,9 +216,6 @@
     <string name="automix_overview">Vue d\'ensemble d\'Automix</string>
     <string name="haptic_feedback">Retour haptique</string>
     <string name="haptic_feedback_subtitle">Vibre avec les commandes et lorsque la lecture est mise en pause, reprend ou change de piste, sur ce téléphone et une montre associée.</string>
-    <string name="skip_silence">Ignorer les silences</string>
-    <string name="skip_silence_subtitle">Coupe les silences de plus d\'une seconde</string>
-    <string name="skip_silence_float_subtitle">Indisponible avec la sortie flottante 32 bits</string>
     <string name="equalizer">Égaliseur</string>
     <string name="equalizer_subtitle">Le panneau système de votre appareil</string>
     <string name="show_nerd_stats">Afficher les statistiques techniques</string>

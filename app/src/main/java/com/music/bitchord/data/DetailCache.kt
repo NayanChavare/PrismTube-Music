@@ -36,6 +36,7 @@ object DetailCache {
     private const val TAG = "BitChord"
     private const val DIR_NAME = "detail_cache"
     private const val MEMORY_LIMIT = 48
+    private const val ARTIST_SCHEMA_VERSION = 2
 
     /** Opening the same complete, clean page within 5 minutes needs zero network round-trips. */
     const val FRESH_WINDOW_MS = 300_000L
@@ -159,7 +160,13 @@ object DetailCache {
         if (!file.exists()) return null
         val parsed = runCatching {
             val raw = file.readText(Charsets.UTF_8)
-            json.decodeFromString<CachedDetailDto>(raw).toEntry()
+            val dto = json.decodeFromString<CachedDetailDto>(raw)
+            val entry = dto.toEntry()
+            if (entry.page.type == BrowseType.ARTIST && dto.schemaVersion < ARTIST_SCHEMA_VERSION) {
+                try { file.delete() } catch (_: Throwable) {}
+                return@runCatching null
+            }
+            entry
         }.onFailure {
             Log.w(TAG, "failed reading detail cache for $browseId: ${it.message}")
             try { file.delete() } catch (_: Throwable) {}
@@ -357,6 +364,7 @@ object DetailCache {
         val owned: Boolean? = null,
         val cachedAtMs: Long = 0L,
         val dirty: Boolean = false,
+        val schemaVersion: Int = 0,
     ) {
         fun toEntry(): CachedDetailEntry {
             val resolvedType = runCatching { BrowseType.valueOf(type) }.getOrDefault(BrowseType.OTHER)
@@ -422,6 +430,7 @@ object DetailCache {
                     owned = entry.owned,
                     cachedAtMs = entry.cachedAtMs,
                     dirty = entry.dirty,
+                    schemaVersion = if (p.type == BrowseType.ARTIST) ARTIST_SCHEMA_VERSION else 0,
                 )
             }
         }

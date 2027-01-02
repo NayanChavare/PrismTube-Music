@@ -332,7 +332,6 @@ class CrossfadeController(
         queuedItemCount = out.mediaItemCount
         holdAtEnd(out)
 
-        into.skipSilenceEnabled = out.skipSilenceEnabled
         into.repeatMode = out.repeatMode
         into.shuffleModeEnabled = false
         into.setPlaybackSpeed(AppSettings.playbackSpeed.value)

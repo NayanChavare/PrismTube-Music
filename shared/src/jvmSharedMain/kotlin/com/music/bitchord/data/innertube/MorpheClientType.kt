@@ -2,10 +2,10 @@ package com.music.bitchord.data.innertube
 
 /**
  * Pure Morphe spoofing client catalog mirroring
- * `app.morphe.extension.shared.spoof.ClientType` and `SpoofVideoStreamsPatch` (`v2.6.0`).
+ * `app.morphe.extension.shared.spoof.ClientType` and `SpoofVideoStreamsPatch` (`v2.9.0`).
  *
- * Defaults to [TV_SABR] (Morphe's YouTube Music default, signed-in) and automatically steps
- * through fallback clients if a stream is unavailable, gated, or refused.
+ * Defaults to [TV_SABR] (Morphe's YouTube Music & YouTube default, signed-in) and steps
+ * through the upstream music or video fallback chains if a stream is unavailable or refused.
  */
 enum class MorpheClientType(
     val id: Int,
@@ -104,44 +104,6 @@ enum class MorpheClientType(
         osVersion = "26.6.1",
         userAgent = "com.google.visionosyoutube/1.02 (RealityDevice14,1; U; CPU visionOS 26_6_1 like Mac OS X; en_US) gzip",
         supportsMultiAudioTracks = true,
-    ),
-    VISIONOS_1_03(
-        id = 101,
-        clientName = "VISIONOS",
-        displayName = "visionOS 1.03",
-        clientVersion = "1.03",
-        deviceMake = "Apple",
-        deviceModel = "RealityDevice17,1",
-        osName = "visionOS",
-        osVersion = "26.6.1",
-        userAgent = "com.google.visionosyoutube/1.03 (RealityDevice17,1; U; CPU visionOS 26_6_1 like Mac OS X; en_US) gzip",
-        supportsMultiAudioTracks = true,
-        userSelectable = false,
-    ),
-    VISIONOS_1_06(
-        id = 101,
-        clientName = "VISIONOS",
-        displayName = "visionOS 1.06",
-        clientVersion = "1.06",
-        deviceMake = "Apple",
-        deviceModel = "RealityDevice14,1",
-        osName = "visionOS",
-        osVersion = "27.2",
-        userAgent = "com.google.visionosyoutube/1.06 (RealityDevice14,1; U; CPU visionOS 27_2 like Mac OS X; en_US) gzip",
-        supportsMultiAudioTracks = true,
-    ),
-    VISIONOS_1_06_AV1(
-        id = 101,
-        clientName = "VISIONOS",
-        displayName = "visionOS 1.06 AV1",
-        clientVersion = "1.06",
-        deviceMake = "Apple",
-        deviceModel = "RealityDevice17,1",
-        osName = "visionOS",
-        osVersion = "27.2",
-        userAgent = "com.google.visionosyoutube/1.06 (RealityDevice17,1; U; CPU visionOS 27_2 like Mac OS X; en_US) gzip",
-        supportsMultiAudioTracks = true,
-        userSelectable = false,
     ),
     ANDROID_VR_SABR(
         id = 28,
@@ -253,10 +215,10 @@ enum class MorpheClientType(
         osVersion = "10",
         clientPlatform = "MOBILE",
         userAgent = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36",
-        canLogin = true,
+        canLogin = false,
         supportsMultiAudioTracks = true,
         requireJS = true,
-        requirePoToken = true,
+        requirePoToken = false,
         requireSABR = true,
     ),
     WEB(
@@ -270,10 +232,10 @@ enum class MorpheClientType(
         osVersion = "",
         clientPlatform = "DESKTOP",
         userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/158.0.0.0",
-        canLogin = true,
+        canLogin = false,
         supportsMultiAudioTracks = true,
         requireJS = true,
-        requirePoToken = true,
+        requirePoToken = false,
         requireSABR = true,
     ),
     ANDROID_MUSIC_REEL(
@@ -316,16 +278,19 @@ enum class MorpheClientType(
             null, "", "auto", "morphe_music_reel" -> TV_SABR
             "morphe_music_no_sdk" -> ANDROID_MUSIC_NO_SDK
             "morphe_visionos" -> VISIONOS_1_02
-            "morphe_visionos_1_06" -> VISIONOS_1_06
+            "morphe_visionos_1_06" -> VISIONOS_1_02
             "morphe_vr_pico" -> ANDROID_VR_DASH
             else -> entries.firstOrNull { it.name == key && it.userSelectable } ?: TV_SABR
         }
 
         /**
-         * Morphe fallback chain starting at [preferred].
-         * When [signedIn] is true, clients supporting Google WebView cookie auth ([MWEB], [WEB],
-         * [TV_SIMPLY], [ANDROID_CREATOR], and TV clients unless rejected) are prioritized before
-         * anonymous-only clients to avoid unauthenticated bot-checks and waterfall latency.
+         * Music fallback chain matching Morphe `v2.9.0`
+         * (`StreamingDataRequest.buildClientOrder` + `music/.../SpoofVideoStreamsPatch.java`):
+         * `preferred` (+ `TV_SABR_WII_U` if `TV_SABR`), then
+         * `[TV_SABR, VISIONOS_1_02, ANDROID_MUSIC_NO_SDK, ANDROID_MUSIC_REEL]`,
+         * followed by secondary fallbacks (`TV_DASH`, `ANDROID_VR_DASH`, `TV_SIMPLY`,
+         * `ANDROID_CREATOR`, `MWEB`, `WEB`, ...).
+         * Skips all `TVHTML5` clients when signed-in TV cookies are rejected.
          */
         fun fallbackOrder(
             preferred: MorpheClientType,
@@ -333,47 +298,80 @@ enum class MorpheClientType(
             tvCookieRejected: Boolean = false,
         ): List<MorpheClientType> {
             val ordered = LinkedHashSet<MorpheClientType>()
-            if (signedIn) {
-                if (!tvCookieRejected) {
-                    ordered += TV_DASH
-                }
-                if (preferred.canLogin && !(tvCookieRejected && preferred.clientName.startsWith("TVHTML5"))) {
-                    ordered += preferred
-                }
-                ordered += MWEB
-                ordered += WEB
-                if (!tvCookieRejected) {
-                    ordered += TV_SABR
-                    ordered += TV_SABR_WII_U
-                    ordered += TV_SIMPLY
-                }
-                ordered += ANDROID_CREATOR
-                ordered += preferred
-            } else {
+            val skipTv = signedIn && tvCookieRejected
+            if (!(skipTv && preferred.clientName.startsWith("TVHTML5"))) {
                 ordered += preferred
                 if (preferred == TV_SABR) {
                     ordered += TV_SABR_WII_U
                 }
             }
+            if (!skipTv) {
+                ordered += TV_SABR
+                ordered += TV_SABR_WII_U
+            }
             ordered += VISIONOS_1_02
-            ordered += VISIONOS_1_06
-            ordered += ANDROID_VR_SABR
+            ordered += ANDROID_MUSIC_NO_SDK
+            ordered += ANDROID_MUSIC_REEL
+            if (!skipTv) {
+                ordered += TV_DASH
+            }
             ordered += ANDROID_VR_DASH
-            ordered += TV_SABR
-            ordered += TV_SABR_WII_U
-            ordered += TV_DASH
             ordered += TV_SIMPLY
-            ordered += ANDROID_CREATOR
-            ordered += ANDROID_XR_SABR
-            ordered += ANDROID_XR_DASH
-            ordered += VISIONOS_1_03
-            ordered += VISIONOS_1_06_AV1
-            ordered += ANDROID_VR_EXPERIMENTAL
-            ordered += ANDROID_XR_EXPERIMENTAL
+            if (signedIn) {
+                ordered += ANDROID_CREATOR
+            }
             ordered += MWEB
             ordered += WEB
-            ordered += ANDROID_MUSIC_REEL
-            ordered += ANDROID_MUSIC_NO_SDK
+            ordered += ANDROID_VR_SABR
+            ordered += ANDROID_XR_SABR
+            ordered += ANDROID_XR_DASH
+            ordered += ANDROID_VR_EXPERIMENTAL
+            ordered += ANDROID_XR_EXPERIMENTAL
+            return ordered.toList()
+        }
+
+        /**
+         * Video fallback chain matching Morphe `v2.9.0`
+         * (`StreamingDataRequest.buildClientOrder` + `youtube/.../SpoofVideoStreamsPatch.java`):
+         * `preferred` (+ `TV_SABR_WII_U` if `TV_SABR`), then
+         * `[TV_SABR, ANDROID_CREATOR]` (when signed in),
+         * followed by secondary fallbacks (`TV_DASH`, `VISIONOS_1_02`, `ANDROID_VR_DASH`,
+         * `TV_SIMPLY`, `MWEB`, `WEB`, ...).
+         * Skips all `TVHTML5` clients when signed-in TV cookies are rejected.
+         */
+        fun videoFallbackOrder(
+            preferred: MorpheClientType,
+            signedIn: Boolean = false,
+            tvCookieRejected: Boolean = false,
+        ): List<MorpheClientType> {
+            val ordered = LinkedHashSet<MorpheClientType>()
+            val skipTv = signedIn && tvCookieRejected
+            if (!(skipTv && preferred.clientName.startsWith("TVHTML5"))) {
+                ordered += preferred
+                if (preferred == TV_SABR) {
+                    ordered += TV_SABR_WII_U
+                }
+            }
+            if (!skipTv) {
+                ordered += TV_SABR
+                ordered += TV_SABR_WII_U
+            }
+            if (signedIn) {
+                ordered += ANDROID_CREATOR
+            }
+            if (!skipTv) {
+                ordered += TV_DASH
+            }
+            ordered += VISIONOS_1_02
+            ordered += ANDROID_VR_DASH
+            ordered += TV_SIMPLY
+            ordered += MWEB
+            ordered += WEB
+            ordered += ANDROID_VR_SABR
+            ordered += ANDROID_XR_SABR
+            ordered += ANDROID_XR_DASH
+            ordered += ANDROID_VR_EXPERIMENTAL
+            ordered += ANDROID_XR_EXPERIMENTAL
             return ordered.toList()
         }
     }

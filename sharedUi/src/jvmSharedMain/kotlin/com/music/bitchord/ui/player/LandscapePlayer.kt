@@ -144,8 +144,10 @@ private val LANDSCAPE_HANDLE_STRIP = 24.dp
 internal fun LandscapePlayerLayout(
     pane: PlayerPane,
     background: @Composable (Modifier) -> Unit,
-    /** The sleeve; handed a modifier that already fixes its square size. */
+    /** The sleeve; handed a modifier that already fixes its size (square for songs, 16:9 for videos). */
     artwork: @Composable (Modifier) -> Unit,
+    /** Width/height ratio of the artwork box (1f for album covers, video aspect for music videos). */
+    artworkAspect: Float = 1f,
     /** The row under the sleeve, emitted into its column. */
     actions: @Composable () -> Unit,
     /** Credits and transport. [compact] is a phone-height window. */
@@ -195,7 +197,10 @@ internal fun LandscapePlayerLayout(
                             .fillMaxWidth(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        artwork(Modifier.size(minOf(maxWidth, maxHeight)))
+                        val safeAspect = artworkAspect.coerceAtLeast(0.5f)
+                        val artWidth = minOf(maxWidth, maxHeight * safeAspect)
+                        val artHeight = artWidth / safeAspect
+                        artwork(Modifier.size(artWidth, artHeight))
                     }
                     Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
                     actions()
@@ -493,7 +498,7 @@ internal fun LandscapeCredits(
         Spacer(Modifier.width(10.dp))
         // Only device likes need no account; YouTube downloads retain their identity.
         GlassDiscPair(hazeState = hazeState, overlayOpen = overlayOpen) {
-            if (signedIn || song.usesDeviceLikes()) {
+            if (!song.isVideo && (signedIn || song.usesDeviceLikes())) {
                 val liked = likeStatus == LikeStatus.LIKE
                 CircleGlyph(
                     icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,

@@ -290,6 +290,9 @@ import com.music.bitchord.ui.components.optimizedHazeEffect
 import com.music.bitchord.ui.components.topBarContentPadding
 import com.music.bitchord.ui.components.topBarHeight
 import com.music.bitchord.ui.components.AppLanguageDialog
+import com.music.bitchord.ui.components.SmoothFluidEasing
+import com.music.bitchord.ui.components.pagerHorizontalResistance
+import com.music.bitchord.ui.components.rememberResistantPagerFlingBehavior
 import com.music.bitchord.ui.components.TranslationLanguageDialog
 import com.music.bitchord.ui.components.ServerEditorHost
 import com.music.bitchord.ui.components.UpdateAvailableDialog
@@ -306,7 +309,6 @@ import com.music.bitchord.ui.screens.MoodGridPage
 import com.music.bitchord.ui.player.NowPlayingScreen
 import com.music.bitchord.ui.player.QueueBulkAction
 import kotlinx.coroutines.CompletableDeferred
-import com.music.bitchord.ui.player.MusicVideoEngine
 import com.music.bitchord.ui.player.PlayerSheetMotion
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -1024,7 +1026,9 @@ private fun BitChordApp(
     // `local:playlist:` prefix; a release still reachable by its real id (an
     // album's own page, a search hit) is looked up directly under that instead.
     val downloadIdFor: (String?) -> String? = { id ->
-        id?.let { Downloads.recordIdOf(it) ?: it }?.takeIf { it in savedCollections }
+        id?.let { Downloads.recordIdOf(it) ?: it }?.takeIf { key ->
+            savedCollections[key]?.videoIds?.any { videoId -> videoId in savedDownloads } == true
+        }
     }
     LocalSourceReloadEffects(
         topDetail = topDetail,
@@ -1076,11 +1080,6 @@ private fun BitChordApp(
     // use pure Android 17 QPR2 Haze blur.
     val attachPageHaze = !reduceDynamicBlur || pageHazeRequested || pageHazeLinger
     val queueUndo by QueueScreenUndo.notice.collectAsStateWithLifecycle()
-    // A music video's picture follows this controller's clock — see [MusicVideoEngine].
-    DisposableEffect(controller) {
-        MusicVideoEngine.attach(controller)
-        onDispose { MusicVideoEngine.attach(null) }
-    }
     val playPauseBusy = player.isLoading
     var queueNotice by remember { mutableStateOf<QueueActionNotice?>(null) }
     var queueNoticeId by remember { mutableIntStateOf(0) }
@@ -1150,6 +1149,10 @@ private fun BitChordApp(
             return@LaunchedEffect
         }
         player.song?.let {
+            if (it.isVideo) {
+                viewModel.stopLyricsActivity()
+                return@LaunchedEffect
+            }
             viewModel.loadLyrics(
                 it.videoId,
                 it.title,
@@ -2337,6 +2340,7 @@ private fun BitChordApp(
         imageUrl = detailApple?.heroUrl ?: topDetail?.thumbnailUrl,
         keyColors = detailApple?.keyColors(),
         preferEdgeHue = topDetail?.type == BrowseType.ARTIST,
+        syncAccentWithSurface = true,
     )
 
     // ---- The track in the player ----
@@ -2703,6 +2707,9 @@ private fun BitChordApp(
                 if (!coveredByPlayer) drawContent()
             },
     ) {
+        // Isolate the root UI tree into its own Compose lambda so BitChordApp
+        // itself stays well below ART's JIT compiler instruction limit.
+        Isolated {
         // A pushed page replaces the tab content but leaves the tab bar and
         // mini player in place.
         //
@@ -2795,15 +2802,15 @@ private fun BitChordApp(
                         } else if (reducePlayerMotion) {
                             fadeIn(tween(140)) togetherWith fadeOut(tween(140))
                         } else {
-                            (fadeIn(androidx.compose.animation.core.tween(240, easing = FastOutSlowInEasing)) +
+                            (fadeIn(androidx.compose.animation.core.tween(240, easing = SmoothFluidEasing)) +
                                 androidx.compose.animation.scaleIn(
                                     initialScale = 0.965f,
-                                    animationSpec = androidx.compose.animation.core.tween(260, easing = OnboardingDismissEasing),
+                                    animationSpec = androidx.compose.animation.core.tween(270, easing = SmoothFluidEasing),
                                 )) togetherWith
-                                (fadeOut(androidx.compose.animation.core.tween(180, easing = FastOutSlowInEasing)) +
+                                (fadeOut(androidx.compose.animation.core.tween(180, easing = SmoothFluidEasing)) +
                                     androidx.compose.animation.scaleOut(
                                         targetScale = 0.985f,
-                                        animationSpec = androidx.compose.animation.core.tween(180, easing = FastOutSlowInEasing),
+                                        animationSpec = androidx.compose.animation.core.tween(180, easing = SmoothFluidEasing),
                                     ))
                         }
                     },
@@ -3269,6 +3276,7 @@ private fun BitChordApp(
                                 selectedMoodGenre == null &&
                                 !showNowPlaying,
                             beyondViewportPageCount = 1,
+                            flingBehavior = rememberResistantPagerFlingBehavior(mainTabPagerState),
                             pageSpacing = 0.dp,
                             key = { page -> mapVisualToTab(page) },
                             modifier = Modifier.fillMaxSize(),
@@ -3278,6 +3286,11 @@ private fun BitChordApp(
                                 mainTabPagerState.isScrollInProgress ||
                                 tabSwap != null
                             val pageBarsMotion = pageVisible && !showNowPlaying && !pageHazeRequested
+                            androidx.compose.foundation.layout.Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pagerHorizontalResistance(),
+                            ) {
                             androidx.compose.runtime.CompositionLocalProvider(
                                 com.music.bitchord.ui.components.LocalSkeletonMotion provides pageVisible,
                                 com.music.bitchord.ui.components.LocalPlayingBarsMotion provides pageBarsMotion,
@@ -3602,6 +3615,7 @@ private fun BitChordApp(
                                     if (custom != null) item.copy(thumbnailUrl = custom) else item
                                 },
                             )
+                            }
                             }
                             }
                         }
@@ -3953,10 +3967,10 @@ private fun BitChordApp(
                             if (route != AppRoute.Downloads) {
                                 TopBarDownloadButton(onClick = { navigator.push(AppRoute.Downloads) })
                             }
-                            // Not on a release page, whose pill already carries
-                            // three of its own controls — Apple Music leaves the
-                            // profile off its album pages too.
-                            if (!isReleaseDetail) TopBarAccountButton(
+                            // Not on a release or artist page — Apple Music leaves
+                            // the profile switcher off its album, playlist, and artist pages.
+                            val isArtistDetail = detail != null && !isLocalDetail && detail.type == BrowseType.ARTIST
+                            if (!isReleaseDetail && !isArtistDetail) TopBarAccountButton(
                                 account = account,
                                 onClick = {
                                     if (signedIn) {
@@ -4032,9 +4046,9 @@ private fun BitChordApp(
                             // Temporarily swap the destination tab into the adjacent pager slot
                             // so tapping Home -> Library slides directly without flashing tabs between.
                             val adjacentSlot = if (index > fromTab) fromTab + 1 else fromTab - 1
-                            val tabSlideSpec = spring<Float>(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = 300f,
+                            val tabSlideSpec = tween<Float>(
+                                durationMillis = 300,
+                                easing = SmoothFluidEasing,
                             )
                             tabClickTarget = index
                             tabSwap = adjacentSlot to index
@@ -4062,9 +4076,9 @@ private fun BitChordApp(
                                 }
                             }
                         } else {
-                            val tabSlideSpec = spring<Float>(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = 300f,
+                            val tabSlideSpec = tween<Float>(
+                                durationMillis = 290,
+                                easing = SmoothFluidEasing,
                             )
                             tabClickTarget = index
                             tabScrollJob = tabScrollScope.launch {
@@ -4146,233 +4160,48 @@ private fun BitChordApp(
         val playerRaised = showNowPlaying && playerSong != null
 
         // ---- Long-press track actions ----
-        // One body for every frame the track menu comes in: the panel hung off
-        // a ⋮ or the player's ⋯, and the one a held row lifts into. Every
-        // callback below is the same in each; only the frame differs.
         val songMenuBody: @Composable (Song) -> Unit = { heldSong ->
-            // Set by whoever opened it — see [menuFromPlayer]. It cannot be
-            // read off the player's own visibility any more, because on a
-            // tablet the player is visible whatever the menu was opened from.
-            val fromPlayer = menuFromPlayer
-            val fromQueue = menuFromQueue
-            // A row from search results, recents or a feed rarely knows which
-            // album or artist page it belongs to, which left the menu with no
-            // way to get there. Ask as the menu opens, the way the player
-            // backfills its own track — the player's copy is already kept in
-            // sync above, so it is left alone here.
-            val cachedLinks = remember(heldSong.videoId) { YtMusicRepository.cachedTrackLinks(heldSong.videoId) }
-            val preMerged = remember(heldSong, cachedLinks) {
-                cachedLinks?.let { extra ->
-                    heldSong.copy(
-                        artistId = heldSong.artistId ?: extra.artistId,
-                        albumId = heldSong.albumId ?: extra.albumId,
-                        albumName = heldSong.albumName ?: extra.albumName,
-                    )
-                } ?: heldSong
-            }
-            val needsLinks = (!fromPlayer || fromQueue) && preMerged.localUri == null &&
-                preMerged.videoId.isNotBlank() &&
-                (preMerged.albumId == null || preMerged.artistId == null)
-            var menuLinks by remember(heldSong.videoId) { mutableStateOf<Song?>(cachedLinks) }
-            var menuLinksLoading by remember(heldSong.videoId) { mutableStateOf(needsLinks) }
-            LaunchedEffect(heldSong.videoId, needsLinks) {
-                if (!needsLinks) return@LaunchedEffect
-                menuLinksLoading = true
-                menuLinks = YtMusicRepository.trackLinks(heldSong.videoId).getOrNull() ?: menuLinks
-                menuLinksLoading = false
-            }
-            val song = menuLinks?.takeIf { it.videoId == heldSong.videoId }?.let { extra ->
-                heldSong.copy(
-                    artistId = heldSong.artistId ?: extra.artistId,
-                    albumId = heldSong.albumId ?: extra.albumId,
-                    albumName = heldSong.albumName ?: extra.albumName,
-                )
-            } ?: preMerged
-            val share: () -> Unit = {
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
-                }
-                context.startActivity(Intent.createChooser(sendIntent, song.title))
-                songActions = null
-            }
-            // Navigating has to take the player down with the sheet, or the
-            // page it opens lands behind a still-covering player.
-            // The track's cover stands in for an album's, but never for an
-            // artist's picture — that page loads its own.
-            val openPage: (String, String, String, BrowseType) -> Unit = { id, title, sub, type ->
-                songActions = null
-                dismissPlayer()
-                val art = song.thumbnailUrl.takeUnless { type == BrowseType.ARTIST }
-                viewModel.openDetail(id, title, sub, art, type)
-            }
-            // Video vs audio, moved here from the player's own controls: it is
-            // the same kind of choice as Revert to original / Upgrade
-            // quality just above it — which recording is playing — so it now
-            // sits in the same list rather than as a control of its own.
-            //
-            // Mirrors what the pill used to compute, keyed to this sheet's
-            // own [song] rather than a `nowPlaying` lambda parameter: an
-            // in-flight optimistic swap is still read off [optimisticVersionSong]
-            // so a menu opened mid-switch describes the version actually
-            // becoming current, not the one about to be left.
-            val versionEffectiveSong = optimisticVersionSong?.takeIf {
-                it.videoId == convertedAudioId || it.videoId == keepVideoId ||
-                    it.videoId == YtMusicRepository.cachedAudioVersion(song.videoId)?.videoId
-            } ?: song
-            fun versionAlignmentPending(targetId: String): Boolean =
-                VersionAudioAligner.getCachedOffsetMs(song.videoId, targetId) == null &&
-                    YtMusicRepository.versionTimeMap(song.videoId, targetId) == null
-            val menuIsVideo = versionEffectiveSong.isVideo || song.isVideo
-            // Offered only when a video is playing so the user can switch to its audio cut.
-            // Audio-to-video conversion is intentionally omitted.
-            val onToggleVersion: (() -> Unit)? = if (
-                menuIsVideo && controller?.currentMediaItem?.mediaId == song.videoId
-            ) {
-                toggle@{
-                    songActions = null
-                    if (switchingAudioVersion) return@toggle
-                    val cached = YtMusicRepository.cachedAudioVersion(song.videoId)
-                        ?: YtMusicRepository.cachedAudioVersion(versionEffectiveSong.videoId)
-                    if (cached != null && cached.videoId != song.videoId &&
-                        !versionAlignmentPending(cached.videoId)
-                    ) {
-                        optimisticVersionSong = cached.copy(
-                            isVideoOrigin = true,
-                            queueTier = song.queueTier,
-                            queueEntryId = song.queueEntryId,
-                            radioName = song.radioName,
-                            playbackSource = song.playbackSource,
-                            playbackSourceType = song.playbackSourceType,
-                            playbackSourceId = song.playbackSourceId,
-                        )
-                    }
-                    scope.launch { switchToMusicOnly(song, pauseWhileResolving = false) }
-                }
-            } else {
-                null
-            }
-            // The library toggle needs tokens only YouTube can mint, and the
-            // rating it comes back with is more authoritative than anything
-            // the library feed knew — so the menu asks as it opens.
-            LaunchedEffect(song.videoId) { viewModel.loadSongMenu(song.videoId) }
-            // "Remove from this playlist" is only a sentence on a playlist
-            // page the account can actually edit, and only for a row that
-            // carries the per-entry id a removal is expressed in.
-            val editable = viewModel.editablePlaylist(detail?.browseId)
-                ?.takeIf { !fromPlayer && song.setVideoId != null }
-            SongActionsMenu(
-                song = song,
-                fromQueue = fromQueue || fromPlayer,
+            SongMenuBodyHost(
+                heldSong = heldSong,
+                fromPlayer = menuFromPlayer,
+                fromQueue = menuFromQueue,
+                fromHistory = menuFromHistory,
                 signedIn = signedIn,
-                likeStatus = likeStatusOf(song),
-                onPlayNext = { playNext(song); songActions = null },
-                onAddToQueue = { addToQueue(song); songActions = null },
-                onStartRadio = { startRadio(song); songActions = null },
-                // Stays open: the row it replaces itself with is the
-                // progress, and closing the sheet would hide the only
-                // answer to "did that work?".
-                // From the Cached songs folder, the cache's own copy is the
-                // download — the same as the row's download button there.
-                onDownload = {
-                    if (!fromPlayer && detail?.browseId == CACHE_FOLDER_BROWSE_ID) {
-                        downloadFromCache(listOf(song))
-                    } else {
-                        downloadSong(song)
-                    }
-                },
-                // The other direction: a device file going up to the
-                // server. Closed first, unlike a download — progress and
-                // the summary notice live outside the sheet.
-                onUploadToWebDav =
-                    if (com.music.bitchord.data.webdav.WebDavConfig.isConfigured(webdavUrl) &&
-                        com.music.bitchord.data.webdav.WebDavUploads.isUploadable(song)
-                    ) {
-                        {
-                            songActions = null
-                            uploadToWebDav(listOf(song))
-                        }
-                    } else {
-                        null
-                    },
-                // The sheet stays up for a rating: it shows the new state
-                // in place, and people often thumb a song and then queue it.
-                onToggleLike = { toggleLikeOf(song) },
-                onToggleDislike = {
-                    val previousStatus = viewModel.toggleDislike(song.videoId)
-                    if (
-                        previousStatus != null &&
-                        shouldSkipAfterDislike(
-                            previousStatus = previousStatus,
-                            targetVideoId = song.videoId,
-                            currentVideoId = player.song?.videoId,
-                        )
-                    ) {
-                        controller?.seekToNextMediaItem()
-                    }
-                },
-                onAddToPlaylist = {
-                    songActions = null
-                    if (song.localUri != null && (song.videoId.startsWith("content://") || song.videoId.startsWith("file://"))) {
-                        offlinePlaylistTarget = song
-                    } else {
-                        viewModel.loadPlaylists()
-                        playlistTarget = song
-                    }
-                },
-                onRemoveFromPlaylist = editable?.let {
-                    {
-                        songActions = null
-                        viewModel.removeFromPlaylist(it.browseId, song)
-                    }
-                } ?: detail?.browseId
-                    ?.takeIf { !fromPlayer && song.localUri != null && OfflinePlaylists.isOfflinePlaylist(it) }
-                    ?.let { id ->
-                        {
-                            songActions = null
-                            OfflinePlaylists.remove(id, song)
-                        }
-                    } ?: detail?.browseId
-                    ?.takeIf { id -> !fromPlayer && localPlaylists.any { it.browseId == id } }
-                    ?.let { id ->
-                        {
-                            songActions = null
-                            com.music.bitchord.data.spotify.LocalPlaylistStore.removeSong(id, song)
-                            viewModel.reloadLocalDetail(id)
-                        }
-                    },
-                onRemoveFromHistory = song.feedbackToken?.takeIf { menuFromHistory }?.let { token ->
-                    {
-                        songActions = null
-                        viewModel.removeFromHistory(token, onFailure = {
-                            Toast.makeText(context, R.string.remove_from_history_failed, Toast.LENGTH_SHORT).show()
-                        })
-                    }
-                },
-                onOpenAlbum = { id ->
-                    openPage(
-                        id,
-                        song.albumName ?: song.title,
-                        song.artist,
-                        BrowseType.ALBUM,
-                    )
-                },
-                onOpenArtist = { id ->
-                    openPage(id, song.artist, context.getString(R.string.artist), BrowseType.ARTIST)
-                },
-                // The player backfills its own track; any other row is
-                // looked up as the menu opens — see `needsLinks` above.
-                resolvingLinks = if (fromPlayer && !fromQueue) linksLoading else needsLinks && menuLinksLoading,
-                showSleepTimer = fromPlayer && !fromQueue,
-                onToggleAudioVersion = onToggleVersion,
-                audioVersionMissing = song.videoId in missingVersions,
-                // Hidden outright when there's no real YouTube id behind
-                // this row to build a link from — SongActionsMenu already
-                // drops it for a local file via `isOffline`, this catches
-                // the rest.
-                onShare = share.takeIf { song.videoId.isNotBlank() },
-                accentColor = if (fromPlayer) rememberArtworkPalette(song.thumbnailUrl).accent else null,
-                showDislike = false,
+                linksLoading = linksLoading,
+                detail = detail,
+                isLocalDetail = isLocalDetail,
+                detailPaletteAccent = if (detail != null &&
+                    (detail.type == BrowseType.ALBUM ||
+                        detail.type == BrowseType.PLAYLIST ||
+                        detail.type == BrowseType.ARTIST) &&
+                    !isLocalDetail
+                ) detailPalette.accent else null,
+                controller = controller,
+                currentSongVideoId = player.song?.videoId,
+                webdavUrl = webdavUrl,
+                localPlaylists = localPlaylists,
+                missingVersions = missingVersions,
+                optimisticVersionSong = optimisticVersionSong,
+                convertedAudioId = convertedAudioId,
+                keepVideoId = keepVideoId,
+                switchingAudioVersion = switchingAudioVersion,
+                context = context,
+                scope = scope,
+                viewModel = viewModel,
+                likeStatusOf = likeStatusOf,
+                toggleLikeOf = toggleLikeOf,
+                onDismiss = { songActions = null },
+                onDismissPlayer = dismissPlayer,
+                onPlayNext = playNext,
+                onAddToQueue = addToQueue,
+                onStartRadio = startRadio,
+                onDownloadFromCache = downloadFromCache,
+                onDownloadSong = downloadSong,
+                onUploadToWebDav = { uploadToWebDav(it) },
+                onOpenOfflinePlaylistPicker = { offlinePlaylistTarget = it },
+                onOpenPlaylistPicker = { playlistTarget = it },
+                onSetOptimisticVersionSong = { optimisticVersionSong = it },
+                onSwitchToMusicOnly = { s -> switchToMusicOnly(s, pauseWhileResolving = false) },
             )
         }
         // ---- Now Playing ----
@@ -4402,71 +4231,29 @@ private fun BitChordApp(
         }
 
         // ---- Track menu ----
-        // In a recompose scope of its own: whether a menu is up is read in
-        // here, and read in the app's own body it recomposed all of the app
-        // on the frame the menu starts to grow — the stutter at the start of
-        // its spring, blur or no blur.
-        Isolated {
-            // Drawn over everything, tab bar and mini player included, and kept
-            // composed through its own exit — so it is not gated on songActions.
-            HeldContextMenu(
-                item = songActions?.takeUnless { menuFromPlayer && playerRaised },
-                held = songMenuOrigin,
-                hazeState = hazeState,
-                onDismiss = { songActions = null },
-                preview = if (menuFromQueue) {
-                    { song -> com.music.bitchord.ui.player.QueueSongPreview(song) }
-                } else null,
-                // Tapping the lifted track opens its album, as Apple Music's does.
-                onPreviewClick = { song ->
-                    song.albumId?.let { id ->
-                        songActions = null
-                        dismissPlayer()
-                        viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
-                    }
-                },
-            ) { song ->
-                songMenuBody(song)
-            }
-            // A tap on a ⋮ — or on the player's ⋯ while the player is part of the
-            // page, as on a tablet — hangs the same menu off that button. While the
-            // player is a sheet the sheet draws its own (above), so it can sit
-            // over the player and blur it.
-            // A player menu goes with the player: left up, it would carry on here,
-            // over the page.
-            LaunchedEffect(playerRaised) {
-                if (!playerRaised && menuFromPlayer) songActions = null
-            }
-            val pageMenuGlassTint = rememberSeamlessGlassTint(
-                palette = if (detail != null &&
-                    (detail.type == BrowseType.ALBUM ||
-                        detail.type == BrowseType.PLAYLIST ||
-                        detail.type == BrowseType.ARTIST) &&
-                    !isLocalDetail
-                ) detailPalette else null,
-                reduceMotion = reducePlayerMotion,
-            )
-            CompositionLocalProvider(LocalGlassTintOverride provides pageMenuGlassTint) {
-                IosMenuPopover(
-                    item = songActions?.takeIf { songMenuOrigin == null && !(menuFromPlayer && playerRaised) },
-                    anchor = songMenuAnchor,
-                    onDismiss = { songActions = null },
-                    hazeState = hazeState,
-                ) { song ->
-                    songMenuBody(song)
-                }
-            }
-            // A closed menu forgets where it was held and what it hung off, so
-            // whatever opens it next starts from nothing.
-            LaunchedEffect(songActions == null) {
-                if (songActions == null) {
-                    songMenuOrigin = null
-                    songMenuAnchor = null
-                    menuFromQueue = false
-                    menuFromHistory = false
-                }
-            }
-        }
+        PageTrackMenuHost(
+            songActions = songActions,
+            songMenuOrigin = songMenuOrigin,
+            songMenuAnchor = songMenuAnchor,
+            menuFromPlayer = menuFromPlayer,
+            menuFromQueue = menuFromQueue,
+            playerRaised = playerRaised,
+            detail = detail,
+            detailPalette = detailPalette,
+            isLocalDetail = isLocalDetail,
+            reducePlayerMotion = reducePlayerMotion,
+            hazeState = hazeState,
+            dismissPlayer = dismissPlayer,
+            viewModel = viewModel,
+            onDismiss = { songActions = null },
+            onResetMenuState = {
+                songMenuOrigin = null
+                songMenuAnchor = null
+                menuFromQueue = false
+                menuFromHistory = false
+            },
+            songMenuBody = songMenuBody,
+        )
 
         PlaylistPickerSheetsHost(
             queuePlaylistSongs = queuePlaylistSongs,
@@ -4496,140 +4283,63 @@ private fun BitChordApp(
         )
 
         // ---- Album / playlist actions ----
-        val browseMenuBody: @Composable (BrowseTarget) -> Unit = { target ->
-            BrowseMenuBody(
-                target = target,
-                signedIn = signedIn,
-                detail = detail,
-                playlists = playlists,
-                viewModel = viewModel,
-                context = context,
-                scope = scope,
-                withBrowseSongs = withBrowseSongs,
-                playSongsNext = playSongsNext,
-                addSongsToQueue = addSongsToQueue,
-                play = play,
-                startDownload = startDownload,
-                onDismissBrowseActions = { browseActions = null },
-                onRenameInSheet = {
-                    browseRenameInSheet = true
-                    browseMenuOrigin = null
-                },
-                browseRenameInSheet = browseRenameInSheet,
-                onSetAlbumPlaylistTarget = { albumPlaylistTarget = it },
-                onSetArtworkCustomizeTarget = { artworkCustomizeTarget = it },
-                onStartReorder = { p ->
-                    if (detail?.browseId != p.browseId) {
-                        viewModel.openDetail(
-                            browseId = p.browseId,
-                            title = p.title,
-                            subtitle = p.subtitle,
-                            thumbnailUrl = p.thumbnailUrl,
-                            type = BrowseType.PLAYLIST,
-                        )
-                    }
-                    detailSearching = false
-                    reorderTarget = p
-                    reorderEntries = UiState.Loading
-                    reorderSaving = false
-                    viewModel.loadPlaylistEntries(p) { result ->
-                        if (reorderTarget != p) return@loadPlaylistEntries
-                        reorderEntries = result.fold(
-                            onSuccess = { UiState.Success(it) },
-                            onFailure = { UiState.Error(context.getString(R.string.failed)) },
-                        )
-                    }
-                },
-            )
-        }
-        // In a recompose scope of its own, as the track menu's is.
-        Isolated {
-            // Rename is a text field and a keyboard, which have no place on a menu
-            // floating over the page: the menu hands it on, and the form comes up
-            // here on a sheet of its own.
-            browseActions?.takeIf { browseRenameInSheet }?.let { target ->
-                ModalBottomSheet(
-                    onDismissRequest = { browseActions = null },
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    dragHandle = { BottomSheetDefaults.DragHandle(width = 36.dp, height = 4.dp) },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ) {
-                    browseMenuBody(target)
-                }
-            }
-            artworkCustomizeTarget?.let { artTarget ->
-                ModalBottomSheet(
-                    onDismissRequest = { artworkCustomizeTarget = null },
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    dragHandle = { BottomSheetDefaults.DragHandle(width = 36.dp, height = 4.dp) },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ) {
-                    LocalPlaylistArtworkSheet(
-                        target = artTarget,
-                        hasCustomCover = localPlaylistCovers[artTarget.browseId] != null,
-                        onSaved = { newUrl ->
-                            viewModel.updateLocalArtwork(artTarget.browseId, newUrl)
-                            artworkCustomizeTarget = null
-                        },
-                        onReset = {
-                            LocalPlaylistArtworkStore.remove(artTarget.browseId)
-                            viewModel.updateLocalArtwork(artTarget.browseId, artTarget.fallbackThumbnailUrl)
-                            artworkCustomizeTarget = null
-                        },
-                        onDismiss = { artworkCustomizeTarget = null },
+        BrowseMenusHost(
+            browseActions = browseActions,
+            browseMenuOrigin = browseMenuOrigin,
+            browseMenuAnchor = browseMenuAnchor,
+            browseRenameInSheet = browseRenameInSheet,
+            artworkCustomizeTarget = artworkCustomizeTarget,
+            localPlaylistCovers = localPlaylistCovers,
+            signedIn = signedIn,
+            detail = detail,
+            detailPalette = detailPalette,
+            isLocalDetail = isLocalDetail,
+            reducePlayerMotion = reducePlayerMotion,
+            hazeState = hazeState,
+            playlists = playlists,
+            viewModel = viewModel,
+            context = context,
+            scope = scope,
+            withBrowseSongs = withBrowseSongs,
+            playSongsNext = playSongsNext,
+            addSongsToQueue = addSongsToQueue,
+            play = play,
+            startDownload = startDownload,
+            onDismissBrowseActions = { browseActions = null },
+            onRenameInSheet = {
+                browseRenameInSheet = true
+                browseMenuOrigin = null
+            },
+            onSetAlbumPlaylistTarget = { albumPlaylistTarget = it },
+            onSetArtworkCustomizeTarget = { artworkCustomizeTarget = it },
+            onStartReorder = { p ->
+                if (detail?.browseId != p.browseId) {
+                    viewModel.openDetail(
+                        browseId = p.browseId,
+                        title = p.title,
+                        subtitle = p.subtitle,
+                        thumbnailUrl = p.thumbnailUrl,
+                        type = BrowseType.PLAYLIST,
                     )
                 }
-            }
-            HeldContextMenu(
-                item = browseActions,
-                held = browseMenuOrigin,
-                hazeState = hazeState,
-                onDismiss = { browseActions = null },
-                // Tapping the lifted card opens it, as a tap on it in the list
-                // would have. Not for a Local Music grouping, which has no page.
-                onPreviewClick = { target ->
-                    target.browseId?.let { id ->
-                        browseActions = null
-                        viewModel.openDetail(
-                            browseId = id,
-                            title = target.title,
-                            subtitle = target.subtitle,
-                            thumbnailUrl = target.thumbnailUrl,
-                            type = target.type,
-                        )
-                    }
-                },
-            ) { target ->
-                browseMenuBody(target)
-            }
-            // A tap on a ⋯ — the release page's own — hangs the menu off it.
-            val browseMenuGlassTint = rememberSeamlessGlassTint(
-                palette = if (detail != null &&
-                    (detail.type == BrowseType.ALBUM ||
-                        detail.type == BrowseType.PLAYLIST ||
-                        detail.type == BrowseType.ARTIST) &&
-                    !isLocalDetail
-                ) detailPalette else null,
-                reduceMotion = reducePlayerMotion,
-            )
-            CompositionLocalProvider(LocalGlassTintOverride provides browseMenuGlassTint) {
-                IosMenuPopover(
-                    item = browseActions?.takeIf { browseMenuOrigin == null && !browseRenameInSheet },
-                    anchor = browseMenuAnchor,
-                    onDismiss = { browseActions = null },
-                    hazeState = hazeState,
-                ) { target ->
-                    browseMenuBody(target)
+                detailSearching = false
+                reorderTarget = p
+                reorderEntries = UiState.Loading
+                reorderSaving = false
+                viewModel.loadPlaylistEntries(p) { result ->
+                    if (reorderTarget != p) return@loadPlaylistEntries
+                    reorderEntries = result.fold(
+                        onSuccess = { UiState.Success(it) },
+                        onFailure = { UiState.Error(context.getString(R.string.failed)) },
+                    )
                 }
-            }
-            LaunchedEffect(browseActions == null) {
-                if (browseActions == null) {
-                    browseMenuOrigin = null
-                    browseMenuAnchor = null
-                    browseRenameInSheet = false
-                }
-            }
-        }
+            },
+            onResetBrowseMenuState = {
+                browseMenuOrigin = null
+                browseMenuAnchor = null
+                browseRenameInSheet = false
+            },
+        )
 
         WelcomeAndSignInOverlays(
             onboardingShown = onboardingShown,
@@ -4710,6 +4420,7 @@ private fun BitChordApp(
             confirmFixedVolume = confirmFixedVolume,
             onDismissFixedVolume = { confirmFixedVolume = false },
         )
+        }
     }
 }
 
@@ -4968,23 +4679,23 @@ private fun NowPlayingSheetHost(
                 ) { song ->
                     songMenuBody(song)
                 }
-            }
-            HeldContextMenu(
-                item = songActions?.takeIf { menuFromPlayer },
-                held = songMenuOrigin,
-                hazeState = playerMenuHaze,
-                inPlayerSheet = true,
-                preview = if (menuFromQueue) {
-                    { song -> com.music.bitchord.ui.player.QueueSongPreview(song) }
-                } else null,
-                onDismiss = onDismissSongActions,
-                onPreviewClick = { song ->
-                    song.albumId?.let { id ->
-                        onOpenAlbumFromPreview(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl)
-                    }
-                },
-            ) { song ->
-                songMenuBody(song)
+                HeldContextMenu(
+                    item = songActions?.takeIf { menuFromPlayer },
+                    held = songMenuOrigin,
+                    hazeState = playerMenuHaze,
+                    inPlayerSheet = true,
+                    preview = if (menuFromQueue) {
+                        { song -> com.music.bitchord.ui.player.QueueSongPreview(song) }
+                    } else null,
+                    onDismiss = onDismissSongActions,
+                    onPreviewClick = { song ->
+                        song.albumId?.let { id ->
+                            onOpenAlbumFromPreview(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl)
+                        }
+                    },
+                ) { song ->
+                    songMenuBody(song)
+                }
             }
         }
     }
@@ -5379,6 +5090,423 @@ private fun BrowseMenuBody(
 }
 
 @Composable
+private fun SongMenuBodyHost(
+    heldSong: Song,
+    fromPlayer: Boolean,
+    fromQueue: Boolean,
+    fromHistory: Boolean,
+    signedIn: Boolean,
+    linksLoading: Boolean,
+    detail: DetailPage?,
+    isLocalDetail: Boolean,
+    detailPaletteAccent: Color?,
+    controller: MediaController?,
+    currentSongVideoId: String?,
+    webdavUrl: String,
+    localPlaylists: List<com.music.bitchord.data.spotify.LocalPlaylist>,
+    missingVersions: List<String>,
+    optimisticVersionSong: Song?,
+    convertedAudioId: String?,
+    keepVideoId: String?,
+    switchingAudioVersion: Boolean,
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    viewModel: MainViewModel,
+    likeStatusOf: (Song) -> LikeStatus,
+    toggleLikeOf: (Song) -> Unit,
+    onDismiss: () -> Unit,
+    onDismissPlayer: () -> Unit,
+    onPlayNext: (Song) -> Unit,
+    onAddToQueue: (Song) -> Unit,
+    onStartRadio: (Song) -> Unit,
+    onDownloadFromCache: (List<Song>) -> Unit,
+    onDownloadSong: (Song) -> Unit,
+    onUploadToWebDav: (List<Song>) -> Unit,
+    onOpenOfflinePlaylistPicker: (Song) -> Unit,
+    onOpenPlaylistPicker: (Song) -> Unit,
+    onSetOptimisticVersionSong: (Song?) -> Unit,
+    onSwitchToMusicOnly: suspend (Song) -> Unit,
+) {
+    val cachedLinks = remember(heldSong.videoId) { YtMusicRepository.cachedTrackLinks(heldSong.videoId) }
+    val preMerged = remember(heldSong, cachedLinks) {
+        cachedLinks?.let { extra ->
+            heldSong.copy(
+                artistId = heldSong.artistId ?: extra.artistId,
+                albumId = heldSong.albumId ?: extra.albumId,
+                albumName = heldSong.albumName ?: extra.albumName,
+            )
+        } ?: heldSong
+    }
+    val needsLinks = (!fromPlayer || fromQueue) && preMerged.localUri == null &&
+        preMerged.videoId.isNotBlank() &&
+        (preMerged.albumId == null || preMerged.artistId == null)
+    var menuLinks by remember(heldSong.videoId) { mutableStateOf<Song?>(cachedLinks) }
+    var menuLinksLoading by remember(heldSong.videoId) { mutableStateOf(needsLinks) }
+    LaunchedEffect(heldSong.videoId, needsLinks) {
+        if (!needsLinks) return@LaunchedEffect
+        menuLinksLoading = true
+        menuLinks = YtMusicRepository.trackLinks(heldSong.videoId).getOrNull() ?: menuLinks
+        menuLinksLoading = false
+    }
+    val song = menuLinks?.takeIf { it.videoId == heldSong.videoId }?.let { extra ->
+        heldSong.copy(
+            artistId = heldSong.artistId ?: extra.artistId,
+            albumId = heldSong.albumId ?: extra.albumId,
+            albumName = heldSong.albumName ?: extra.albumName,
+        )
+    } ?: preMerged
+    val share: () -> Unit = {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
+        }
+        context.startActivity(Intent.createChooser(sendIntent, song.title))
+        onDismiss()
+    }
+    val openPage: (String, String, String, BrowseType) -> Unit = { id, title, sub, type ->
+        onDismiss()
+        onDismissPlayer()
+        val art = song.thumbnailUrl.takeUnless { type == BrowseType.ARTIST }
+        viewModel.openDetail(id, title, sub, art, type)
+    }
+    val versionEffectiveSong = optimisticVersionSong?.takeIf {
+        it.videoId == convertedAudioId || it.videoId == keepVideoId ||
+            it.videoId == YtMusicRepository.cachedAudioVersion(song.videoId)?.videoId
+    } ?: song
+    fun versionAlignmentPending(targetId: String): Boolean =
+        VersionAudioAligner.getCachedOffsetMs(song.videoId, targetId) == null &&
+            YtMusicRepository.versionTimeMap(song.videoId, targetId) == null
+    val menuIsVideo = versionEffectiveSong.isVideo || song.isVideo
+    val onToggleVersion: (() -> Unit)? = if (
+        menuIsVideo && controller?.currentMediaItem?.mediaId == song.videoId
+    ) {
+        toggle@{
+            onDismiss()
+            if (switchingAudioVersion) return@toggle
+            val cached = YtMusicRepository.cachedAudioVersion(song.videoId)
+                ?: YtMusicRepository.cachedAudioVersion(versionEffectiveSong.videoId)
+            if (cached != null && cached.videoId != song.videoId &&
+                !versionAlignmentPending(cached.videoId)
+            ) {
+                onSetOptimisticVersionSong(
+                    cached.copy(
+                        isVideoOrigin = true,
+                        queueTier = song.queueTier,
+                        queueEntryId = song.queueEntryId,
+                        radioName = song.radioName,
+                        playbackSource = song.playbackSource,
+                        playbackSourceType = song.playbackSourceType,
+                        playbackSourceId = song.playbackSourceId,
+                    ),
+                )
+            }
+            scope.launch { onSwitchToMusicOnly(song) }
+        }
+    } else {
+        null
+    }
+    LaunchedEffect(song.videoId) { viewModel.loadSongMenu(song.videoId) }
+    val editable = viewModel.editablePlaylist(detail?.browseId)
+        ?.takeIf { !fromPlayer && song.setVideoId != null }
+    SongActionsMenu(
+        song = song,
+        fromQueue = fromQueue || fromPlayer,
+        signedIn = signedIn,
+        likeStatus = likeStatusOf(song),
+        onPlayNext = { onPlayNext(song); onDismiss() },
+        onAddToQueue = { onAddToQueue(song); onDismiss() },
+        onStartRadio = { onStartRadio(song); onDismiss() },
+        onDownload = {
+            if (!fromPlayer && detail?.browseId == CACHE_FOLDER_BROWSE_ID) {
+                onDownloadFromCache(listOf(song))
+            } else {
+                onDownloadSong(song)
+            }
+        },
+        onUploadToWebDav =
+            if (com.music.bitchord.data.webdav.WebDavConfig.isConfigured(webdavUrl) &&
+                com.music.bitchord.data.webdav.WebDavUploads.isUploadable(song)
+            ) {
+                {
+                    onDismiss()
+                    onUploadToWebDav(listOf(song))
+                }
+            } else {
+                null
+            },
+        onToggleLike = { toggleLikeOf(song) },
+        onToggleDislike = {
+            val previousStatus = viewModel.toggleDislike(song.videoId)
+            if (
+                previousStatus != null &&
+                shouldSkipAfterDislike(
+                    previousStatus = previousStatus,
+                    targetVideoId = song.videoId,
+                    currentVideoId = currentSongVideoId,
+                )
+            ) {
+                controller?.seekToNextMediaItem()
+            }
+        },
+        onAddToPlaylist = {
+            onDismiss()
+            if (song.localUri != null && (song.videoId.startsWith("content://") || song.videoId.startsWith("file://"))) {
+                onOpenOfflinePlaylistPicker(song)
+            } else {
+                viewModel.loadPlaylists()
+                onOpenPlaylistPicker(song)
+            }
+        },
+        onRemoveFromPlaylist = editable?.let {
+            {
+                onDismiss()
+                viewModel.removeFromPlaylist(it.browseId, song)
+            }
+        } ?: detail?.browseId
+            ?.takeIf { !fromPlayer && song.localUri != null && OfflinePlaylists.isOfflinePlaylist(it) }
+            ?.let { id ->
+                {
+                    onDismiss()
+                    OfflinePlaylists.remove(id, song)
+                }
+            } ?: detail?.browseId
+            ?.takeIf { id -> !fromPlayer && localPlaylists.any { it.browseId == id } }
+            ?.let { id ->
+                {
+                    onDismiss()
+                    com.music.bitchord.data.spotify.LocalPlaylistStore.removeSong(id, song)
+                    viewModel.reloadLocalDetail(id)
+                }
+            },
+        onRemoveFromHistory = song.feedbackToken?.takeIf { fromHistory }?.let { token ->
+            {
+                onDismiss()
+                viewModel.removeFromHistory(token, onFailure = {
+                    Toast.makeText(context, R.string.remove_from_history_failed, Toast.LENGTH_SHORT).show()
+                })
+            }
+        },
+        onOpenAlbum = { id ->
+            openPage(id, song.albumName ?: song.title, song.artist, BrowseType.ALBUM)
+        },
+        onOpenArtist = { id ->
+            openPage(id, song.artist, context.getString(R.string.artist), BrowseType.ARTIST)
+        },
+        resolvingLinks = if (fromPlayer && !fromQueue) linksLoading else needsLinks && menuLinksLoading,
+        showSleepTimer = fromPlayer && !fromQueue,
+        onToggleAudioVersion = onToggleVersion,
+        audioVersionMissing = song.videoId in missingVersions,
+        onShare = share.takeIf { song.videoId.isNotBlank() },
+        accentColor = when {
+            fromPlayer -> rememberArtworkPalette(song.thumbnailUrl).accent
+            else -> detailPaletteAccent
+        },
+        showLike = !(fromPlayer && !fromQueue),
+        showDislike = false,
+    )
+}
+
+@Composable
+private fun PageTrackMenuHost(
+    songActions: Song?,
+    songMenuOrigin: HeldItem?,
+    songMenuAnchor: Rect?,
+    menuFromPlayer: Boolean,
+    menuFromQueue: Boolean,
+    playerRaised: Boolean,
+    detail: DetailPage?,
+    detailPalette: ArtworkPalette,
+    isLocalDetail: Boolean,
+    reducePlayerMotion: Boolean,
+    hazeState: HazeState,
+    dismissPlayer: () -> Unit,
+    viewModel: MainViewModel,
+    onDismiss: () -> Unit,
+    onResetMenuState: () -> Unit,
+    songMenuBody: @Composable (Song) -> Unit,
+) {
+    Isolated {
+        val pageMenuGlassTint = rememberSeamlessGlassTint(
+            palette = if (detail != null &&
+                (detail.type == BrowseType.ALBUM ||
+                    detail.type == BrowseType.PLAYLIST ||
+                    detail.type == BrowseType.ARTIST) &&
+                !isLocalDetail
+            ) detailPalette else null,
+            reduceMotion = reducePlayerMotion,
+            isArtist = detail?.type == BrowseType.ARTIST && !isLocalDetail,
+        )
+        CompositionLocalProvider(LocalGlassTintOverride provides pageMenuGlassTint) {
+            HeldContextMenu(
+                item = songActions?.takeUnless { menuFromPlayer && playerRaised },
+                held = songMenuOrigin,
+                hazeState = hazeState,
+                onDismiss = onDismiss,
+                preview = if (menuFromQueue) {
+                    { song -> com.music.bitchord.ui.player.QueueSongPreview(song) }
+                } else null,
+                onPreviewClick = { song ->
+                    song.albumId?.let { id ->
+                        onDismiss()
+                        dismissPlayer()
+                        viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
+                    }
+                },
+            ) { song ->
+                songMenuBody(song)
+            }
+            IosMenuPopover(
+                item = songActions?.takeIf { songMenuOrigin == null && !(menuFromPlayer && playerRaised) },
+                anchor = songMenuAnchor,
+                onDismiss = onDismiss,
+                hazeState = hazeState,
+            ) { song ->
+                songMenuBody(song)
+            }
+        }
+        LaunchedEffect(playerRaised) {
+            if (!playerRaised && menuFromPlayer) onDismiss()
+        }
+        LaunchedEffect(songActions == null) {
+            if (songActions == null) onResetMenuState()
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrowseMenusHost(
+    browseActions: BrowseTarget?,
+    browseMenuOrigin: HeldItem?,
+    browseMenuAnchor: Rect?,
+    browseRenameInSheet: Boolean,
+    artworkCustomizeTarget: CustomizeArtworkTarget?,
+    localPlaylistCovers: Map<String, String>,
+    signedIn: Boolean,
+    detail: DetailPage?,
+    detailPalette: ArtworkPalette,
+    isLocalDetail: Boolean,
+    reducePlayerMotion: Boolean,
+    hazeState: HazeState,
+    playlists: List<UserPlaylist>,
+    viewModel: MainViewModel,
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    withBrowseSongs: (BrowseTarget, (List<Song>) -> Unit) -> Unit,
+    playSongsNext: (List<Song>) -> Unit,
+    addSongsToQueue: (List<Song>) -> Unit,
+    play: (List<Song>, Int) -> Unit,
+    startDownload: (List<Song>, DownloadTarget?) -> Unit,
+    onDismissBrowseActions: () -> Unit,
+    onRenameInSheet: () -> Unit,
+    onSetAlbumPlaylistTarget: (BrowseTarget?) -> Unit,
+    onSetArtworkCustomizeTarget: (CustomizeArtworkTarget?) -> Unit,
+    onStartReorder: (UserPlaylist) -> Unit,
+    onResetBrowseMenuState: () -> Unit,
+) {
+    val browseMenuBody: @Composable (BrowseTarget) -> Unit = { target ->
+        BrowseMenuBody(
+            target = target,
+            signedIn = signedIn,
+            detail = detail,
+            playlists = playlists,
+            viewModel = viewModel,
+            context = context,
+            scope = scope,
+            withBrowseSongs = withBrowseSongs,
+            playSongsNext = playSongsNext,
+            addSongsToQueue = addSongsToQueue,
+            play = play,
+            startDownload = startDownload,
+            onDismissBrowseActions = onDismissBrowseActions,
+            onRenameInSheet = onRenameInSheet,
+            browseRenameInSheet = browseRenameInSheet,
+            onSetAlbumPlaylistTarget = onSetAlbumPlaylistTarget,
+            onSetArtworkCustomizeTarget = onSetArtworkCustomizeTarget,
+            onStartReorder = onStartReorder,
+        )
+    }
+    Isolated {
+        browseActions?.takeIf { browseRenameInSheet }?.let { target ->
+            ModalBottomSheet(
+                onDismissRequest = onDismissBrowseActions,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                dragHandle = { BottomSheetDefaults.DragHandle(width = 36.dp, height = 4.dp) },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                browseMenuBody(target)
+            }
+        }
+        artworkCustomizeTarget?.let { artTarget ->
+            ModalBottomSheet(
+                onDismissRequest = { onSetArtworkCustomizeTarget(null) },
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                dragHandle = { BottomSheetDefaults.DragHandle(width = 36.dp, height = 4.dp) },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                LocalPlaylistArtworkSheet(
+                    target = artTarget,
+                    hasCustomCover = localPlaylistCovers[artTarget.browseId] != null,
+                    onSaved = { newUrl ->
+                        viewModel.updateLocalArtwork(artTarget.browseId, newUrl)
+                        onSetArtworkCustomizeTarget(null)
+                    },
+                    onReset = {
+                        LocalPlaylistArtworkStore.remove(artTarget.browseId)
+                        viewModel.updateLocalArtwork(artTarget.browseId, artTarget.fallbackThumbnailUrl)
+                        onSetArtworkCustomizeTarget(null)
+                    },
+                    onDismiss = { onSetArtworkCustomizeTarget(null) },
+                )
+            }
+        }
+        val browseMenuGlassTint = rememberSeamlessGlassTint(
+            palette = if (detail != null &&
+                (detail.type == BrowseType.ALBUM ||
+                    detail.type == BrowseType.PLAYLIST ||
+                    detail.type == BrowseType.ARTIST) &&
+                !isLocalDetail
+            ) detailPalette else null,
+            reduceMotion = reducePlayerMotion,
+            isArtist = detail?.type == BrowseType.ARTIST && !isLocalDetail,
+        )
+        CompositionLocalProvider(LocalGlassTintOverride provides browseMenuGlassTint) {
+            HeldContextMenu(
+                item = browseActions,
+                held = browseMenuOrigin,
+                hazeState = hazeState,
+                onDismiss = onDismissBrowseActions,
+                onPreviewClick = { target ->
+                    target.browseId?.let { id ->
+                        onDismissBrowseActions()
+                        viewModel.openDetail(
+                            browseId = id,
+                            title = target.title,
+                            subtitle = target.subtitle,
+                            thumbnailUrl = target.thumbnailUrl,
+                            type = target.type,
+                        )
+                    }
+                },
+            ) { target ->
+                browseMenuBody(target)
+            }
+            IosMenuPopover(
+                item = browseActions?.takeIf { browseMenuOrigin == null && !browseRenameInSheet },
+                anchor = browseMenuAnchor,
+                onDismiss = onDismissBrowseActions,
+                hazeState = hazeState,
+            ) { target ->
+                browseMenuBody(target)
+            }
+        }
+        LaunchedEffect(browseActions == null) {
+            if (browseActions == null) onResetBrowseMenuState()
+        }
+    }
+}
+
+@Composable
 private fun AppDialogsHost(
     context: android.content.Context,
     hazeState: HazeState,
@@ -5753,6 +5881,7 @@ private fun SortMenuPopovers(
             !isLocalDetail
         ) detailPalette else null,
         reduceMotion = reducePlayerMotion,
+        isArtist = detail?.type == BrowseType.ARTIST && !isLocalDetail,
     )
     CompositionLocalProvider(LocalGlassTintOverride provides sortMenuGlassTint) {
         IosMenuPopover(
@@ -5761,13 +5890,21 @@ private fun SortMenuPopovers(
             onDismiss = onDismissLibrarySort,
             hazeState = hazeState,
         ) {
-            LibrarySort.entries.forEach { option ->
-                FrostedMenuRow(
-                    label = option.localizedLabel(),
-                    checked = option == librarySort,
-                    onClick = {
-                        AppSettings.setLibrarySort(option)
-                        onDismissLibrarySort()
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                com.music.bitchord.ui.components.M3eMenuGroup(
+                    items = LibrarySort.entries.map { option ->
+                        com.music.bitchord.ui.components.M3eActionItem(
+                            label = option.localizedLabel(),
+                            active = option == librarySort,
+                            onClick = {
+                                AppSettings.setLibrarySort(option)
+                                onDismissLibrarySort()
+                            },
+                        )
                     },
                 )
             }
@@ -5868,42 +6005,59 @@ private fun SortMenuContent(
         animationSpec = ExpressiveMotion.fastSpatial(),
         label = "dateAddedArrow",
     )
-    val menuColors = iosMenuColors()
-    IosMenuRow(
-        label = stringResource(R.string.sort_date_added_toggle),
-        icon = null,
-        onClick = onFlipDateDirection,
-        trailing = if (dateActive) {
-            {
-                Icon(
-                    Icons.Rounded.ArrowUpward,
-                    contentDescription = null,
-                    tint = menuColors.label,
-                    modifier = Modifier.size(18.dp).rotate(arrowRotation),
+    val menuLabelColor = LocalGlassTintOverride.current?.onTint ?: MaterialTheme.colorScheme.onSurface
+    val sortItems = buildList {
+        add(
+            com.music.bitchord.ui.components.M3eActionItem(
+                label = stringResource(R.string.sort_date_added_toggle),
+                active = dateActive,
+                trailing = if (dateActive) {
+                    {
+                        Icon(
+                            Icons.Rounded.ArrowUpward,
+                            contentDescription = null,
+                            tint = menuLabelColor,
+                            modifier = Modifier.size(18.dp).rotate(arrowRotation),
+                        )
+                    }
+                } else null,
+                onClick = onFlipDateDirection,
+            ),
+        )
+        SongSort.entries
+            .filter { it != SongSort.DATE_ADDED_ASC && it != SongSort.DATE_ADDED_DESC }
+            .filter { offerTrackNumber || it != SongSort.TRACK_NUMBER }
+            .forEach { option ->
+                add(
+                    com.music.bitchord.ui.components.M3eActionItem(
+                        label = option.localizedLabel(),
+                        active = option == selected,
+                        onClick = { onSelect(option) },
+                    ),
                 )
             }
-        } else null,
-    )
-    SongSort.entries
-        .filter { it != SongSort.DATE_ADDED_ASC && it != SongSort.DATE_ADDED_DESC }
-        .filter { offerTrackNumber || it != SongSort.TRACK_NUMBER }
-        .forEach { option ->
-            FrostedMenuRow(
-                label = option.localizedLabel(),
-                checked = option == selected,
-                onClick = { onSelect(option) },
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        com.music.bitchord.ui.components.M3eMenuGroup(sortItems)
+        if (onSaveOrderToYouTube != null) {
+            com.music.bitchord.ui.components.M3eMenuGroup(
+                listOf(
+                    com.music.bitchord.ui.components.M3eActionItem(
+                        icon = Icons.Rounded.CloudUpload,
+                        label = stringResource(
+                            if (savingOrderToYouTube) R.string.saving_order_to_ytm else R.string.save_order_to_ytm,
+                        ),
+                        enabled = !savingOrderToYouTube,
+                        onClick = { if (!savingOrderToYouTube) onSaveOrderToYouTube() },
+                    ),
+                ),
             )
         }
-    if (onSaveOrderToYouTube != null) {
-        IosMenuSeparator(menuColors)
-        FrostedMenuRow(
-            label = stringResource(
-                if (savingOrderToYouTube) R.string.saving_order_to_ytm else R.string.save_order_to_ytm,
-            ),
-            checked = false,
-            onClick = { if (!savingOrderToYouTube) onSaveOrderToYouTube() },
-            icon = Icons.Rounded.CloudUpload,
-        )
     }
 }
 
@@ -5919,37 +6073,31 @@ private fun FolderMenuContent(
     onToggleViewType: () -> Unit,
 ) {
     val grid = viewType == LibraryViewType.GRID
-    FrostedMenuRow(
-        label = stringResource(if (grid) R.string.switch_to_list_view else R.string.switch_to_grid_view),
-        checked = false,
-        onClick = onToggleViewType,
-        icon = if (grid) BitChordIcons.ListView else BitChordIcons.GridView,
-    )
-    IosMenuSeparator(iosMenuColors())
-    LocalMusicSort.entries.forEach { option ->
-        FrostedMenuRow(
-            label = option.localizedLabel(),
-            checked = option == sort,
-            onClick = { onSort(option) },
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        com.music.bitchord.ui.components.M3eMenuGroup(
+            listOf(
+                com.music.bitchord.ui.components.M3eActionItem(
+                    icon = if (grid) BitChordIcons.ListView else BitChordIcons.GridView,
+                    label = stringResource(if (grid) R.string.switch_to_list_view else R.string.switch_to_grid_view),
+                    onClick = onToggleViewType,
+                ),
+            ),
+        )
+        com.music.bitchord.ui.components.M3eMenuGroup(
+            LocalMusicSort.entries.map { option ->
+                com.music.bitchord.ui.components.M3eActionItem(
+                    label = option.localizedLabel(),
+                    active = option == sort,
+                    onClick = { onSort(option) },
+                )
+            },
         )
     }
-}
-
-/** One option on a sort/folder menu, matching the 3-dots [IosMenuRow] style. */
-@Composable
-private fun FrostedMenuRow(
-    label: String,
-    checked: Boolean,
-    onClick: () -> Unit,
-    icon: ImageVector? = null,
-) {
-    val menuColors = iosMenuColors()
-    IosMenuRow(
-        label = label,
-        icon = if (checked) Icons.Rounded.Check else icon,
-        onClick = onClick,
-        iconTint = if (checked) menuColors.label else null,
-    )
 }
 
 @Composable

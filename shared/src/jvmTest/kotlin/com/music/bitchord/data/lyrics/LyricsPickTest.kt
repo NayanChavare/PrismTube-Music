@@ -56,6 +56,43 @@ class LyricsPickTest {
     }
 
     @Test
+    fun `qq style title header and credits block are stripped`() {
+        val lines = listOf(
+            LyricLine(0L, "Side To Side - Ariana Grande (爱莉安娜·格兰德)/Nicki Minaj"),
+            LyricLine(1_000L, "Lyrics by： Max Martin/Onika Maraj/Savan Kotecha/Ariana Grande/Alexander Kronlund/Ilya"),
+            LyricLine(2_000L, "Composed by： Max Martin/Onika Maraj/Savan Kotecha/Ariana Grande/Alexander Kronlund/Ilya"),
+            LyricLine(3_000L, "Produced by： Max Martin/Ilya"),
+            LyricLine(10_000L, "I've been here all night Ariana"),
+            LyricLine(13_000L, "I've been here all day Nicki"),
+        )
+        val cleaned = LyricsRepository.cleanAndValidateLyrics(lines, "Side To Side (feat. Nicki Minaj)", "Ariana Grande")
+        assertEquals(
+            listOf("I've been here all night Ariana", "I've been here all day Nicki"),
+            cleaned?.map { it.text },
+        )
+    }
+
+    @Test
+    fun `title artist header without credits is stripped only when matching song`() {
+        val matching = listOf(
+            LyricLine(0L, "Hello - Adele"),
+            LyricLine(5_000L, "Hello it's me"),
+        )
+        assertEquals(
+            listOf("Hello it's me"),
+            LyricsRepository.cleanAndValidateLyrics(matching, "Hello", "Adele")?.map { it.text },
+        )
+        val unrelated = listOf(
+            LyricLine(0L, "Tonight - we run free"),
+            LyricLine(5_000L, "Under the stars"),
+        )
+        assertEquals(
+            listOf("Tonight - we run free", "Under the stars"),
+            LyricsRepository.cleanAndValidateLyrics(unrelated, "Different Song", "Other Artist")?.map { it.text },
+        )
+    }
+
+    @Test
     fun `mixed english and non-latin song reports non-latin letters`() {
         val lines = List(8) { i -> LyricLine(i * 1_000L, "English opening line $i") } +
             LyricLine(9_000L, "사랑해 너를")

@@ -287,6 +287,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.data.innertube.SabrProtocol.trimMemory(aggressive = aggressive)
         com.music.bitchord.data.innertube.MorpheStreamResolver.trimMemory(aggressive = aggressive)
         com.music.bitchord.data.YtMusicRepository.trimMemory(aggressive = aggressive)
+        com.music.bitchord.ui.player.MusicVideoEngine.trimMemory(aggressive = aggressive)
         if (aggressive) {
             com.music.bitchord.data.innertube.MorpheJavaScript.trimMemory(aggressive = true)
             com.music.bitchord.data.LibraryCache.trimMemory()

@@ -114,6 +114,38 @@ object MorpheStreamResolver {
         fun putString(key: String, value: String)
     }
 
+    /** Maps raw encoded dimensions to standard YouTube quality tiers (e.g. 1920x960 -> 1080). */
+    fun standardVideoQualityHeight(width: Int, height: Int): Int {
+        if (width <= 0 || height <= 0) return height
+        val short = minOf(width, height)
+        val long = maxOf(width, height)
+        val tierFromLong = when {
+            long >= 7600 -> 4320
+            long >= 3800 -> 2160
+            long >= 2540 -> 1440
+            long >= 1900 -> 1080
+            long >= 1270 -> 720
+            long >= 848 -> 480
+            long >= 632 -> 360
+            long >= 420 -> 240
+            long >= 250 -> 144
+            else -> 0
+        }
+        val raw = maxOf(short, tierFromLong)
+        return when {
+            raw >= 3600 -> 4320
+            raw >= 1800 -> 2160
+            raw >= 1260 -> 1440
+            raw >= 900 -> 1080
+            raw >= 600 -> 720
+            raw >= 420 -> 480
+            raw >= 300 -> 360
+            raw >= 192 -> 240
+            raw > 0 -> 144
+            else -> 0
+        }
+    }
+
     data class MorpheFormat(
         val itag: Int,
         val url: String,
@@ -139,8 +171,8 @@ object MorpheStreamResolver {
     ) {
         val isAudio: Boolean get() = mimeType.startsWith("audio/", ignoreCase = true)
         val isVideo: Boolean get() = mimeType.startsWith("video/", ignoreCase = true)
-        /** Effective video quality rung (short side so vertical 1080x1920 Shorts match 1080p). */
-        val qualityHeight: Int get() = if (width > 0 && height > 0) minOf(width, height) else height
+        /** Effective standard YouTube video quality rung (handles vertical Shorts and wide 2:1 / 2.39:1 videos). */
+        val qualityHeight: Int get() = standardVideoQualityHeight(width, height)
         val isOriginalAudio: Boolean
             get() = audioTrackId?.endsWith(".4") == true ||
                 audioTrackName?.contains("original", ignoreCase = true) == true ||
@@ -336,6 +368,7 @@ object MorpheStreamResolver {
             liveHeadersByVideoId.clear()
             excluded.clear()
             if (preferredAudioTracks.size > 64) preferredAudioTracks.clear()
+            scope.launch { poTokenGenerator?.close() }
         } else {
             if (pairedAudioCache.size > 24) pairedAudioCache.clear()
             if (audioTracksCache.size > 24) audioTracksCache.clear()
@@ -636,6 +669,7 @@ object MorpheStreamResolver {
             skipProfiles = excludedSet,
             requireMultiTrack = !preferredTrackId.isNullOrBlank(),
             allowSabr = true,
+            forVideo = true,
         )
         var sawBotBlock = false
         var sawLive = false
@@ -724,17 +758,8 @@ object MorpheStreamResolver {
                     gl = Innertube.currentRegion,
                     visitorData = fetched.visitorData,
                 )
-                resolvedVideoUrl = if (!videoHandle.probeInit()) {
-                    videoHandle.failed = true
-                    videoHandle.closeStream()
-                    clientCooldownUntilMs[clientType] = MonotonicClock.nowMs() + SABR_COOLDOWN_MS
-                    TrackLog.w(TAG, "SABR video probe failed on ${clientType.name} for $videoId", about = videoId)
-                    continue
-                } else {
-                    SabrProtocol.register(videoHandle)
-                }
-                resolvedAudioUrl = pickedAudio?.let { audioFmt ->
-                    val audioHandle = SabrProtocol.StreamHandle(
+                val audioHandle = pickedAudio?.let { audioFmt ->
+                    SabrProtocol.StreamHandle(
                         id = SabrProtocol.createId(),
                         videoId = videoId,
                         clientType = clientType,
@@ -749,31 +774,48 @@ object MorpheStreamResolver {
                         gl = Innertube.currentRegion,
                         visitorData = fetched.visitorData,
                     )
-                    if (!audioHandle.probeInit()) {
-                        audioHandle.failed = true
-                        audioHandle.closeStream()
-                        TrackLog.w(TAG, "SABR paired audio probe failed on ${clientType.name} for $videoId", about = videoId)
-                        null
-                    } else {
-                        val audioUri = SabrProtocol.register(audioHandle)
-                        val extractedAudio = Extracted(
-                            videoId = videoId,
-                            url = audioUri,
-                            kbps = audioFmt.bitrate / 1000,
-                            mimeType = audioFmt.mimeType,
-                            loudnessDb = audioFmt.loudnessDb,
-                            clientName = clientType.clientName,
-                            profileId = clientType.name,
-                            headers = headers,
-                        )
-                        if (pairedAudioCache.size >= MAX_REMEMBERED) pairedAudioCache.clear()
-        pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
-                        if (minted.size >= MAX_REMEMBERED) minted.clear()
-                        minted[audioUri] = extractedAudio
-                        audioUri
-                    }
                 }
-                if (pickedAudio != null && resolvedAudioUrl == null) continue
+                val (vOk, aOk) = coroutineScope {
+                    val v = async(Dispatchers.IO) { videoHandle.probeInit() }
+                    val a = async(Dispatchers.IO) { audioHandle?.probeInit() ?: true }
+                    v.await() to a.await()
+                }
+                if (!vOk || !aOk) {
+                    videoHandle.failed = true
+                    videoHandle.closeStream()
+                    audioHandle?.let {
+                        it.failed = true
+                        it.closeStream()
+                    }
+                    if (!vOk) {
+                        clientCooldownUntilMs[clientType] = MonotonicClock.nowMs() + SABR_COOLDOWN_MS
+                        TrackLog.w(TAG, "SABR video probe failed on ${clientType.name} for $videoId", about = videoId)
+                    } else {
+                        TrackLog.w(TAG, "SABR paired audio probe failed on ${clientType.name} for $videoId", about = videoId)
+                    }
+                    continue
+                }
+                resolvedAudioUrl = if (pickedAudio != null && audioHandle != null) {
+                    val audioUri = SabrProtocol.register(audioHandle)
+                    val extractedAudio = Extracted(
+                        videoId = videoId,
+                        url = audioUri,
+                        kbps = pickedAudio.bitrate / 1000,
+                        mimeType = pickedAudio.mimeType,
+                        loudnessDb = pickedAudio.loudnessDb,
+                        clientName = clientType.clientName,
+                        profileId = clientType.name,
+                        headers = headers,
+                    )
+                    if (pairedAudioCache.size >= MAX_REMEMBERED) pairedAudioCache.clear()
+                    pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
+                    if (minted.size >= MAX_REMEMBERED) minted.clear()
+                    minted[audioUri] = extractedAudio
+                    audioUri
+                } else {
+                    null
+                }
+                resolvedVideoUrl = SabrProtocol.register(videoHandle)
             } else {
                 val solvedPair = if (pickedAudio != null) {
                     resolveFormatUrls(listOf(pickedVideo, pickedAudio), fetched)
@@ -1034,14 +1076,12 @@ object MorpheStreamResolver {
                 if (!tvCookieRejected) {
                     add(MorpheClientType.TV_DASH)
                 }
-                add(MorpheClientType.MWEB)
-                add(MorpheClientType.WEB)
                 add(MorpheClientType.VISIONOS_1_02)
                 add(MorpheClientType.ANDROID_VR_DASH)
-                add(MorpheClientType.VISIONOS_1_06)
                 add(MorpheClientType.ANDROID_XR_DASH)
                 add(MorpheClientType.TV_SIMPLY)
-                add(MorpheClientType.TV_DASH)
+                add(MorpheClientType.MWEB)
+                add(MorpheClientType.WEB)
                 add(MorpheClientType.TV_SABR)
             }.distinct()
         } else {
@@ -1049,7 +1089,6 @@ object MorpheStreamResolver {
                 MorpheClientType.VISIONOS_1_02,
                 MorpheClientType.ANDROID_VR_DASH,
                 MorpheClientType.TV_DASH,
-                MorpheClientType.VISIONOS_1_06,
                 MorpheClientType.ANDROID_XR_DASH,
                 MorpheClientType.TV_SIMPLY,
                 MorpheClientType.MWEB,
@@ -1107,10 +1146,16 @@ object MorpheStreamResolver {
         skipProfiles: Set<String>,
         requireMultiTrack: Boolean,
         allowSabr: Boolean,
+        forVideo: Boolean = false,
     ): List<MorpheClientType> {
         val signedIn = Innertube.cookie != null
         val preferred = if (spoofingEnabled()) preferredClient() else MorpheClientType.TV_SABR
-        return MorpheClientType.fallbackOrder(preferred, signedIn = signedIn, tvCookieRejected = tvCookieRejected)
+        val chain = if (forVideo) {
+            MorpheClientType.videoFallbackOrder(preferred, signedIn = signedIn, tvCookieRejected = tvCookieRejected)
+        } else {
+            MorpheClientType.fallbackOrder(preferred, signedIn = signedIn, tvCookieRejected = tvCookieRejected)
+        }
+        return chain
             .filterNot { it.name in skipProfiles }
             .filter { allowSabr || !it.requireSABR }
             .filter { !isClientCooledDown(it) }

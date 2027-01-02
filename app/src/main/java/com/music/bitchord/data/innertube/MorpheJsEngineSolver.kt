@@ -19,6 +19,8 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -51,6 +53,7 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
     private var quickLibsLoaded = false
     private var quickLoadedHash: String? = null
     private val idleScope = CoroutineScope(jsDispatcher + SupervisorJob())
+    private val solveMutex = Mutex()
     private var idleCloseJob: Job? = null
     private var activeSolves = 0
     @Volatile
@@ -115,7 +118,8 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
         playerHash: String,
         nParams: List<String>,
         sParams: List<String>,
-    ): MorpheJavaScript.SolveResult? = withContext(jsDispatcher) {
+    ): MorpheJavaScript.SolveResult? = solveMutex.withLock {
+        withContext(jsDispatcher) {
         val stdinJson = buildSolverRequest(nParams, sParams) ?: return@withContext null
         val supportsV8 = runCatching {
             CookieManager.getInstance()
@@ -164,6 +168,7 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
         } finally {
             activeSolves = (activeSolves - 1).coerceAtLeast(0)
             scheduleIdleClose()
+        }
         }
     }
 

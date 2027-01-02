@@ -707,6 +707,152 @@ class SearchPagingTest {
     }
 
     @Test
+    fun `artist shelf page parses playable videos and live performances with continuation`() {
+        val videosPage1 = """
+        {
+          "contents": {
+            "twoColumnBrowseResultsRenderer": {
+              "secondaryContents": {
+                "sectionListRenderer": {
+                  "contents": [
+                    {
+                      "musicPlaylistShelfRenderer": {
+                        "contents": [
+                          {
+                            "musicResponsiveListItemRenderer": {
+                              "playlistItemData": { "videoId": "vid1" },
+                              "thumbnail": {
+                                "musicThumbnailRenderer": {
+                                  "thumbnail": {
+                                    "thumbnails": [{ "url": "https://example.test/v1.jpg", "width": 400, "height": 225 }]
+                                  }
+                                }
+                              },
+                              "flexColumns": [
+                                {
+                                  "musicResponsiveListItemFlexColumnRenderer": {
+                                    "text": {
+                                      "runs": [{
+                                        "text": "Official Video",
+                                        "navigationEndpoint": {
+                                          "watchEndpoint": {
+                                            "videoId": "vid1",
+                                            "watchEndpointMusicSupportedConfigs": {
+                                              "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_OMV" }
+                                            }
+                                          }
+                                        }
+                                      }]
+                                    }
+                                  }
+                                },
+                                {
+                                  "musicResponsiveListItemFlexColumnRenderer": {
+                                    "text": { "runs": [{ "text": "Ariana Grande" }] }
+                                  }
+                                }
+                              ],
+                              "fixedColumns": [
+                                {
+                                  "musicResponsiveListItemFixedColumnRenderer": {
+                                    "text": { "runs": [{ "text": "3:41" }] }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "continuationItemRenderer": {
+                              "continuationEndpoint": {
+                                "continuationCommand": { "token": "VID_PAGE_2" }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+        """.trimIndent()
+        val parsed1 = InnertubeParser.parseArtistShelfItemPage(Json.parseToJsonElement(videosPage1).jsonObject)
+        assertEquals("VID_PAGE_2", parsed1.continuation)
+        assertEquals(1, parsed1.items.size)
+        val video = parsed1.items.single()
+        assertEquals("vid1", video.videoId)
+        assertEquals(null, video.browseId)
+        assertEquals(true, video.isVideo)
+        assertEquals("Ariana Grande • 3:41", video.subtitle)
+
+        val livePage = """
+        {
+          "contents": {
+            "singleColumnBrowseResultsRenderer": {
+              "tabs": [{
+                "tabRenderer": {
+                  "content": {
+                    "sectionListRenderer": {
+                      "contents": [{
+                        "musicShelfRenderer": {
+                          "contents": [{
+                            "musicResponsiveListItemRenderer": {
+                              "playlistItemData": { "videoId": "live1" },
+                              "thumbnail": {
+                                "musicThumbnailRenderer": {
+                                  "thumbnail": {
+                                    "thumbnails": [{ "url": "https://example.test/l1.jpg", "width": 400, "height": 225 }]
+                                  }
+                                }
+                              },
+                              "flexColumns": [
+                                {
+                                  "musicResponsiveListItemFlexColumnRenderer": {
+                                    "text": {
+                                      "runs": [{
+                                        "text": "Santa Tell Me (Live)",
+                                        "navigationEndpoint": {
+                                          "watchEndpoint": {
+                                            "videoId": "live1",
+                                            "watchEndpointMusicSupportedConfigs": {
+                                              "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_OMV" }
+                                            }
+                                          }
+                                        }
+                                      }]
+                                    }
+                                  }
+                                },
+                                {
+                                  "musicResponsiveListItemFlexColumnRenderer": {
+                                    "text": { "runs": [{ "text": "Ariana Grande • 16M views" }] }
+                                  }
+                                }
+                              ]
+                            }
+                          }]
+                        }
+                      }]
+                    }
+                  }
+                }
+              }]
+            }
+          }
+        }
+        """.trimIndent()
+        val parsedLive = InnertubeParser.parseArtistShelfItemPage(Json.parseToJsonElement(livePage).jsonObject)
+        assertEquals(null, parsedLive.continuation)
+        assertEquals(1, parsedLive.items.size)
+        val live = parsedLive.items.single()
+        assertEquals("live1", live.videoId)
+        assertEquals(true, live.isVideo)
+        assertEquals("Ariana Grande • 16M views", live.subtitle)
+    }
+
+    @Test
     fun `user playlists filter still excludes non editable auto playlists after paging`() {
         val playlists = InnertubeParser.parseUserPlaylists(
             listOf(

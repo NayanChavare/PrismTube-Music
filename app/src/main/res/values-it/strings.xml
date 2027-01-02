@@ -255,9 +255,6 @@
     <string name="automix_mode_performance_subtitle">4 thread · analisi più veloce · maggiore calore e consumo batteria</string>
     <string name="haptic_feedback">Feedback aptico</string>
     <string name="haptic_feedback_subtitle">Vibra sui controlli e quando la riproduzione viene messa in pausa, ripresa o cambia brano, su questo telefono e su un orologio associato.</string>
-    <string name="skip_silence">Salta i silenzi</string>
-    <string name="skip_silence_subtitle">Taglia le pause più lunghe di un secondo</string>
-    <string name="skip_silence_float_subtitle">Non disponibile con uscita float a 32 bit</string>
     <string name="equalizer">Equalizzatore</string>
     <string name="equalizer_subtitle">Il pannello di sistema del tuo dispositivo</string>
     <string name="show_nerd_stats">Mostra statistiche per nerd</string>

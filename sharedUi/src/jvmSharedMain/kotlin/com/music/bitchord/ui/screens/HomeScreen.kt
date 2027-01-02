@@ -60,6 +60,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -901,6 +902,42 @@ internal fun NewShelfCard(
 }
 
 /**
+ * True for YouTube Music / local Liked Music playlist browse IDs.
+ */
+fun isLikedMusicBrowseId(browseId: String?): Boolean =
+    browseId == "VLLM" || browseId == "LM" || browseId == "local:offline:liked"
+
+/**
+ * Purple-to-pink gradient sleeve with PT Music's filled star, replacing YouTube
+ * Music's thumbs-up thumbnail wherever the Liked Music playlist appears.
+ */
+@Composable
+fun LikedMusicArtwork(
+    modifier: Modifier = Modifier,
+    iconFraction: Float = 0.68f,
+) {
+    Box(
+        modifier = modifier.background(
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0f to Color(0xFF9181F4),
+                    0.55f to Color(0xFFC579EB),
+                    1f to Color(0xFFFF61C6),
+                ),
+            ),
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = BitChordIcons.StarFilled,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.fillMaxSize(iconFraction),
+        )
+    }
+}
+
+/**
  * A device-folder card: mesh gradient in the folder's colours with its glyph
  * on top. One composable for local music, WebDAV and SMB rather than three
  * copies of the same box.
@@ -997,7 +1034,15 @@ internal fun ShelfCard(
                 trackKey = "local:smb",
                 icon = Icons.Rounded.Storage,
             )
-            else -> {
+            else -> if (isLikedMusicBrowseId(item.browseId)) {
+                LikedMusicArtwork(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .thumbnailBorder(RoundedCornerShape(12.dp)),
+                )
+            } else {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

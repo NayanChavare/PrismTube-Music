@@ -6,6 +6,7 @@ import com.music.bitchord.R
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import com.music.bitchord.ui.components.consumeHorizontalOverscroll
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -191,6 +192,8 @@ import com.music.bitchord.ui.components.SongRow
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.libraryGrid
 import com.music.bitchord.ui.components.thumbnailBorder
+import com.music.bitchord.ui.screens.LikedMusicArtwork
+import com.music.bitchord.ui.screens.isLikedMusicBrowseId
 import com.music.bitchord.ui.components.detailSkeleton
 import com.music.bitchord.ui.components.topBarContentPadding
 import com.music.bitchord.ui.components.trackColumnWidth
@@ -207,7 +210,7 @@ import java.util.Locale
 
 private const val MAX_ARTIST_SONGS = 20
 private const val SONGS_PER_COLUMN = 4
-private const val ARTIST_ROW_MAX_ITEMS = 5
+private const val ARTIST_ROW_MAX_ITEMS = 10
 
 /** The artist photo, very slightly taller than it is wide. */
 private const val ARTIST_PHOTO_RATIO = 0.95f
@@ -441,6 +444,7 @@ fun DetailScreen(
         imageUrl = appleBannerArt?.heroUrl ?: page.thumbnailUrl,
         keyColors = appleBannerArt?.keyColors(),
         preferEdgeHue = isArtist,
+        syncAccentWithSurface = true,
     )
 
     // Narrowing the running order in place — the release equivalent of the
@@ -775,6 +779,7 @@ fun DetailScreen(
                             val topColumns = remember(top) { top.chunked(SONGS_PER_COLUMN) }
                             val topSongsState = rememberLazyListState()
                             LazyRow(
+                                modifier = Modifier.consumeHorizontalOverscroll(),
                                 state = topSongsState,
                                 contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -910,6 +915,7 @@ fun DetailScreen(
                     )
                     val carouselState = rememberLazyListState()
                     LazyRow(
+                        modifier = Modifier.consumeHorizontalOverscroll(),
                         state = carouselState,
                         contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1017,7 +1023,8 @@ private fun ReleaseHeader(
     var artFailed by remember(page.thumbnailUrl) { mutableStateOf(false) }
     // A placeholder is a sleeve or it is nothing, as on the player: blown out
     // to the page's width it would only tint the top of the screen.
-    val bleed = fullBleed && page.thumbnailUrl != null && !artFailed
+    val isLikedCover = isLikedMusicBrowseId(page.browseId)
+    val bleed = fullBleed && !isLikedCover && page.thumbnailUrl != null && !artFailed
 
     Column(
         modifier = Modifier
@@ -1101,26 +1108,30 @@ private fun ReleaseHeader(
                     },
                 ),
         ) {
-            // A cover that isn't there, or wouldn't load — a device folder, a
-            // playlist with nothing on it yet, files with no picture — gets a
-            // placeholder sleeve rather than an empty square. Not shown while a
-            // real one is still on its way, so a loading cover doesn't flash
-            // a glyph first.
-            if (page.thumbnailUrl == null || artFailed) {
-                CoverPlaceholder(
-                    icon = page.placeholderIcon(),
-                    base = palette.elevated,
-                    tint = palette.onBackgroundVariant,
+            if (isLikedCover) {
+                LikedMusicArtwork(modifier = Modifier.matchParentSize())
+            } else {
+                // A cover that isn't there, or wouldn't load — a device folder, a
+                // playlist with nothing on it yet, files with no picture — gets a
+                // placeholder sleeve rather than an empty square. Not shown while a
+                // real one is still on its way, so a loading cover doesn't flash
+                // a glyph first.
+                if (page.thumbnailUrl == null || artFailed) {
+                    CoverPlaceholder(
+                        icon = page.placeholderIcon(),
+                        base = palette.elevated,
+                        tint = palette.onBackgroundVariant,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+                AsyncImage(
+                    model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    onState = { artFailed = it is AsyncImagePainter.State.Error },
                     modifier = Modifier.matchParentSize(),
                 )
             }
-            AsyncImage(
-                model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                onState = { artFailed = it is AsyncImagePainter.State.Error },
-                modifier = Modifier.matchParentSize(),
-            )
             // Animated cover art, inside the same frame. Always running:
             // unlike the player's sleeve there is no transport here to follow,
             // and the page is only up while it's being read.

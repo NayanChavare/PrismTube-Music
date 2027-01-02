@@ -1149,12 +1149,13 @@ fun NowPlayingScreen(
         // the queue can then dismiss it without this effect firing again.
         if (queueOpen) queueControlsOpen = true
     }
+    val effectiveLyricsUnavailable = song.isVideo || lyricsUnavailable
     // Change the panel and its controls in the same snapshot. Driving the
     // controls from a LaunchedEffect left one composed frame where lyrics were
     // open but the half-player was not, so every trip into lyrics briefly
     // started an exit animation and reversed it on the following frame.
     val openLyrics: () -> Unit = {
-        if (!lyricsUnavailable) {
+        if (!effectiveLyricsUnavailable) {
             lyricsControlsOpen = true
             lyricsOpen = true
             queueOpen = false
@@ -1164,8 +1165,8 @@ fun NowPlayingScreen(
         lyricsControlsOpen = false
         lyricsOpen = false
     }
-    LaunchedEffect(lyricsUnavailable) {
-        if (lyricsUnavailable && lyricsOpen) closeLyrics()
+    LaunchedEffect(effectiveLyricsUnavailable) {
+        if (effectiveLyricsUnavailable && lyricsOpen) closeLyrics()
     }
     val toggleLyrics: () -> Unit = {
         if (lyricsOpen) closeLyrics() else openLyrics()
@@ -1648,7 +1649,7 @@ fun NowPlayingScreen(
     val playerActions: @Composable () -> Unit = {
         PlayerActionRow(
             lyricsOpen = lyricsOpen,
-            lyricsUnavailable = lyricsUnavailable,
+            lyricsUnavailable = effectiveLyricsUnavailable,
             queueOpen = queueOpen,
             shuffleEnabled = shuffleEnabled,
             repeatMode = repeatMode,
@@ -1955,9 +1956,37 @@ fun NowPlayingScreen(
             dark = true,
         )
     }
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val inPlaceMorph = videoMode && fullscreenInPlace
+    val fsProgressState = animateFloatAsState(
+        targetValue = if (inPlaceMorph && videoFullscreen) 1f else 0f,
+        animationSpec = if (reduceAnimation || !inPlaceMorph) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = 0.88f,
+                stiffness = 340f,
+                visibilityThreshold = 0.001f,
+            )
+        },
+        label = "videoFullscreenMorph",
+    )
+    val fsOverlayVisible by remember { derivedStateOf { fsProgressState.value > 0.001f } }
+    val fsControlsMounted by remember { derivedStateOf { fsProgressState.value > 0.02f } }
+    val fsFullyOpen by remember { derivedStateOf { fsProgressState.value >= 0.99f } }
+    var morphOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var inlineVideoRectInRoot by remember { mutableStateOf(Rect.Zero) }
+    LaunchedEffect(landscape, squareVideo, inPlaceMorph) {
+        inlineVideoRectInRoot = Rect.Zero
+    }
+    val seekBy: (Long) -> Unit = { delta ->
+        onSeek((position.positionMs + delta).coerceIn(0L, durationMs))
+    }
+    val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
+
     FrostedPlayerFrame(
         modifier = modifier,
-        chrome = !disableBlendEffects && !videoFullscreen,
+        chrome = !disableBlendEffects && if (inPlaceMorph) !fsFullyOpen else !videoFullscreen,
         softened = (playerTheme == PlayerTheme.DEFAULT || playerTheme == PlayerTheme.LEGACY),
         frost = frost,
         live = false,
@@ -1966,8 +1995,16 @@ fun NowPlayingScreen(
         overlayOpen = { overlayOpen.value && !currentMenuOpen() },
         overlays = playerOverlays,
     ) {
-        if (videoFullscreen) {
-            val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached && fsProgressState.value <= 0.001f) {
+                        morphOriginInRoot = coords.positionInRoot()
+                    }
+                },
+        ) {
+        if (videoFullscreen && !fullscreenInPlace) {
             Box(modifier = Modifier.fillMaxSize().then(dockHost)) {
                 FullscreenVideoPlayer(
                     song = song,
@@ -1977,23 +2014,15 @@ fun NowPlayingScreen(
                     onRenderedChanged = { videoRendered = it },
                     onExitFullscreen = exitFullscreen,
                     onOpenQuality = { showVideoQuality = true },
+                    isLoading = isLoading || audioVersionSwitching,
+                    onSeekBy = seekBy,
                     scrubber = {
-                        PlayerScrubber(
+                        VideoCapsuleProgressBar(
                             shown = shown,
                             durationMs = durationMs,
-                            loading = versionAligning || audioVersionSwitching,
                             onScrub = onScrub,
                             onScrubFinished = onScrubFinished,
-                        ) {
-                            PlaybackQualityLabel(
-                                song = song,
-                                isLoading = isLoading,
-                                isPlaying = isPlaying,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(horizontal = 8.dp),
-                            )
-                        }
+                        )
                     },
                     transport = {
                         TransportRow(
@@ -2005,15 +2034,30 @@ fun NowPlayingScreen(
                             onPlayPause = onPlayPause,
                             onNext = onNext,
                             compact = true,
+                            highContrastBackdrop = true,
                         )
                     },
                 )
             }
-        } else if (landscape) {
+        } else {
+            val inlineMorphModifier = if (inPlaceMorph) {
+                Modifier
+                    .zIndex(0f)
+                    .graphicsLayer {
+                        val t = (fsProgressState.value / 0.45f).coerceIn(0f, 1f)
+                        alpha = 1f - t * t * (3f - 2f * t)
+                    }
+            } else {
+                Modifier
+            }
+            Box(modifier = Modifier.fillMaxSize().then(inlineMorphModifier)) {
+        if (landscape) {
             // Paused always wins outright over a scrub in progress — see
-            // [ARTWORK_PAUSE_SHRINK_SCALE].
+            // [ARTWORK_PAUSE_SHRINK_SCALE]. A music video stays full-size so
+            // its 16:9 frame never shrinks away from the shared video layer.
             val landscapeArtScale by animateFloatAsState(
                 targetValue = when {
+                    videoMode -> 1f
                     !isPlaying -> ARTWORK_PAUSE_SHRINK_SCALE
                     scrub.scrubbing -> ARTWORK_DRAG_SHRINK_SCALE
                     else -> ARTWORK_EXPANDED_SCALE
@@ -2021,7 +2065,6 @@ fun NowPlayingScreen(
                 animationSpec = ExpressiveMotion.defaultSpatial(),
                 label = "landscapeArtworkScale",
             )
-            val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
             val panelOpen = lyricsOpen || queueOpen
 
             // Where the sleeve is drawn this frame on its way to or from the mini
@@ -2076,6 +2119,7 @@ fun NowPlayingScreen(
                         queueOpen -> PlayerPane.Queue
                         else -> PlayerPane.Main
                     },
+                    artworkAspect = if (videoMode && !squareVideo) videoAspectState.value.coerceIn(1f, 2.4f) else 1f,
                     background = { backgroundModifier ->
                         // The whole screen is the sheets' frost source: there is
                         // no full-bleed banner here to be it instead.
@@ -2172,28 +2216,37 @@ fun NowPlayingScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            .onGloballyPositioned { coords ->
+                                                if (coords.isAttached && fsProgressState.value <= 0.001f && !docking()) {
+                                                    inlineVideoRectInRoot = coords.boundsInRoot()
+                                                }
+                                            }
                                             .graphicsLayer {
                                                 shape = landscapeArtShape()
                                                 clip = true
                                             }
-                                            .background(Color.Black),
+                                            .background(if (videoRendered || isPlaying || isLoading) Color.Black else Color.Transparent),
                                     ) {
-                                        if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
-                                        MusicVideoSurface(
-                                            videoId = song.videoId,
-                                            fit = !squareVideo,
-                                            onRenderedChanged = { videoRendered = it },
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                        if (!panelOpen) {
-                                            VideoCornerControls(
-                                                fullscreen = false,
-                                                onToggleFullscreen = enterFullscreen,
-                                                onOpenQuality = { showVideoQuality = true },
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(8.dp),
+                                        if (!videoRendered && (isPlaying || isLoading)) {
+                                            VideoLoadingBackdrop(Modifier.fillMaxSize())
+                                        }
+                                        if (!inPlaceMorph) {
+                                            MusicVideoSurface(
+                                                videoId = song.videoId,
+                                                fit = true,
+                                                onRenderedChanged = { videoRendered = it },
+                                                modifier = Modifier.fillMaxSize(),
                                             )
+                                            if (!panelOpen) {
+                                                VideoCornerControls(
+                                                    fullscreen = false,
+                                                    onToggleFullscreen = enterFullscreen,
+                                                    onOpenQuality = { showVideoQuality = true },
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(8.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -2232,7 +2285,7 @@ fun NowPlayingScreen(
                                     overlayOpen = { overlayOpen.value },
                                 )
                             },
-                            lyricStrip = if (syncedLyricsEnabled && !hideLyricsPreview) {
+                            lyricStrip = if (!song.isVideo && syncedLyricsEnabled && !hideLyricsPreview) {
                                 {
                                     CurrentLyricStrip(
                                         lines = lyricsTranslation.displayedLyrics,
@@ -2994,10 +3047,8 @@ fun NowPlayingScreen(
                             )
                             if (!videoMode || squareVideo) return@with square
                             // A music video's card is its picture box: the
-                            // player's full width at the video's shape, centred
-                            // on the square's slot — the frame the sleeve flies
-                            // to and from the mini player, and morphs from into
-                            // the 16:9 header thumbnail as the player collapses.
+                            // player's full width at the video's natural
+                            // uncropped ratio, centred on the square's slot.
                             val height = boxWidthPx / videoAspectState.value.coerceIn(1f, 2.4f)
                             val video = Rect(
                                 offset = Offset(0f, square.center.y - height / 2f),
@@ -3459,9 +3510,7 @@ fun NowPlayingScreen(
                         // which takes the picture over.
                         if (videoMode) {
                             WhileShown({ !collapsePastHalf && !docking() }) {
-                                val videoAspect by PlayerPlatform.host.musicVideoAspect
-                                    .collectAsStateWithLifecycle()
-                                val aspect = videoAspect.coerceIn(1f, 2.4f)
+                                val aspect = videoAspectState.value.coerceIn(1f, 2.4f)
                                 Box(
                                     modifier = Modifier
                                         .offset {
@@ -3482,36 +3531,46 @@ fun NowPlayingScreen(
                                             val placeable = measurable.measure(Constraints.fixed(width, height))
                                             layout(width, height) { placeable.placeRelative(0, 0) }
                                         }
+                                        .onGloballyPositioned { coords ->
+                                            if (coords.isAttached && fsProgressState.value <= 0.001f && !docking() && !collapsePastHalf) {
+                                                inlineVideoRectInRoot = coords.boundsInRoot()
+                                            }
+                                        }
                                         .graphicsLayer {
                                             alpha = (1f - p() * 2f).coerceIn(0f, 1f)
                                             translationX = swipeSettle.value * (1f - p())
-                                        },
+                                        }
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.Black),
                                 ) {
-                                    // Black with a spinner under the picture until
-                                    // its first frame lands.
+                                    // Show the still artwork while paused with no frame yet;
+                                    // black with a spinner only while actively loading or playing.
                                     if (!videoRendered) {
-                                        VideoLoadingBackdrop(
-                                            Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(10.dp)),
+                                        if (isPlaying || isLoading) {
+                                            VideoLoadingBackdrop(Modifier.fillMaxSize())
+                                        } else {
+                                            PlayerArtworkImage(
+                                                art = art,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                    }
+                                    if (!inPlaceMorph) {
+                                        MusicVideoSurface(
+                                            videoId = song.videoId,
+                                            fit = true,
+                                            onRenderedChanged = { videoRendered = it },
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        VideoCornerControls(
+                                            fullscreen = false,
+                                            onToggleFullscreen = enterFullscreen,
+                                            onOpenQuality = { showVideoQuality = true },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(8.dp),
                                         )
                                     }
-                                    MusicVideoSurface(
-                                        videoId = song.videoId,
-                                        fit = !squareVideo,
-                                        onRenderedChanged = { videoRendered = it },
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(RoundedCornerShape(10.dp)),
-                                    )
-                                    VideoCornerControls(
-                                        fullscreen = false,
-                                        onToggleFullscreen = enterFullscreen,
-                                        onOpenQuality = { showVideoQuality = true },
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(8.dp),
-                                    )
                                 }
                             }
                         }
@@ -3644,7 +3703,7 @@ fun NowPlayingScreen(
                             // users can still enter share pick mode by long-pressing a line.
                             val hideMobileLyricsShareGlyph = !tabletSizedPlayer(windowWidth) &&
                                 lyricsShareGlyphVisible && !lyricPicker.picking && !showRevertCue
-                            val showStarGlyph = signedIn || song.usesDeviceLikes()
+                            val showStarGlyph = !song.isVideo && (signedIn || song.usesDeviceLikes())
                             val showTrailingGlyph = !hideMobileLyricsShareGlyph
                             if (showStarGlyph || showTrailingGlyph) {
                                 Spacer(Modifier.width(10.dp))
@@ -3957,7 +4016,7 @@ fun NowPlayingScreen(
                     // loading, "not available", status and blank lines titleMedium's
                     // 24sp, taller again in Devanagari or Thai — so every track change
                     // (sung line → loading line) grew the deck and shrank the sleeve.
-                    val lyricsPreviewHidden = hideLyricsPreview || !syncedLyricsEnabled
+                    val lyricsPreviewHidden = song.isVideo || hideLyricsPreview || !syncedLyricsEnabled
                     // Animated, so opening the lyrics panel eases the controls down
                     // to make room for the source label rather than snapping them.
                     val lyricSlot by animateDpAsState(
@@ -4067,6 +4126,212 @@ fun NowPlayingScreen(
                     }
                 }
             }
+            }
+            }
+            if (inPlaceMorph) {
+                val morphDensity = LocalDensity.current
+                val containerW = with(morphDensity) { maxWidth.toPx() }.coerceAtLeast(1f)
+                val containerH = with(morphDensity) { maxHeight.toPx() }.coerceAtLeast(1f)
+                val videoAspect = videoAspectState.value.coerceIn(0.5f, 2.5f)
+                val fullRect = Rect(0f, 0f, containerW, containerH)
+                val hasInlineRect = inlineVideoRectInRoot.width > 1f &&
+                    inlineVideoRectInRoot.height > 1f &&
+                    inlineVideoRectInRoot.width <= containerW * 1.1f &&
+                    inlineVideoRectInRoot.height <= containerH * 1.1f
+                val startRect = if (hasInlineRect) {
+                    inlineVideoRectInRoot.translate(-morphOriginInRoot.x, -morphOriginInRoot.y)
+                } else {
+                    fullRect
+                }
+                val fullWider = (containerW / containerH) > videoAspect
+                val fitFullW = if (fullWider) containerH * videoAspect else containerW
+                val fitFullH = if (fullWider) containerH else containerW / videoAspect
+                val startW = startRect.width.coerceAtLeast(1f)
+                val startH = startRect.height.coerceAtLeast(1f)
+                val startWider = (startW / startH) > videoAspect
+                val fitStartW = if (startWider) startH * videoAspect else startW
+                val restScale = if (hasInlineRect && fitFullW > 1f) {
+                    (fitStartW / fitFullW).coerceIn(0.05f, 1f)
+                } else {
+                    1f
+                }
+                val restTx = if (hasInlineRect) startRect.center.x - fullRect.center.x else 0f
+                val restTy = if (hasInlineRect) startRect.center.y - fullRect.center.y else 0f
+                val inlineCornerPx = with(morphDensity) { LANDSCAPE_ART_CORNER.toPx() }
+                val videoW = fitFullW.roundToInt().coerceAtLeast(1)
+                val videoH = fitFullH.roundToInt().coerceAtLeast(1)
+                val panelOpen = lyricsOpen || queueOpen
+                val videoHaze = remember { HazeState() }
+                val liveVideoHaze = videoHaze.takeIf { !frostOff }
+                var fullscreenControlsShown by remember { mutableStateOf(true) }
+                val videoHazeActive = liveVideoHaze != null && if (fsControlsMounted) {
+                    fullscreenControlsShown
+                } else {
+                    hasInlineRect && !panelOpen && (landscape || !collapsePastHalf) && !docking()
+                }
+
+                // Pure black fullscreen backdrop behind the expanding video frame.
+                if (fsOverlayVisible) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(2.5f)
+                            .graphicsLayer {
+                                val t = fsProgressState.value.coerceIn(0f, 1f)
+                                alpha = t * t * (3f - 2f * t)
+                            }
+                            .background(Color.Black),
+                    )
+                }
+
+                // Single shared MusicVideoSurface laid out once at full fitted size
+                // and morphed purely via GPU graphicsLayer so TextureView is never
+                // torn down or resized per frame on enter/exit fullscreen.
+                // Attached to the full-size container (matching PrismTube) so the
+                // 34dp blur bleeds across letterbox edges into top-right buttons
+                // and the bottom capsule progress bar.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(if (fsOverlayVisible) 3f else 1f)
+                        .then(if (videoHazeActive) Modifier.hazeSource(liveVideoHaze) else Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WhileShown({ (landscape || !collapsePastHalf || fsOverlayVisible) && !docking() }) {
+                        Box(
+                            modifier = Modifier
+                                .layout { measurable, _ ->
+                                    val placeable = measurable.measure(Constraints.fixed(videoW, videoH))
+                                    layout(videoW, videoH) { placeable.place(0, 0) }
+                                }
+                                .graphicsLayer {
+                                    val raw = fsProgressState.value.coerceIn(0f, 1f)
+                                    val smooth = raw * raw * (3f - 2f * raw)
+                                    val scale = (restScale + (1f - restScale) * smooth).coerceIn(0.05f, 1f)
+                                    val swipeTx = swipeSettle.value * (1f - if (landscape) 0f else p()) * (1f - smooth)
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = restTx * (1f - smooth) + swipeTx
+                                    translationY = restTy * (1f - smooth)
+                                    val collapseAlpha = if (landscape || raw > 0.001f) 1f else (1f - p() * 2f).coerceIn(0f, 1f)
+                                    alpha = when {
+                                        !videoFullscreen && !hasInlineRect -> 0f
+                                        !videoFullscreen && !videoRendered -> 0f
+                                        else -> collapseAlpha
+                                    }
+                                    val corner = (inlineCornerPx * (1f - smooth)) / scale.coerceAtLeast(0.05f)
+                                    if (corner > 0.5f) {
+                                        clip = true
+                                        shape = RoundedCornerShape(corner)
+                                    } else {
+                                        clip = false
+                                    }
+                                }
+                                .background(Color.Black),
+                        ) {
+                            if (!videoRendered && videoFullscreen && (isPlaying || isLoading)) {
+                                VideoLoadingBackdrop(Modifier.fillMaxSize())
+                            }
+                            MusicVideoSurface(
+                                videoId = song.videoId,
+                                fit = true,
+                                onRenderedChanged = { videoRendered = it },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+
+                // Inline corner controls sit outside the hazeSource box so Haze can
+                // sample and blur the video behind them.
+                if (hasInlineRect && !fsControlsMounted && !panelOpen && (landscape || !collapsePastHalf)) {
+                    WhileShown({ !docking() }) {
+                        CompositionLocalProvider(LocalVideoBackdropHaze provides liveVideoHaze) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .zIndex(if (fsOverlayVisible) 3f else 2f),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .layout { measurable, _ ->
+                                            val w = startW.roundToInt().coerceAtLeast(1)
+                                            val h = startH.roundToInt().coerceAtLeast(1)
+                                            val placeable = measurable.measure(Constraints.fixed(w, h))
+                                            layout(w, h) { placeable.place(0, 0) }
+                                        }
+                                        .graphicsLayer {
+                                            translationX = startRect.left + swipeSettle.value * (1f - if (landscape) 0f else p())
+                                            translationY = startRect.top
+                                            val fade = 1f - (fsProgressState.value / 0.35f).coerceIn(0f, 1f)
+                                            val collapseFade = if (landscape) 1f else (1f - p() * 2f).coerceIn(0f, 1f)
+                                            alpha = fade * fade * (3f - 2f * fade) * collapseFade
+                                        },
+                                ) {
+                                    VideoCornerControls(
+                                        fullscreen = false,
+                                        onToggleFullscreen = enterFullscreen,
+                                        onOpenQuality = { showVideoQuality = true },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(8.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Fullscreen controls overlay, fading in over the morphing video layer.
+                if (fsControlsMounted) {
+                    CompositionLocalProvider(LocalVideoBackdropHaze provides liveVideoHaze) {
+                    FullscreenVideoPlayer(
+                        song = song,
+                        isPlaying = isPlaying,
+                        artRequest = art.request,
+                        rendered = videoRendered,
+                        onRenderedChanged = { videoRendered = it },
+                        onExitFullscreen = exitFullscreen,
+                        onOpenQuality = { showVideoQuality = true },
+                        isLoading = isLoading || audioVersionSwitching,
+                        onSeekBy = seekBy,
+                        renderVideoSurface = false,
+                        active = videoFullscreen,
+                        onControlsShownChanged = { fullscreenControlsShown = it },
+                        scrubber = {
+                            VideoCapsuleProgressBar(
+                                shown = shown,
+                                durationMs = durationMs,
+                                onScrub = onScrub,
+                                onScrubFinished = onScrubFinished,
+                            )
+                        },
+                        transport = {
+                            TransportRow(
+                                isPlaying = isPlaying,
+                                isLoading = isLoading || audioVersionSwitching,
+                                previousEnabled = hasPrevious || pastRestartPoint,
+                                nextEnabled = hasNext,
+                                onPrevious = onPrevious,
+                                onPlayPause = onPlayPause,
+                                onNext = onNext,
+                                compact = true,
+                                highContrastBackdrop = true,
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(4f)
+                            .graphicsLayer {
+                                val t = ((fsProgressState.value - 0.15f) / 0.65f).coerceIn(0f, 1f)
+                                alpha = t * t * (3f - 2f * t)
+                            },
+                    )
+                    }
+                }
+            }
+        }
         }
     }
 }

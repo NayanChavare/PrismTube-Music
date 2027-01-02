@@ -41,8 +41,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.core.net.toUri
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
@@ -59,10 +57,10 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.music.bitchord.ui.player.MusicVideoEngine
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
@@ -691,8 +689,8 @@ class PlaybackService : MediaLibraryService() {
     private fun spareLoudness(): LoudnessProcessor =
         if (activeFilter === transitionFilterA) loudnessB else loudnessA
 
-    /** Shared with the crossfade's tail player, so both read the same disk cache. */
-    private var mediaSourceFactory: DefaultMediaSourceFactory? = null
+    /** Shared with the crossfade's tail player, so both read the same disk cache and video route. */
+    private var mediaSourceFactory: UnifiedMediaSourceFactory? = null
 
     /** Last sampled position of the playing track, in seconds. */
     private var lastPositionSeconds = 0L
@@ -1481,11 +1479,14 @@ class PlaybackService : MediaLibraryService() {
         AudioCache.setUpstream(defaultDataSourceFactory)
         // DsdExtractorsFactory: the stock extractors plus DSF/DFF, which Media3
         // cannot open at all. A DSD file leaves the extractor as float PCM.
-        mediaSourceFactory = DefaultMediaSourceFactory(
+        val audioDelegate = DefaultMediaSourceFactory(
             MusicOnlyPlayback.holdingFactory(AudioCache.playbackFactory(defaultDataSourceFactory)),
             DsdExtractorsFactory(),
         )
             .setLoadErrorHandlingPolicy(PermanentAwareLoadErrorPolicy())
+        mediaSourceFactory = UnifiedMediaSourceFactory(scope, audioDelegate).also {
+            it.setLoadErrorHandlingPolicy(PermanentAwareLoadErrorPolicy())
+        }
 
         configuredFloatOutput = shouldEnableFloatOutput()
         val exoPlayer = buildPlayer(
@@ -1504,6 +1505,9 @@ class PlaybackService : MediaLibraryService() {
         )
         player = exoPlayer
         spare = sparePlayer
+        MusicVideoEngine.attachServicePlayer(exoPlayer) { videoId ->
+            reloadCurrentVideoStream(videoId)
+        }
         // Both sinks feed the same session id, so the system equalizer and any
         // other effect attached to the app applies to whichever player happens
         // to be audible. Without it a crossfade would audibly change EQ halfway
@@ -1705,7 +1709,9 @@ class PlaybackService : MediaLibraryService() {
      * device's own Liked playlist instead (see [OfflinePlaylists]).
      */
     private fun canLike(item: MediaItem?): Boolean =
-        item != null && (SignedIn.state(this).value || item.toSong().usesDeviceLikes(signedIn = false))
+        item != null &&
+            !item.toSong().isVideo &&
+            (SignedIn.state(this).value || item.toSong().usesDeviceLikes(signedIn = false))
 
     /** Whether [item] is liked, by whichever of the two records owns it. */
     private fun isLiked(item: MediaItem?): Boolean {
@@ -1969,7 +1975,6 @@ class PlaybackService : MediaLibraryService() {
             // Reset and configure standby player
             standbyPlayer.stop()
             standbyPlayer.clearMediaItems()
-            standbyPlayer.skipSilenceEnabled = activePlayer.skipSilenceEnabled
             standbyPlayer.repeatMode = activePlayer.repeatMode
             standbyPlayer.shuffleModeEnabled = false
             // The listener's speed, not the active player's: straight after an
@@ -2290,6 +2295,9 @@ class PlaybackService : MediaLibraryService() {
         incoming.addListener(playbackListener)
         incoming.addAnalyticsListener(formatListener)
         adoptFormatOf(incoming)
+        MusicVideoEngine.attachServicePlayer(incoming) { videoId ->
+            reloadCurrentVideoStream(videoId)
+        }
 
         switchSessionPlayer(incoming, requireNotNull(crossfade))
         // The version swap installs a new live player; the controller must not
@@ -3440,7 +3448,7 @@ class PlaybackService : MediaLibraryService() {
         loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, filter, loudness))
+        .setRenderersFactory(audioRenderers(spatial, equalizer, filter, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(farBufferingLoadControl())
         .setAudioAttributes(currentAudioAttributes(), /* handleAudioFocus = */ ownsSession)
@@ -3481,6 +3489,9 @@ class PlaybackService : MediaLibraryService() {
         incoming.addListener(playbackListener)
         incoming.addAnalyticsListener(formatListener)
         adoptFormatOf(incoming)
+        MusicVideoEngine.attachServicePlayer(incoming) { videoId ->
+            reloadCurrentVideoStream(videoId)
+        }
 
         switchSessionPlayer(incoming, requireNotNull(crossfade))
 
@@ -3936,6 +3947,16 @@ class PlaybackService : MediaLibraryService() {
         ) {
             return
         }
+        val song = item.toSong()
+        if (attempts <= MAX_RECOVERIES &&
+            song.isVideo &&
+            uri?.scheme == "bitchord" &&
+            MusicVideoEngine.onPlaybackError(mediaId, error)
+        ) {
+            retryingMediaId = mediaId
+            reloadCurrentVideoStream(mediaId, preservePositionMs = position)
+            return
+        }
         val verdict = permanentReason(error)
         val givingUp = verdict != null || attempts > MAX_RECOVERIES
         val neverStarted = audibleMediaId != mediaId
@@ -3960,10 +3981,41 @@ class PlaybackService : MediaLibraryService() {
                 if (player.currentMediaItem?.mediaId != mediaId) return@withContext
                 TrackLog.d("BitChord", "retrying $mediaId from ${position}ms")
                 retryingMediaId = mediaId
-                player.seekTo(player.currentMediaItemIndex, position)
-                player.prepare()
+                if (song.isVideo && uri?.scheme == "bitchord") {
+                    reloadCurrentVideoStream(mediaId, preservePositionMs = position)
+                } else {
+                    player.seekTo(player.currentMediaItemIndex, position)
+                    player.prepare()
+                }
             }
         }
+    }
+
+    private fun reloadCurrentVideoStream(videoId: String, preservePositionMs: Long? = null) {
+        val activePlayer = player ?: return
+        val index = activePlayer.currentMediaItemIndex
+        if (index !in 0 until activePlayer.mediaItemCount) return
+        val currentItem = activePlayer.currentMediaItem ?: return
+        if (currentItem.mediaId != videoId) return
+        val currentUri = currentItem.localConfiguration?.uri ?: return
+        if (currentUri.scheme != "bitchord") return
+        val rebuiltUri = currentUri.buildUpon().clearQuery().apply {
+            currentUri.queryParameterNames
+                .filterNot { it == "vq" }
+                .forEach { key ->
+                    currentUri.getQueryParameters(key).forEach { value ->
+                        appendQueryParameter(key, value)
+                    }
+                }
+            appendQueryParameter("vq", System.nanoTime().toString())
+        }.build()
+        val rebuiltItem = currentItem.buildUpon().setUri(rebuiltUri).build()
+        val resumePosition = preservePositionMs ?: activePlayer.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = activePlayer.playWhenReady
+        activePlayer.replaceMediaItem(index, rebuiltItem)
+        activePlayer.seekTo(index, resumePosition)
+        activePlayer.playWhenReady = wasPlaying
+        activePlayer.prepare()
     }
 
     /**
@@ -5142,7 +5194,7 @@ class PlaybackService : MediaLibraryService() {
      * track. Everything else about the chain stays default, so
      * `skipSilenceEnabled` keeps driving it as before.
      */
-    private fun silenceSkippingRenderers(
+    private fun audioRenderers(
         spatial: SpatialAudioProcessor,
         equalizer: EqualizerProcessor,
         transition: TransitionFilterProcessor,
@@ -5204,19 +5256,6 @@ class PlaybackService : MediaLibraryService() {
                 .setEnableAudioOutputPlaybackParameters(
                     enableAudioTrackPlaybackParams || enableFloatOutput,
                 )
-                .setAudioProcessorChain(
-                    DefaultAudioSink.DefaultAudioProcessorChain(
-                        emptyArray<AudioProcessor>(),
-                        SilenceSkippingAudioProcessor(
-                            MIN_SILENCE_US,
-                            SilenceSkippingAudioProcessor.DEFAULT_SILENCE_RETENTION_RATIO,
-                            SilenceSkippingAudioProcessor.DEFAULT_MAX_SILENCE_TO_KEEP_DURATION_US,
-                            SilenceSkippingAudioProcessor.DEFAULT_MIN_VOLUME_TO_KEEP_PERCENTAGE,
-                            SilenceSkippingAudioProcessor.DEFAULT_SILENCE_THRESHOLD_LEVEL,
-                        ),
-                        SonicAudioProcessor(),
-                    ),
-                )
                 .build()
 
             // Transition filtering last of the three: widening is a
@@ -5252,7 +5291,7 @@ class PlaybackService : MediaLibraryService() {
      * cannot be left on stale settings.
      */
     private fun applySettings(player: ExoPlayer) {
-        player.skipSilenceEnabled = AppSettings.skipSilence.value
+        player.skipSilenceEnabled = false
         player.setPlaybackSpeed(AppSettings.playbackSpeed.value)
         // Restore persisted shuffle and repeat states on startup. Assign both
         // values: Android can destroy and recreate the service while retaining
@@ -5683,9 +5722,6 @@ class PlaybackService : MediaLibraryService() {
 
     private fun observeSettings() {
         scope.launch {
-            AppSettings.skipSilence.collect { on -> eachPlayer { it.skipSilenceEnabled = on } }
-        }
-        scope.launch {
             // The queue as it stands is re-judged at once, rather than at the
             // next track, and read-ahead may have been warming a video.
             AppSettings.preferMusicOnly.drop(1).collect {
@@ -6094,6 +6130,7 @@ class PlaybackService : MediaLibraryService() {
         crossfade = null
         mediaSession?.release()
         mediaSession = null
+        player?.let(MusicVideoEngine::detachServicePlayer)
         player?.removeListener(playbackListener)
         player?.removeAnalyticsListener(formatListener)
         player?.release()
@@ -6140,7 +6177,7 @@ class PlaybackService : MediaLibraryService() {
             return
         }
 
-        if (!AppSettings.syncedLyrics.value || !AppSettings.lyricsPageOpen.value) {
+        if (currentSong.isVideo || !AppSettings.syncedLyrics.value || !AppSettings.lyricsPageOpen.value) {
             serviceLyricsJob?.cancel()
             serviceLyricsJob = null
             serviceLyrics = null
@@ -7896,9 +7933,6 @@ class PlaybackService : MediaLibraryService() {
 
         /** Upper bound per range; [PlayerClient.rangeBytesFor] narrows it per client. */
         const val STREAM_CHUNK_BYTES = 1L * 1024 * 1024
-
-        /** Shortest gap "skip silence" is allowed to touch. */
-        const val MIN_SILENCE_US = 1_000_000L
 
         /** How long the loop mix waits for a song's synced lyrics before planning on the vocal mask. */
         const val LOOP_MIX_LYRICS_TIMEOUT_MS = 10_000L

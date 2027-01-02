@@ -8,35 +8,50 @@ import org.junit.Test
 class MorpheSpoofResolverTest {
 
     @Test
-    fun `signed-in fallback order prioritizes signed-in clients before anonymous fallbacks`() {
+    fun `signed-in music fallback order follows morphe v290 and keeps android music unsigned`() {
         val order = MorpheClientType.fallbackOrder(
             preferred = MorpheClientType.TV_SABR,
             signedIn = true,
             tvCookieRejected = false,
         )
-        val firstAnonymous = order.indexOfFirst { !it.canLogin }
-        assertTrue(firstAnonymous > 0)
-        assertTrue(order.take(firstAnonymous).all { it.canLogin })
-        assertTrue(order.indexOf(MorpheClientType.TV_DASH) < firstAnonymous)
-        assertTrue(order.indexOf(MorpheClientType.TV_SABR) < firstAnonymous)
-        assertTrue(order.indexOf(MorpheClientType.MWEB) < firstAnonymous)
-        assertTrue(order.indexOf(MorpheClientType.WEB) < firstAnonymous)
+        assertEquals(
+            listOf(
+                MorpheClientType.TV_SABR,
+                MorpheClientType.TV_SABR_WII_U,
+                MorpheClientType.VISIONOS_1_02,
+                MorpheClientType.ANDROID_MUSIC_NO_SDK,
+                MorpheClientType.ANDROID_MUSIC_REEL,
+            ),
+            order.take(5),
+        )
+        assertTrue(order.indexOf(MorpheClientType.ANDROID_MUSIC_REEL) < order.indexOf(MorpheClientType.TV_DASH))
+        assertTrue(order.indexOf(MorpheClientType.ANDROID_MUSIC_REEL) < order.indexOf(MorpheClientType.MWEB))
         // Android Music clients stay unsigned so WebView SAPISIDHASH never triggers HTTP 400/401.
         assertFalse(MorpheClientType.ANDROID_MUSIC_REEL.canLogin)
         assertFalse(MorpheClientType.ANDROID_MUSIC_NO_SDK.canLogin)
-        assertTrue(order.indexOf(MorpheClientType.ANDROID_MUSIC_REEL) >= firstAnonymous)
-        assertTrue(order.indexOf(MorpheClientType.ANDROID_MUSIC_NO_SDK) >= firstAnonymous)
     }
 
     @Test
     fun `signed-in fallback skips TV clients when TV cookie rejected`() {
-        val order = MorpheClientType.fallbackOrder(
+        val musicOrder = MorpheClientType.fallbackOrder(
             preferred = MorpheClientType.TV_SABR,
             signedIn = true,
             tvCookieRejected = true,
         )
-        assertEquals(MorpheClientType.MWEB, order.first())
-        assertTrue(order.indexOf(MorpheClientType.WEB) < order.indexOf(MorpheClientType.VISIONOS_1_02))
+        assertEquals(MorpheClientType.VISIONOS_1_02, musicOrder.first())
+        assertFalse(MorpheClientType.TV_SABR in musicOrder)
+        assertFalse(MorpheClientType.TV_SABR_WII_U in musicOrder)
+        assertFalse(MorpheClientType.TV_DASH in musicOrder)
+
+        val videoOrder = MorpheClientType.videoFallbackOrder(
+            preferred = MorpheClientType.TV_SABR,
+            signedIn = true,
+            tvCookieRejected = true,
+        )
+        assertEquals(MorpheClientType.ANDROID_CREATOR, videoOrder.first())
+        assertFalse(MorpheClientType.TV_SABR in videoOrder)
+        assertFalse(MorpheClientType.TV_SABR_WII_U in videoOrder)
+        assertFalse(MorpheClientType.TV_DASH in videoOrder)
     }
 
     @Test
@@ -46,7 +61,7 @@ class MorpheSpoofResolverTest {
         assertEquals(MorpheClientType.TV_SABR, MorpheClientType.fromStorageKey("morphe_music_reel"))
         assertEquals(MorpheClientType.ANDROID_MUSIC_NO_SDK, MorpheClientType.fromStorageKey("morphe_music_no_sdk"))
         assertEquals(MorpheClientType.VISIONOS_1_02, MorpheClientType.fromStorageKey("morphe_visionos"))
-        assertEquals(MorpheClientType.VISIONOS_1_06, MorpheClientType.fromStorageKey("morphe_visionos_1_06"))
+        assertEquals(MorpheClientType.VISIONOS_1_02, MorpheClientType.fromStorageKey("morphe_visionos_1_06"))
         assertEquals(MorpheClientType.ANDROID_VR_DASH, MorpheClientType.fromStorageKey("morphe_vr_pico"))
         assertEquals(MorpheClientType.TV_DASH, MorpheClientType.fromStorageKey("TV_DASH"))
     }
@@ -76,16 +91,45 @@ class MorpheSpoofResolverTest {
     }
 
     @Test
-    fun `morphe v270 clients and capabilities match patches release`() {
+    fun `morphe v290 clients and music and video fallback orders match patches release`() {
         assertEquals("2.20261221.00.00", MorpheClientType.WEB.clientVersion)
         assertTrue(MorpheClientType.WEB.userAgent.contains("Edg/158.0.0.0"))
         assertTrue(MorpheClientType.MWEB.userAgent.contains("Chrome/159.0.0.0"))
+        assertFalse(MorpheClientType.MWEB.canLogin)
+        assertFalse(MorpheClientType.MWEB.requirePoToken)
+        assertFalse(MorpheClientType.WEB.canLogin)
+        assertFalse(MorpheClientType.WEB.requirePoToken)
         assertTrue(MorpheClientType.ANDROID_CREATOR.canLogin)
         assertTrue(MorpheClientType.TV_SIMPLY.canLogin)
         assertEquals("1.73.21", MorpheClientType.ANDROID_VR_SABR.clientVersion)
         assertTrue(MorpheClientType.ANDROID_VR_SABR.requireSABR)
         assertEquals("1.91.10", MorpheClientType.ANDROID_VR_EXPERIMENTAL.clientVersion)
         assertEquals("1.73.21", MorpheClientType.ANDROID_XR_SABR.clientVersion)
-        assertEquals("1.06", MorpheClientType.VISIONOS_1_06_AV1.clientVersion)
+
+        val musicOrder = MorpheClientType.fallbackOrder(MorpheClientType.TV_SABR, signedIn = true)
+        assertEquals(
+            listOf(
+                MorpheClientType.TV_SABR,
+                MorpheClientType.TV_SABR_WII_U,
+                MorpheClientType.VISIONOS_1_02,
+                MorpheClientType.ANDROID_MUSIC_NO_SDK,
+                MorpheClientType.ANDROID_MUSIC_REEL,
+                MorpheClientType.TV_DASH,
+            ),
+            musicOrder.take(6),
+        )
+
+        val videoOrder = MorpheClientType.videoFallbackOrder(MorpheClientType.TV_SABR, signedIn = true)
+        assertEquals(
+            listOf(
+                MorpheClientType.TV_SABR,
+                MorpheClientType.TV_SABR_WII_U,
+                MorpheClientType.ANDROID_CREATOR,
+                MorpheClientType.TV_DASH,
+                MorpheClientType.VISIONOS_1_02,
+                MorpheClientType.ANDROID_VR_DASH,
+            ),
+            videoOrder.take(6),
+        )
     }
 }

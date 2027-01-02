@@ -576,19 +576,37 @@ object LyricsRepository {
         }
         // Reject instrumental notices and credit-only responses, and trim leading/trailing
         // metadata/credit headers so providers with only credits fall through to real lyrics.
-        return found?.let(::cleanAndValidateLyrics)
+        return found?.let { cleanAndValidateLyrics(it, title, artist) }
     }
 
     /**
      * Strips leading/trailing strict credit or metadata lines (e.g. "Written by: ...",
-     * "作词 : ...", "Copyright ...") and rejects responses that contain no real sung
-     * lyrics after stripping (including instrumental notices).
+     * "Lyrics by：", "Composed by：", "Produced by：", "作词 : ...", "Copyright ..."),
+     * plus leading "<Title> - <Artist>" headers (e.g. QQ Music / BetterLyrics Portato),
+     * and rejects responses that contain no real sung lyrics after stripping.
      */
-    internal fun cleanAndValidateLyrics(lines: List<LyricLine>): List<LyricLine>? {
+    internal fun cleanAndValidateLyrics(
+        lines: List<LyricLine>,
+        title: String = "",
+        artist: String = "",
+    ): List<LyricLine>? {
         if (lines.isEmpty() || KuGou.isInstrumentalNotice(lines)) return null
-        val start = lines.indexOfFirst { it.text.isNotBlank() && !isCreditLine(it.text) }
-        if (start < 0) return null
+        var start = 0
+        while (start < lines.size) {
+            val text = lines[start].text.trim()
+            if (text.isEmpty() || isCreditLine(text)) {
+                start++
+                continue
+            }
+            if (isOpeningHeaderLine(lines, start, title, artist)) {
+                start++
+                continue
+            }
+            break
+        }
+        if (start >= lines.size) return null
         val end = lines.indexOfLast { it.text.isNotBlank() && !isCreditLine(it.text) }
+        if (end < start) return null
         val trimmed = lines.subList(start, end + 1)
         val sungCount = trimmed.count { line ->
             val t = line.text.trim()
@@ -597,6 +615,43 @@ object LyricsRepository {
         return trimmed.takeIf { sungCount > 0 }
     }
 
+    private fun isOpeningHeaderLine(
+        lines: List<LyricLine>,
+        index: Int,
+        title: String,
+        artist: String,
+    ): Boolean {
+        val raw = lines[index].text.trim()
+        val match = HEADER_SEPARATOR.find(raw) ?: return false
+        val left = raw.substring(0, match.range.first).trim()
+        val right = raw.substring(match.range.last + 1).trim()
+        if (left.isEmpty() || right.isEmpty()) return false
+        // If followed immediately by a strict credit line ("Lyrics by:", "Written by:", etc.),
+        // treat an opening "X - Y" line as a song header even when names include transliterations.
+        val nextNonBlank = ((index + 1) until minOf(lines.size, index + 3))
+            .firstOrNull { lines[it].text.isNotBlank() }
+        if (nextNonBlank != null && isCreditLine(lines[nextNonBlank].text)) return true
+        // Otherwise only strip when it clearly matches the playing song's title and artist.
+        val normTitle = normalizeHeaderToken(title)
+        val normArtist = normalizeHeaderToken(artist)
+        if (normTitle.isNotEmpty() && normArtist.isNotEmpty()) {
+            val normLeft = normalizeHeaderToken(left)
+            val normRight = normalizeHeaderToken(right)
+            if ((normLeft == normTitle || normLeft.startsWith(normTitle)) &&
+                (normRight.contains(normArtist) || normArtist.contains(normRight))
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun normalizeHeaderToken(raw: String): String =
+        raw.lowercase()
+            .replace(HEADER_BRACKETS, "")
+            .replace(HEADER_NON_ALNUM, " ")
+            .trim()
+
     private fun isCreditLine(raw: String): Boolean {
         val text = raw.trim()
         if (text.isEmpty()) return false
@@ -604,6 +659,9 @@ object LyricsRepository {
         return CREDIT_LABEL_LINE.matches(text)
     }
 
+    private val HEADER_SEPARATOR = Regex("""\s[-—–]\s""")
+    private val HEADER_BRACKETS = Regex("""[\(\[（【][^)\]）】]*[\)\]）】]""")
+    private val HEADER_NON_ALNUM = Regex("""[^\p{L}\p{N}]+""")
     private val CREDIT_SYMBOL_PREFIX = Regex("""^(?:©|℗|\(c\)|\(p\)|https?://|www\.)""", RegexOption.IGNORE_CASE)
     private val CREDIT_LABEL_LINE = Regex(
         """^(?:lyrics?(?:\s+by)?|lyricist|written(?:\s+by)?|words(?:\s+by)?|composed(?:\s+by)?|composer|music(?:\s+by)?|arranged(?:\s+by)?|arranger|produced(?:\s+by)?|producer|mixed(?:\s+by)?|mixing|mastered(?:\s+by)?|mastering|engineered(?:\s+by)?|engineer|recorded(?:\s+by)?|recording|performed(?:\s+by)?|vocals?|backing\s+vocals?|background\s+vocals?|publisher|publishing|copyright|license|source|synced\s+by|sync\s+by|lrc\s+by|edited\s+by|translated\s+by|transcribed\s+by|credits?|artist|singer|title|song|album|op|sp|isrc|作词|词|作曲|曲|编曲|制作人|制作|监制|统筹|混音|母带|录音|和声|和音|吉他|贝斯|鼓|键盘|弦乐|钢琴|提琴|演唱|歌手|原唱|翻唱|发行|出品|营销|策划|文案|封面|鸣谢|版权|歌词|작사|작곡|편곡|作詞|作曲|編曲)\s*[:：\-—–]\s*\S.*$""",
@@ -983,7 +1041,8 @@ object LyricsRepository {
             (videoId.takeIf { it.isNotBlank() }?.let { persistedLyrics[it] } ?: persistedLyrics[tKey])
         } ?: return null
         val source = LyricsSource.entries.firstOrNull { it.name == stored.source && it in sequence } ?: return null
-        val lines = stored.lines.map(::toLyricLine)
+        val rawLines = stored.lines.map(::toLyricLine)
+        val lines = cleanAndValidateLyrics(rawLines, title, artist) ?: return null
         if (lines.isEmpty()) return null
         // If user enabled syllable priority cleanly, only serve cached line-synced if no other provider was asked.
         if (prioritizeSyllableSync && sequence.any { it.wordSynced && it != source } && lines.none { it.isWordSynced }) {

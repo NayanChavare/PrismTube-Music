@@ -225,9 +225,6 @@
     <string name="automix_overview">Обзор автомикса</string>
     <string name="haptic_feedback">Тактильная отдача</string>
     <string name="haptic_feedback_subtitle">Вибрация при использовании элементов управления и при паузе, возобновлении или смене трека — на этом телефоне и подключённых часах.</string>
-    <string name="skip_silence">Пропускать тишину</string>
-    <string name="skip_silence_subtitle">Обрезает паузы длиннее секунды</string>
-    <string name="skip_silence_float_subtitle">Недоступно при 32-битном выводе с плавающей точкой</string>
     <string name="equalizer">Эквалайзер</string>
     <string name="equalizer_subtitle">Системная панель вашего устройства</string>
     <string name="show_nerd_stats">Показывать техническую статистику</string>

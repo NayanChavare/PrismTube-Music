@@ -50,7 +50,8 @@ import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.player.PlayerBackHandler
-import com.music.bitchord.ui.player.additiveChrome
+import com.music.bitchord.ui.player.expressivePlayerFrostFill
+import com.music.bitchord.ui.player.expressivePlayerFrostRim
 import com.music.bitchord.ui.utils.containSheetGestures
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
@@ -148,13 +149,11 @@ fun <T : Any> HeldContextMenu(
     }
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    // Plain white or black at half strength, so the blur shows through as
-    // frost rather than the surface greys reading as a flat slab over it. With
-    // no blur behind there is nothing for that to frost, so the plate firms up
-    // to stay legible over the bare scrim.
-    val plate = (if (dark) Color.Black else Color.White).copy(alpha = if (reduceDynamicBlur) 0.85f else 0.5f)
-    val hairline = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+    val scheme = MaterialTheme.colorScheme
+    val glassOverride = LocalGlassTintOverride.current
+    val plate = (glassOverride?.menuFill ?: expressivePlayerFrostFill(scheme))
+        .copy(alpha = if (reduceDynamicBlur) 0.96f else 0.72f)
+    val hairline = glassOverride?.edge ?: expressivePlayerFrostRim(scheme)
     // The scrim does less work when the blur is there to push the page back,
     // and more when it is the only thing doing it.
     val scrimColor = when {
@@ -194,7 +193,8 @@ fun <T : Any> HeldContextMenu(
                         } else {
                             Modifier.optimizedHazeEffect(
                                 state = hazeState,
-                                style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.background),
+                                style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.background)
+                                    .copy(noiseFactor = 0f),
                             ) {
                                 alpha = backdropAlpha()
                             }
@@ -248,10 +248,7 @@ fun <T : Any> HeldContextMenu(
                     .iosMenuPanel(fillOverride = plate, rimOverride = hairline)
                     .padding(vertical = 8.dp),
             ) {
-                // Added onto the plate, on a dark one only: see [IosMenuPopover].
-                Column(Modifier.additiveChrome(dark && !plain)) {
-                    actions(menuItem)
-                }
+                actions(menuItem)
             }
         },
     ) { measurables, constraints ->

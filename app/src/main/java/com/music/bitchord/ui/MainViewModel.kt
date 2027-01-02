@@ -3431,7 +3431,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
 
                     if (needsHydration) {
-                        YtMusicRepository.artistPageRemaining(landing).onSuccess { fullArtist ->
+                        val artFallback = initialThumbnailUrl ?: landing.thumbnailUrl
+                        YtMusicRepository.artistPageRemaining(
+                            landing = landing,
+                            onSongsReady = { audioSongs ->
+                                if (expectedScope != detailScopeKey()) return@artistPageRemaining
+                                val readySongs = audioSongs.withArtwork(artFallback)
+                                _detailStack.update { stack ->
+                                    stack.map { cur ->
+                                        if (cur.browseId != browseId) cur
+                                        else cur.copy(songs = UiState.Success(readySongs))
+                                    }
+                                }
+                            },
+                        ).onSuccess { fullArtist ->
                             currentCoroutineContext().ensureActive()
                             if (expectedScope != detailScopeKey()) return@launch
                             val fullDetail = buildArtistDetail(fullArtist)
@@ -3444,13 +3457,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     owned = null,
                                 )
                             }
-                            _detailStack.value = _detailStack.value.map { cur ->
-                                if (cur.browseId != browseId) cur
-                                else fullDetail.copy(
-                                    title = fullArtist.name ?: cur.title,
-                                    subtitle = cur.subtitle,
-                                    thumbnailUrl = fullArtist.thumbnailUrl ?: cur.thumbnailUrl,
-                                )
+                            _detailStack.update { stack ->
+                                stack.map { cur ->
+                                    if (cur.browseId != browseId) cur
+                                    else fullDetail.copy(
+                                        title = fullArtist.name ?: cur.title,
+                                        subtitle = cur.subtitle,
+                                        thumbnailUrl = fullArtist.thumbnailUrl ?: cur.thumbnailUrl,
+                                    )
+                                }
                             }
                         }
                     }
